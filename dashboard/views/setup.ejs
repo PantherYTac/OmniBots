@@ -204,10 +204,11 @@
           </div>
 
           <!-- Local SQLite Panel -->
-          <div id="sqlite-panel" class="p-3 rounded-md bg-[#171A21] border border-white/[0.08] text-xs text-[#A1A1AA] flex items-start gap-2.5">
+          <div id="sqlite-panel" class="p-3 rounded-md bg-[#171A21] border border-white/[0.08] text-xs text-[#A1A1AA] flex items-start gap-2.5 overflow-hidden">
             <i data-lucide="check-circle-2" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
-            <div class="leading-relaxed">
-              Stores encrypted tokens, guild telemetry, and admin records in <code class="font-mono text-[#FAFAFA]"><%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %></code> with automatic schema provisioning.
+            <div class="leading-relaxed min-w-0 flex-1">
+              <span>Stores encrypted tokens, guild telemetry, and admin records automatically with zero external dependencies:</span>
+              <code class="block mt-1.5 px-2 py-1 rounded bg-[#101217] border border-white/[0.06] font-mono text-[11px] text-[#FAFAFA] break-all"><%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %></code>
             </div>
           </div>
 
@@ -466,7 +467,7 @@
         port: document.getElementById('db-port').value.trim(),
         database: document.getElementById('db-database').value.trim(),
         user: document.getElementById('db-user').value.trim(),
-        password: document.getElementById('db-pass').value,
+        dbPassword: document.getElementById('db-pass').value,
       };
     }
 
@@ -523,12 +524,13 @@
       submitBtn.innerHTML = '<span>Provisioning control plane...</span>';
 
       try {
+        const dbPayload = collectDbPayload();
         const payload = {
+          ...dbPayload,
           username,
           password,
           confirmPassword,
           panelName,
-          ...collectDbPayload(),
         };
         const res = await fetch('/api/setup/complete', {
           method: 'POST',

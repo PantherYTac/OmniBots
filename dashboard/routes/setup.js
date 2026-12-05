@@ -68,6 +68,7 @@ router.post('/api/setup/test-db', async (req, res) => {
       port = '',
       database = '',
       user = '',
+      dbPassword = '',
       password = ''
     } = req.body || {};
 
@@ -79,7 +80,7 @@ router.post('/api/setup/test-db', async (req, res) => {
       port,
       database,
       user,
-      password
+      password: dbPassword || password
     });
 
     if (result.ok) {
@@ -141,6 +142,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
 
     let databaseUrl = '';
     if (dbChoice === 'external') {
+      const extPassword = body.dbPassword !== undefined ? body.dbPassword : '';
       const testRes = await db.testConnection({
         driver: effectiveDriver,
         connectionMode: body.connectionMode || 'uri',
@@ -149,7 +151,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
         port: body.port || '',
         database: body.database || '',
         user: body.user || '',
-        password: body.password || ''
+        password: extPassword
       });
 
       if (!testRes.ok) {
@@ -167,7 +169,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
         port: body.port || '',
         database: body.database || '',
         user: body.user || '',
-        password: body.password || ''
+        password: extPassword
       });
 
       // Reconfigure active DB connection and create all SQL tables cleanly

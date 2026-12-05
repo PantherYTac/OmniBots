@@ -101,11 +101,13 @@ async function runIsolatedSetupTests() {
     assert.strictEqual(r.headers.location, '/setup', `${guarded} redirect target must be /setup`);
   }
 
-  // 3. Setup page renders cleanly
+  // 3. Setup page renders cleanly & regression checks (no password key collision, wrapped SQLite path)
   const setupGet = await dispatchHttp(app, 'GET', '/setup');
   assert.strictEqual(setupGet.status, 200, 'GET /setup must return 200 when uninitialized');
   assert(setupGet.text.includes('Initialize Control Plane'), 'Setup page must render wizard heading');
   assert(setupGet.text.includes('Local SQLite'), 'Setup page must offer Local SQLite option');
+  assert(setupGet.text.includes('dbPassword:'), 'collectDbPayload must use dbPassword so it never overwrites admin password');
+  assert(setupGet.text.includes('break-all') && setupGet.text.includes('min-w-0 flex-1'), 'SQLite path box must wrap cleanly inside container');
 
   // 4. Test DB endpoint (SQLite passes, bogus postgres fails cleanly)
   const testSqlite = await dispatchHttp(app, 'POST', '/api/setup/test-db', {
