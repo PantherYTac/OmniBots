@@ -203,7 +203,23 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(goodLogin.status, 302, 'Updated password must authenticate and redirect');
   assert.strictEqual(goodLogin.headers.location, '/dashboard');
 
-  // 11. Render check on login.ejs with optional panelName & discordLoginEnabled
+  // 11. Fleet Overview (/dashboard, /dashboard/bots), Live Console Logs API & Split-Pane EJS Compilation
+  const { botManager } = require('../bot/BotManager');
+  botManager.appendBotLog('bot_mock_1', 'success', 'READY', 'Simulated gateway online @ 38ms');
+  const dashRes = await dispatchHttp(app, 'GET', '/dashboard', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(dashRes.status, 200, `GET /dashboard expected 200, got ${dashRes.status}`);
+  assert(dashRes.text.includes('Active DB Driver'), '/dashboard must render System Telemetry Strip');
+  assert(dashRes.text.includes('Live Console'), '/dashboard must include slide-over Live Console Drawer');
+
+  const botsRes = await dispatchHttp(app, 'GET', '/dashboard/bots', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(botsRes.status, 200, `GET /dashboard/bots expected 200, got ${botsRes.status}`);
+  assert(botsRes.text.includes('Avg Gateway Ping'), '/dashboard/bots must render Avg Gateway Ping metric');
+
+  const logsRes = await dispatchHttp(app, 'GET', '/api/bots/bot_mock_1/logs', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(logsRes.status, 200, 'GET /api/bots/:botId/logs must return 200');
+  assert.strictEqual(logsRes.json.success, true);
+  assert(logsRes.json.logs.some(l => l.message.includes('38ms')), 'Live console API must return buffered bot logs');
+
   const ejs = require('ejs');
   const loginHtml = ejs.render(
     fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'views', 'login.ejs'), 'utf8'),
@@ -211,6 +227,40 @@ async function runIsolatedSetupTests() {
   );
   assert(loginHtml.includes('Sign in to OmniBots Pro'));
   assert(loginHtml.includes('/auth/discord/login'));
+  assert(loginHtml.includes('bg-infra-grid'));
+
+  // Compile check split-pane editors (welcomer.ejs, staff.ejs, probation.ejs)
+  const viewsDir = path.join(__dirname, '..', 'dashboard', 'views');
+  const mockLocals = {
+    guild: { id: 'g1', name: 'Test Guild' },
+    settings: { welcome: {}, farewell: {}, dm_blocked_count: 0 },
+    channels: [{ id: 'c1', name: 'general' }],
+    roles: [{ id: 'r1', name: 'Moderator' }],
+    staffCfg: { enabled: true, hierarchy: [{ order: 1, name: 'Mod', roleId: 'r1' }] },
+    rosterTiers: [],
+    leaves: [],
+    shifts: [],
+    actions: [],
+    formatElapsedDuration: () => '0m',
+    probationCfg: { enabled: true, messageThreshold: 5, durationHours: 24 },
+    queueItems: [],
+    activeProbation: [],
+    tab: 'welcomer',
+    user: { username: 'rootadmin' },
+    fleetBots: [],
+    fleetGuilds: [],
+    selectedBotId: 'primary',
+    panelName: 'OmniBots Pro',
+    isAdmin: true
+  };
+  for (const tpl of ['welcomer.ejs', 'staff.ejs', 'probation.ejs']) {
+    const out = ejs.render(
+      fs.readFileSync(path.join(viewsDir, tpl), 'utf8'),
+      mockLocals,
+      { filename: path.join(viewsDir, tpl) }
+    );
+    assert(out.includes('xl:col-span-7') && out.includes('xl:col-span-5'), `${tpl} must implement 2-column desktop split-pane layout`);
+  }
 }
 
 async function runTests() {
@@ -718,12 +768,16 @@ async function runTests() {
   assert(qItems.length >= 2, 'Probation review queue must record held attempt and multi-channel quarantine');
   console.log('Silent Probation Gate: PASSED');
 
-  // 13. Linear/Vercel UI Design Tokens, Zero-Emoji Enforcement & Aim Setu Previews
-  console.log('\n[13/13] Verifying Obsidian UI Tokens, Zero-Emoji Rule & Aim Setu Preview Routes...');
+  // 13. Infrastructure Console Design Tokens, Zero-Emoji Enforcement & Aim Setu Previews
+  console.log('\n[13/14] Verifying Infrastructure Console Tokens, Zero-Emoji Rule & Aim Setu Previews...');
   const customCss = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'public', 'css', 'custom.css'), 'utf8');
-  assert(customCss.includes('--bg-canvas: #09090B'), 'Design system must define --bg-canvas: #09090B');
-  assert(customCss.includes('--bg-surface: #111113'), 'Design system must define --bg-surface: #111113');
-  assert(customCss.includes('--border-hairline: #27272A'), 'Design system must define --border-hairline: #27272A');
+  assert(customCss.includes('--bg-canvas: #08090C'), 'Design system must define --bg-canvas: #08090C');
+  assert(customCss.includes('--bg-surface: #101217'), 'Design system must define --bg-surface: #101217');
+  assert(customCss.includes('--bg-elevated: #171A21'), 'Design system must define --bg-elevated: #171A21');
+  assert(customCss.includes('rgba(255, 255, 255, 0.08)'), 'Design system must define 1px translucent hairline border');
+  assert(customCss.includes('--accent-primary: #10B981'), 'Design system must define Emerald-Teal signature accent #10B981');
+  assert(customCss.includes('.bg-infra-grid') && customCss.includes('.ambient-emerald'), 'Design system must define architectural grid and emerald ambient lighting');
+  assert(customCss.includes('.status-ring-online') && customCss.includes('.aimsetu-callout'), 'Design system must define animated status ring and Aim Setu callout card');
 
   const { PREMIUM_PREVIEW_LIST } = require('../shared/utils/premiumPreviews');
   assert.strictEqual(PREMIUM_PREVIEW_LIST.length, 5, 'Must define all 5 locked Premium Preview modules');

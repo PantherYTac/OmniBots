@@ -1,20 +1,27 @@
-<%- include('partials/head', { title: 'Servers Directory' }) %>
+<%- include('partials/head', { title: 'Fleet & Servers Overview' }) %>
 <%- include('partials/navbar', { showSidebar: true }) %>
 <%- include('partials/sidebar', { tab: 'servers', guild: null }) %>
 
-<main class="lg:pl-60 flex-1">
-  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+<main class="lg:pl-60 flex-1 relative">
+  <!-- Ambient Emerald Header Glow -->
+  <div class="pointer-events-none absolute inset-x-0 top-0 h-56 ambient-emerald"></div>
+
+  <div class="relative z-10 max-w-6xl mx-auto p-6 sm:p-8 space-y-8">
 
     <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
       <div>
-        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Servers Directory</h1>
-        <p class="text-sm text-[#A1A1AA] mt-1">Select a server managed by your bot fleet or invite a bot to a new community.</p>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[#10B981] mb-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+          <span>Fleet Overview</span>
+        </div>
+        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Control Plane &amp; Server Directory</h1>
+        <p class="text-sm text-[#A1A1AA] mt-1">Monitor running bot telemetry, stream live gateway logs, or select a community to manage.</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
         <% if (typeof isLinked !== 'undefined' && isLinked && typeof discordUser !== 'undefined' && discordUser) { %>
-          <div class="flex items-center gap-2 bg-[#111113] border border-[#27272A] px-2.5 py-1.5 rounded-md text-xs">
+          <div class="flex items-center gap-2 bg-[#101217] border border-white/[0.08] px-2.5 py-1.5 rounded-md text-xs">
             <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
             <span class="font-medium text-[#FAFAFA]">@<%= discordUser.username %></span>
             <button type="button" onclick="openOAuthModal()" class="text-[#71717A] hover:text-[#FAFAFA]" title="OAuth Settings">
@@ -22,8 +29,8 @@
             </button>
           </div>
         <% } else if (typeof oauthConfig !== 'undefined' && oauthConfig && oauthConfig.isConfigured) { %>
-          <a href="/auth/discord" class="btn-primary text-xs">
-            <i data-lucide="link" class="w-3.5 h-3.5"></i>
+          <a href="/auth/discord" class="btn-secondary text-xs">
+            <i data-lucide="link" class="w-3.5 h-3.5 text-[#10B981]"></i>
             <span>Link Discord Account</span>
           </a>
           <button type="button" onclick="openOAuthModal()" class="btn-secondary p-2" title="OAuth Settings">
@@ -31,80 +38,106 @@
           </button>
         <% } else { %>
           <button type="button" onclick="openOAuthModal()" class="btn-secondary text-xs">
-            <i data-lucide="link" class="w-3.5 h-3.5 text-[#6366F1]"></i>
+            <i data-lucide="link" class="w-3.5 h-3.5 text-[#10B981]"></i>
             <span>Configure Discord OAuth</span>
           </button>
         <% } %>
 
-        <span class="badge font-mono tabular-nums"><%= guilds.length %> Servers</span>
+        <a href="/dashboard/bots?add=1" class="btn-primary text-xs">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>Add Bot</span>
+        </a>
       </div>
     </div>
 
-    <% if (guilds.length === 0) { %>
-      <div class="surface-card p-10 text-center max-w-md mx-auto space-y-4">
-        <div class="w-11 h-11 rounded-md bg-[#18181B] border border-[#27272A] text-[#A1A1AA] flex items-center justify-center mx-auto">
-          <i data-lucide="server" class="w-5 h-5"></i>
-        </div>
-        <div class="space-y-1">
-          <h3 class="text-sm font-medium text-[#FAFAFA]">No Connected Servers</h3>
-          <p class="text-xs text-[#71717A]">Invite one of your bots into a Discord server or add a bot token in Multi-Bot Hub.</p>
-        </div>
-        <% const botInvite = clientId ? `https://discord.com/api/oauth2/authorize?client_id=${clientId}&permissions=8&scope=bot%20applications.commands` : '/dashboard/bots'; %>
-        <a href="<%= botInvite %>" target="<%= clientId ? '_blank' : '_self' %>" class="btn-primary text-xs">
-          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-          <span><%= clientId ? 'Invite Bot to Server' : 'Open Multi-Bot Hub' %></span>
-        </a>
-      </div>
-    <% } else { %>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <% guilds.forEach(g => { %>
-          <% const iconUrl = g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128` : null; %>
-          <div class="surface-card surface-card-hover p-4 flex flex-col justify-between space-y-4">
-            <div class="flex items-center gap-3 min-w-0">
-              <% if (iconUrl) { %>
-                <img src="<%= iconUrl %>" alt="<%= g.name %>" class="w-10 h-10 rounded-md border border-[#27272A] flex-shrink-0">
-              <% } else { %>
-                <div class="w-10 h-10 rounded-md bg-[#18181B] border border-[#27272A] text-[#FAFAFA] font-semibold text-xs flex items-center justify-center flex-shrink-0">
-                  <%= g.name.substring(0, 2).toUpperCase() %>
-                </div>
-              <% } %>
-
-              <div class="min-w-0 flex-1">
-                <h3 class="text-sm font-medium text-[#FAFAFA] truncate" title="<%= g.name %>"><%= g.name %></h3>
-                <div class="flex items-center gap-2 mt-1">
-                  <% if (g.botInGuild) { %>
-                    <span class="badge text-[#10B981] border-[#10B981]/30">Active</span>
-                  <% } else { %>
-                    <span class="badge text-[#71717A]">Not Invited</span>
-                  <% } %>
-                  <% if (g.memberCount || g.approximate_member_count) { %>
-                    <span class="text-[11px] font-mono text-[#71717A] tabular-nums">
-                      <%= (g.memberCount || g.approximate_member_count).toLocaleString() %> members
-                    </span>
-                  <% } %>
-                </div>
-              </div>
-            </div>
-
-            <div class="pt-3 border-t border-[#27272A] flex items-center justify-between">
-              <span class="font-mono text-[10px] text-[#71717A] truncate"><%= g.id %></span>
-              <% if (g.botInGuild) { %>
-                <a href="/dashboard/<%= g.id %>" class="btn-primary text-xs py-1.5 px-3">
-                  <span>Manage</span>
-                  <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-                </a>
-              <% } else { %>
-                <% const inviteLink = clientId ? `https://discord.com/api/oauth2/authorize?client_id=${clientId}&guild_id=${g.id}&permissions=8&scope=bot%20applications.commands` : '#'; %>
-                <a href="<%= inviteLink %>" <%= clientId ? 'target="_blank"' : 'onclick="openOAuthModal(); return false;"' %> class="btn-secondary text-xs py-1.5 px-3">
-                  <span>Invite Bot</span>
-                  <i data-lucide="external-link" class="w-3 h-3"></i>
-                </a>
-              <% } %>
-            </div>
-          </div>
-        <% }); %>
+    <% if (typeof notice !== 'undefined' && notice) { %>
+      <div class="p-3.5 rounded-md bg-[#10B981]/10 border border-[#10B981]/30 text-[#FAFAFA] text-xs font-medium flex items-center gap-2.5">
+        <i data-lucide="info" class="w-4 h-4 text-[#10B981] flex-shrink-0"></i>
+        <span><%= notice %></span>
       </div>
     <% } %>
+
+    <!-- System Telemetry Strip, Modern Bot Cards & Slide-Over Console Drawer -->
+    <%- include('partials/fleet-console', {
+      bots: typeof bots !== 'undefined' ? bots : [],
+      telemetry: typeof telemetry !== 'undefined' ? telemetry : null,
+      activeDriver: typeof activeDriver !== 'undefined' ? activeDriver : 'sqlite',
+      showAddButton: false
+    }) %>
+
+    <!-- Connected Discord Servers Directory -->
+    <section class="space-y-3 pt-2 border-t border-white/[0.08]">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[#71717A]">Connected Discord Guilds</h2>
+        <span class="badge font-mono tabular-nums"><%= guilds.length %> Servers</span>
+      </div>
+
+      <% if (guilds.length === 0) { %>
+        <div class="surface-card p-10 text-center max-w-md mx-auto space-y-4">
+          <div class="w-11 h-11 rounded-md bg-[#171A21] border border-white/[0.08] text-[#A1A1AA] flex items-center justify-center mx-auto">
+            <i data-lucide="server" class="w-5 h-5"></i>
+          </div>
+          <div class="space-y-1">
+            <h3 class="text-sm font-medium text-[#FAFAFA]">No Connected Servers</h3>
+            <p class="text-xs text-[#71717A]">Invite one of your bots into a Discord server or connect a bot token in Multi-Bot Hub.</p>
+          </div>
+          <% const botInvite = clientId ? `https://discord.com/api/oauth2/authorize?client_id=${clientId}&permissions=8&scope=bot%20applications.commands` : '/dashboard/bots'; %>
+          <a href="<%= botInvite %>" target="<%= clientId ? '_blank' : '_self' %>" class="btn-primary text-xs">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span><%= clientId ? 'Invite Bot to Server' : 'Open Multi-Bot Hub' %></span>
+          </a>
+        </div>
+      <% } else { %>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <% guilds.forEach(g => { %>
+            <% const iconUrl = g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128` : null; %>
+            <div class="surface-card surface-card-hover p-4 flex flex-col justify-between space-y-4">
+              <div class="flex items-center gap-3 min-w-0">
+                <% if (iconUrl) { %>
+                  <img src="<%= iconUrl %>" alt="<%= g.name %>" class="w-10 h-10 rounded-full border border-white/[0.08] flex-shrink-0">
+                <% } else { %>
+                  <div class="w-10 h-10 rounded-full bg-[#171A21] border border-white/[0.08] text-[#FAFAFA] font-semibold text-xs flex items-center justify-center flex-shrink-0">
+                    <%= g.name.substring(0, 2).toUpperCase() %>
+                  </div>
+                <% } %>
+
+                <div class="min-w-0 flex-1">
+                  <h3 class="text-sm font-medium text-[#FAFAFA] truncate" title="<%= g.name %>"><%= g.name %></h3>
+                  <div class="flex items-center gap-2 mt-1">
+                    <% if (g.botInGuild) { %>
+                      <span class="badge badge-success">Active</span>
+                    <% } else { %>
+                      <span class="badge text-[#71717A]">Not Invited</span>
+                    <% } %>
+                    <% if (g.memberCount || g.approximate_member_count) { %>
+                      <span class="text-[11px] font-mono text-[#71717A] tabular-nums">
+                        <%= (g.memberCount || g.approximate_member_count).toLocaleString() %> members
+                      </span>
+                    <% } %>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pt-3 border-t border-white/[0.08] flex items-center justify-between">
+                <span class="font-mono text-[10px] text-[#71717A] truncate"><%= g.id %></span>
+                <% if (g.botInGuild) { %>
+                  <a href="/dashboard/<%= g.id %>" class="btn-primary text-xs py-1.5 px-3">
+                    <span>Manage</span>
+                    <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                  </a>
+                <% } else { %>
+                  <% const inviteLink = clientId ? `https://discord.com/api/oauth2/authorize?client_id=${clientId}&guild_id=${g.id}&permissions=8&scope=bot%20applications.commands` : '#'; %>
+                  <a href="<%= inviteLink %>" <%= clientId ? 'target="_blank"' : 'onclick="openOAuthModal(); return false;"' %> class="btn-secondary text-xs py-1.5 px-3">
+                    <span>Invite Bot</span>
+                    <i data-lucide="external-link" class="w-3 h-3"></i>
+                  </a>
+                <% } %>
+              </div>
+            </div>
+          <% }); %>
+        </div>
+      <% } %>
+    </section>
 
   </div>
 </main>

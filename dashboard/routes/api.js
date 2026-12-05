@@ -936,6 +936,25 @@ router.delete('/bots/:botId', requireAdminAuth, async (req, res) => {
   }
 });
 
+router.get('/bots/:botId/logs', requireAdminAuth, async (req, res) => {
+  try {
+    const { botId } = req.params;
+    const bots = await botManager.listBots();
+    const bot = bots.find(b => b.id === botId) || null;
+    const logs = botManager.getBotLogs(botId);
+    return res.json({
+      success: true,
+      botId,
+      name: bot ? bot.name : botId,
+      status: bot ? bot.status : 'stopped',
+      ping: bot ? bot.ping : null,
+      logs
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed to fetch bot logs.' });
+  }
+});
+
 router.post('/bots/:botId/sync-commands', requireAdminAuth, async (req, res) => {
   try {
     const { botId } = req.params;

@@ -1,32 +1,51 @@
 <%- include('partials/head', { title: 'Initial Setup' }) %>
 
-<div class="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col justify-center items-center px-4 py-10">
-  <div class="w-full max-w-[480px]">
-    <!-- Header -->
-    <div class="flex items-center justify-between mb-6">
+<div class="min-h-screen bg-infra-grid relative text-[#FAFAFA] flex flex-col justify-center items-center px-4 py-10 overflow-hidden">
+  <!-- Soft Radial Emerald Ambient Lighting -->
+  <div class="pointer-events-none fixed inset-0 ambient-emerald"></div>
+
+  <div class="relative z-10 w-full max-w-[500px]">
+    <!-- Header & Step Progress Indicator -->
+    <div class="flex items-center justify-between mb-5">
       <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-md bg-[#111113] border border-[#27272A] flex items-center justify-center">
+        <div class="w-8 h-8 rounded-md bg-[#101217] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center justify-center">
           <img src="/images/logo.svg" alt="OmniBots" class="w-4 h-4">
         </div>
         <div>
           <div class="text-sm font-semibold tracking-tight text-[#FAFAFA]">OmniBots</div>
-          <div class="text-[11px] text-[#71717A] font-mono">FIRST-TIME SETUP WIZARD</div>
+          <div class="text-[10px] text-[#71717A] font-mono uppercase tracking-wider">Provisioning Console</div>
         </div>
       </div>
-      <span class="badge badge-accent">Step 1 of 1</span>
+
+      <!-- Top Step Progress Indicator (01 Admin Account -> 02 Storage Engine) -->
+      <div class="flex items-center gap-1.5 text-[11px] font-mono" aria-label="Setup steps">
+        <span id="step-pill-1" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#10B981]/12 border border-[#10B981]/35 text-[#34D399]">
+          <span class="font-semibold">01</span>
+          <span>Admin Account</span>
+        </span>
+        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-[#71717A]"></i>
+        <span id="step-pill-2" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#101217] border border-white/[0.08] text-[#A1A1AA]">
+          <span class="font-semibold">02</span>
+          <span>Storage Engine</span>
+        </span>
+      </div>
     </div>
 
-    <!-- Main Surface Card -->
+    <!-- Main Surface Card (max-w-500px, Layered Slate-Charcoal #101217 + Top Bevel) -->
     <div class="surface-card p-6 sm:p-7">
       <div class="mb-6">
+        <div class="flex items-center gap-2 mb-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+          <span class="text-[10px] font-mono uppercase tracking-wider text-[#10B981]">Zero-Config Infrastructure</span>
+        </div>
         <h1 class="text-lg font-semibold tracking-tight text-[#FAFAFA]">Initialize Control Plane</h1>
         <p class="text-xs text-[#A1A1AA] mt-1 leading-relaxed">
-          Create your primary administrator account and select your persistence layer. Setup locks permanently once completed.
+          Configure your root administrator identity and persistence adapter. Setup locks permanently once provisioned.
         </p>
       </div>
 
       <% if (typeof error !== 'undefined' && error) { %>
-      <div class="mb-5 px-3 py-2.5 rounded-md bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-start gap-2">
+      <div class="mb-5 px-3 py-2.5 rounded-md bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-start gap-2">
         <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
         <span><%= error %></span>
       </div>
@@ -35,31 +54,49 @@
       <div id="setup-alert" class="hidden mb-5 px-3 py-2.5 rounded-md text-xs flex items-start gap-2"></div>
 
       <form id="setup-form" class="space-y-6" novalidate>
-        <!-- STEP 1: ADMIN ACCOUNT -->
-        <div class="space-y-4">
-          <div class="flex items-center justify-between border-b border-[#27272A] pb-2">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
-              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#6366F1]"></i>
-              1. Administrator Account
+        <!-- STEP 01: ADMIN ACCOUNT -->
+        <div id="step-section-1" class="space-y-4">
+          <div class="flex items-center justify-between border-b border-white/[0.08] pb-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#FAFAFA] flex items-center gap-1.5">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#10B981]"></i>
+              <span>01 &middot; Administrator Account</span>
             </span>
-            <span class="text-[11px] font-mono text-[#71717A]">Required</span>
+            <span id="step-1-badge" class="text-[10px] font-mono text-[#71717A] uppercase">Required</span>
           </div>
 
-          <div>
-            <label for="setup-username" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">
-              Admin Username
-            </label>
-            <input
-              type="text"
-              id="setup-username"
-              name="username"
-              required
-              minlength="3"
-              autocomplete="username"
-              placeholder="admin"
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#6366F1] focus:outline-none font-mono"
-            >
-            <p class="text-[11px] text-[#71717A] mt-1">Minimum 3 characters, letters, numbers, or underscores.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label for="setup-username" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">
+                Admin Username
+              </label>
+              <input
+                type="text"
+                id="setup-username"
+                name="username"
+                required
+                minlength="3"
+                autocomplete="username"
+                placeholder="admin"
+                class="w-full px-3 py-2 rounded-md text-xs bg-[#171A21] border border-white/[0.08] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] focus:outline-none font-mono"
+              >
+              <p class="text-[10px] text-[#71717A] mt-1">Min 3 chars (a-z, 0-9, _)</p>
+            </div>
+
+            <div>
+              <label for="setup-panel-name" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">
+                Panel Name <span class="text-[#71717A]">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                id="setup-panel-name"
+                name="panelName"
+                value="OmniBots"
+                maxlength="40"
+                placeholder="OmniBots"
+                class="w-full px-3 py-2 rounded-md text-xs bg-[#171A21] border border-white/[0.08] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] focus:outline-none"
+              >
+              <p class="text-[10px] text-[#71717A] mt-1">Shown in sidebar &amp; sign-in</p>
+            </div>
           </div>
 
           <div>
@@ -75,7 +112,7 @@
                 minlength="8"
                 autocomplete="new-password"
                 placeholder="Minimum 8 characters"
-                class="w-full pl-3 pr-9 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#6366F1] focus:outline-none font-mono"
+                class="w-full pl-3 pr-9 py-2 rounded-md text-xs bg-[#171A21] border border-white/[0.08] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] focus:outline-none font-mono"
               >
               <button
                 type="button"
@@ -89,14 +126,14 @@
             <!-- 4-level password strength bar -->
             <div class="mt-2">
               <div class="grid grid-cols-4 gap-1.5">
-                <div id="pw-bar-1" class="h-1 rounded-full bg-[#27272A] transition-colors"></div>
-                <div id="pw-bar-2" class="h-1 rounded-full bg-[#27272A] transition-colors"></div>
-                <div id="pw-bar-3" class="h-1 rounded-full bg-[#27272A] transition-colors"></div>
-                <div id="pw-bar-4" class="h-1 rounded-full bg-[#27272A] transition-colors"></div>
+                <div id="pw-bar-1" class="h-1 rounded-full bg-white/[0.08] transition-colors"></div>
+                <div id="pw-bar-2" class="h-1 rounded-full bg-white/[0.08] transition-colors"></div>
+                <div id="pw-bar-3" class="h-1 rounded-full bg-white/[0.08] transition-colors"></div>
+                <div id="pw-bar-4" class="h-1 rounded-full bg-white/[0.08] transition-colors"></div>
               </div>
               <div class="flex items-center justify-between mt-1">
-                <span id="pw-strength-label" class="text-[11px] text-[#71717A]">Password strength: waiting for input</span>
-                <span id="pw-length-hint" class="text-[11px] font-mono text-[#71717A]">0 / 8+</span>
+                <span id="pw-strength-label" class="text-[11px] text-[#71717A]">Strength: waiting for input</span>
+                <span id="pw-length-hint" class="text-[11px] font-mono text-[#71717A] tabular-nums">0 / 8+</span>
               </div>
             </div>
           </div>
@@ -113,87 +150,81 @@
               minlength="8"
               autocomplete="new-password"
               placeholder="Re-enter password"
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#6366F1] focus:outline-none font-mono"
+              class="w-full px-3 py-2 rounded-md text-xs bg-[#171A21] border border-white/[0.08] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] focus:outline-none font-mono"
             >
             <p id="pw-match-msg" class="hidden text-[11px] mt-1"></p>
           </div>
-
-          <div>
-            <label for="setup-panel-name" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">
-              Panel Name <span class="text-[#71717A]">(Optional)</span>
-            </label>
-            <input
-              type="text"
-              id="setup-panel-name"
-              name="panelName"
-              value="OmniBots"
-              maxlength="40"
-              placeholder="OmniBots"
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] focus:border-[#6366F1] focus:outline-none"
-            >
-          </div>
         </div>
 
-        <!-- STEP 2: DATABASE CONFIGURATION -->
-        <div class="space-y-4">
-          <div class="flex items-center justify-between border-b border-[#27272A] pb-2">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA] flex items-center gap-1.5">
-              <i data-lucide="database" class="w-3.5 h-3.5 text-[#6366F1]"></i>
-              2. Database Configuration
+        <!-- STEP 02: STORAGE ENGINE -->
+        <div id="step-section-2" class="space-y-4">
+          <div class="flex items-center justify-between border-b border-white/[0.08] pb-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#FAFAFA] flex items-center gap-1.5">
+              <i data-lucide="database" class="w-3.5 h-3.5 text-[#10B981]"></i>
+              <span>02 &middot; Storage Engine</span>
             </span>
-            <span class="text-[11px] font-mono text-[#71717A]">Zero-Config Default</span>
+            <span class="text-[10px] font-mono text-[#10B981] uppercase">Auto-Migrating</span>
           </div>
 
-          <!-- Segmented Selector -->
-          <div class="grid grid-cols-2 gap-1 p-1 rounded-md bg-[#18181B] border border-[#27272A]">
+          <!-- Interactive Segmented Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               id="db-tab-sqlite"
               data-db-choice="sqlite"
-              class="px-2.5 py-2 rounded text-xs font-medium text-left transition-colors bg-[#111113] text-[#FAFAFA] border border-[#27272A]"
+              aria-pressed="true"
+              class="p-3 rounded-lg text-left transition-all bg-[#171A21] border border-[#10B981]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
             >
-              <div class="flex items-center gap-1.5">
-                <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-[#10B981]"></i>
-                <span>Local SQLite</span>
+              <div class="flex items-center justify-between">
+                <span class="flex items-center gap-1.5 text-xs font-semibold text-[#FAFAFA]">
+                  <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-[#10B981]"></i>
+                  <span>Local SQLite</span>
+                </span>
+                <span class="px-1.5 py-0.5 rounded bg-[#10B981]/15 text-[#34D399] font-mono text-[9px] uppercase">Default</span>
               </div>
-              <div class="text-[10px] text-[#71717A] mt-0.5">Recommended - Zero Setup</div>
+              <div class="text-[11px] text-[#A1A1AA] mt-1.5 leading-snug">Embedded zero-setup file database. Ready immediately.</div>
             </button>
+
             <button
               type="button"
               id="db-tab-external"
               data-db-choice="external"
-              class="px-2.5 py-2 rounded text-xs font-medium text-left transition-colors text-[#A1A1AA] hover:text-[#FAFAFA] border border-transparent"
+              aria-pressed="false"
+              class="p-3 rounded-lg text-left transition-all bg-[#08090C]/70 border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#171A21]"
             >
-              <div class="flex items-center gap-1.5">
-                <i data-lucide="server" class="w-3.5 h-3.5"></i>
-                <span>External SQL DB</span>
+              <div class="flex items-center justify-between">
+                <span class="flex items-center gap-1.5 text-xs font-semibold text-[#FAFAFA]">
+                  <i data-lucide="server" class="w-3.5 h-3.5 text-[#A1A1AA]"></i>
+                  <span>External SQL</span>
+                </span>
+                <span class="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#A1A1AA] font-mono text-[9px] uppercase">MySQL / PG</span>
               </div>
-              <div class="text-[10px] text-[#71717A] mt-0.5">Optional - MySQL / Postgres</div>
+              <div class="text-[11px] text-[#71717A] mt-1.5 leading-snug">Connect hosted MySQL, MariaDB, or PostgreSQL cluster.</div>
             </button>
           </div>
 
           <!-- Local SQLite Panel -->
-          <div id="sqlite-panel" class="p-3 rounded-md bg-[#18181B] border border-[#27272A] text-xs text-[#A1A1AA] flex items-start gap-2.5">
+          <div id="sqlite-panel" class="p-3 rounded-md bg-[#171A21] border border-white/[0.08] text-xs text-[#A1A1AA] flex items-start gap-2.5">
             <i data-lucide="check-circle-2" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
             <div class="leading-relaxed">
-              Stores data automatically in <code class="font-mono text-[#FAFAFA]"><%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %></code> with zero external dependencies.
+              Stores encrypted tokens, guild telemetry, and admin records in <code class="font-mono text-[#FAFAFA]"><%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %></code> with automatic schema provisioning.
             </div>
           </div>
 
           <!-- External SQL DB Panel -->
-          <div id="external-panel" class="hidden space-y-3 p-3.5 rounded-md bg-[#18181B] border border-[#27272A]">
+          <div id="external-panel" class="hidden space-y-3 p-3.5 rounded-md bg-[#171A21] border border-white/[0.08]">
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label for="db-driver" class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Database Engine</label>
-                <select id="db-driver" name="driver" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] focus:border-[#6366F1] focus:outline-none">
+                <select id="db-driver" name="driver" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] focus:border-[#10B981] focus:outline-none">
                   <option value="postgres">PostgreSQL</option>
                   <option value="mysql">MySQL / MariaDB</option>
                 </select>
               </div>
               <div>
                 <label class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Input Format</label>
-                <div class="grid grid-cols-2 gap-1 p-0.5 rounded bg-[#111113] border border-[#27272A]">
-                  <button type="button" id="mode-uri-btn" class="px-2 py-1 rounded text-[11px] font-medium bg-[#18181B] text-[#FAFAFA]">URI</button>
+                <div class="grid grid-cols-2 gap-1 p-0.5 rounded bg-[#101217] border border-white/[0.08]">
+                  <button type="button" id="mode-uri-btn" class="px-2 py-1 rounded text-[11px] font-medium bg-[#171A21] text-[#FAFAFA]">URI</button>
                   <button type="button" id="mode-fields-btn" class="px-2 py-1 rounded text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]">Fields</button>
                 </div>
               </div>
@@ -207,7 +238,7 @@
                 id="db-uri"
                 name="connectionUri"
                 placeholder="postgresql://user:password@host:5432/omnibots"
-                class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] font-mono focus:border-[#6366F1] focus:outline-none"
+                class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] placeholder-[#71717A] font-mono focus:border-[#10B981] focus:outline-none"
               >
             </div>
 
@@ -216,32 +247,32 @@
               <div class="grid grid-cols-3 gap-2">
                 <div class="col-span-2">
                   <label for="db-host" class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Host</label>
-                  <input type="text" id="db-host" placeholder="127.0.0.1" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] font-mono focus:border-[#6366F1] focus:outline-none">
+                  <input type="text" id="db-host" placeholder="127.0.0.1" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] font-mono focus:border-[#10B981] focus:outline-none">
                 </div>
                 <div>
                   <label for="db-port" class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Port</label>
-                  <input type="text" id="db-port" placeholder="5432" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] font-mono focus:border-[#6366F1] focus:outline-none">
+                  <input type="text" id="db-port" placeholder="5432" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] font-mono focus:border-[#10B981] focus:outline-none">
                 </div>
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <div>
                   <label for="db-database" class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Database Name</label>
-                  <input type="text" id="db-database" placeholder="omnibots" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] font-mono focus:border-[#6366F1] focus:outline-none">
+                  <input type="text" id="db-database" placeholder="omnibots" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] font-mono focus:border-[#10B981] focus:outline-none">
                 </div>
                 <div>
                   <label for="db-user" class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Username</label>
-                  <input type="text" id="db-user" placeholder="postgres" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] font-mono focus:border-[#6366F1] focus:outline-none">
+                  <input type="text" id="db-user" placeholder="postgres" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] font-mono focus:border-[#10B981] focus:outline-none">
                 </div>
               </div>
               <div>
                 <label for="db-pass" class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Password</label>
-                <input type="password" id="db-pass" placeholder="Database password" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#111113] border border-[#27272A] text-[#FAFAFA] font-mono focus:border-[#6366F1] focus:outline-none">
+                <input type="password" id="db-pass" placeholder="Database password" class="w-full px-2.5 py-1.5 rounded-md text-xs bg-[#101217] border border-white/[0.08] text-[#FAFAFA] font-mono focus:border-[#10B981] focus:outline-none">
               </div>
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-1">
               <button type="button" id="test-db-btn" class="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-                <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
+                <i data-lucide="plug-zap" class="w-3.5 h-3.5 text-[#10B981]"></i>
                 <span>Test Connection</span>
               </button>
               <span id="db-test-pill" class="hidden text-[11px] px-2 py-0.5 rounded font-mono"></span>
@@ -253,10 +284,10 @@
         <button
           type="submit"
           id="complete-setup-btn"
-          class="w-full btn-primary py-2.5 text-xs font-medium flex items-center justify-center gap-2"
+          class="w-full btn-primary py-2.5 text-xs flex items-center justify-center gap-2"
         >
-          <i data-lucide="rocket" class="w-4 h-4"></i>
-          <span>Complete Setup &amp; Launch</span>
+          <i data-lucide="terminal" class="w-4 h-4"></i>
+          <span>Provision &amp; Launch Control Plane</span>
         </button>
       </form>
     </div>
@@ -276,6 +307,7 @@
 
     const form = document.getElementById('setup-form');
     const alertBox = document.getElementById('setup-alert');
+    const usernameInput = document.getElementById('setup-username');
     const pwInput = document.getElementById('setup-password');
     const confirmInput = document.getElementById('setup-confirm-password');
     const togglePwBtn = document.getElementById('toggle-password-btn');
@@ -283,6 +315,9 @@
     const strengthLabel = document.getElementById('pw-strength-label');
     const lengthHint = document.getElementById('pw-length-hint');
     const matchMsg = document.getElementById('pw-match-msg');
+    const stepPill1 = document.getElementById('step-pill-1');
+    const stepPill2 = document.getElementById('step-pill-2');
+    const step1Badge = document.getElementById('step-1-badge');
     const bars = [
       document.getElementById('pw-bar-1'),
       document.getElementById('pw-bar-2'),
@@ -306,10 +341,25 @@
     let dbChoice = 'sqlite';
     let connectionMode = 'uri';
 
+    function updateStepIndicator() {
+      const accountReady = usernameInput.value.trim().length >= 3 && pwInput.value.length >= 8 && pwInput.value === confirmInput.value;
+      if (accountReady) {
+        step1Badge.textContent = 'Ready';
+        step1Badge.className = 'text-[10px] font-mono text-[#10B981] uppercase';
+        stepPill1.className = 'inline-flex items-center gap-1 px-2 py-1 rounded bg-[#10B981]/18 border border-[#10B981]/45 text-[#34D399]';
+        stepPill2.className = 'inline-flex items-center gap-1 px-2 py-1 rounded bg-[#10B981]/12 border border-[#10B981]/35 text-[#34D399]';
+      } else {
+        step1Badge.textContent = 'Required';
+        step1Badge.className = 'text-[10px] font-mono text-[#71717A] uppercase';
+        stepPill1.className = 'inline-flex items-center gap-1 px-2 py-1 rounded bg-[#10B981]/12 border border-[#10B981]/35 text-[#34D399]';
+        stepPill2.className = 'inline-flex items-center gap-1 px-2 py-1 rounded bg-[#101217] border border-white/[0.08] text-[#A1A1AA]';
+      }
+    }
+
     function showAlert(msg, isError) {
       alertBox.className = isError
-        ? 'mb-5 px-3 py-2.5 rounded-md bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-start gap-2'
-        : 'mb-5 px-3 py-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 flex items-start gap-2';
+        ? 'mb-5 px-3 py-2.5 rounded-md bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-start gap-2'
+        : 'mb-5 px-3 py-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-400 flex items-start gap-2';
       const iconName = isError ? 'alert-circle' : 'check-circle-2';
       alertBox.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 flex-shrink-0 mt-0.5"></i><span></span>`;
       alertBox.querySelector('span').textContent = msg;
@@ -333,11 +383,11 @@
       if (pw.length > 0 && score === 0) score = 1;
 
       const labels = ['Waiting for input', 'Weak', 'Fair', 'Strong', 'Very strong'];
-      const colors = ['#27272A', '#EF4444', '#F59E0B', '#6366F1', '#10B981'];
+      const colors = ['rgba(255,255,255,0.08)', '#EF4444', '#F59E0B', '#10B981', '#34D399'];
       bars.forEach((bar, idx) => {
-        bar.style.backgroundColor = idx < score ? colors[score] : '#27272A';
+        bar.style.backgroundColor = idx < score ? colors[score] : 'rgba(255,255,255,0.08)';
       });
-      strengthLabel.textContent = pw.length === 0 ? 'Password strength: waiting for input' : `Password strength: ${labels[score]}`;
+      strengthLabel.textContent = pw.length === 0 ? 'Strength: waiting for input' : `Strength: ${labels[score]}`;
       lengthHint.textContent = `${pw.length} / 8+`;
     }
 
@@ -346,6 +396,7 @@
       const p2 = confirmInput.value;
       if (!p2) {
         matchMsg.classList.add('hidden');
+        updateStepIndicator();
         return;
       }
       matchMsg.classList.remove('hidden');
@@ -356,8 +407,10 @@
         matchMsg.textContent = 'Passwords do not match';
         matchMsg.className = 'text-[11px] mt-1 text-red-400';
       }
+      updateStepIndicator();
     }
 
+    usernameInput.addEventListener('input', updateStepIndicator);
     pwInput.addEventListener('input', () => {
       evaluatePasswordStrength(pwInput.value);
       updateMatchIndicator();
@@ -367,12 +420,14 @@
     function setDbChoice(choice) {
       dbChoice = choice;
       const isSqlite = choice === 'sqlite';
+      tabSqlite.setAttribute('aria-pressed', String(isSqlite));
+      tabExternal.setAttribute('aria-pressed', String(!isSqlite));
       tabSqlite.className = isSqlite
-        ? 'px-2.5 py-2 rounded text-xs font-medium text-left transition-colors bg-[#111113] text-[#FAFAFA] border border-[#27272A]'
-        : 'px-2.5 py-2 rounded text-xs font-medium text-left transition-colors text-[#A1A1AA] hover:text-[#FAFAFA] border border-transparent';
+        ? 'p-3 rounded-lg text-left transition-all bg-[#171A21] border border-[#10B981]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+        : 'p-3 rounded-lg text-left transition-all bg-[#08090C]/70 border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#171A21]';
       tabExternal.className = !isSqlite
-        ? 'px-2.5 py-2 rounded text-xs font-medium text-left transition-colors bg-[#111113] text-[#FAFAFA] border border-[#27272A]'
-        : 'px-2.5 py-2 rounded text-xs font-medium text-left transition-colors text-[#A1A1AA] hover:text-[#FAFAFA] border border-transparent';
+        ? 'p-3 rounded-lg text-left transition-all bg-[#171A21] border border-[#10B981]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+        : 'p-3 rounded-lg text-left transition-all bg-[#08090C]/70 border border-white/[0.08] hover:border-white/[0.16] hover:bg-[#171A21]';
       sqlitePanel.classList.toggle('hidden', !isSqlite);
       externalPanel.classList.toggle('hidden', isSqlite);
     }
@@ -383,8 +438,8 @@
     function setConnMode(mode) {
       connectionMode = mode;
       const isUri = mode === 'uri';
-      modeUriBtn.className = isUri ? 'px-2 py-1 rounded text-[11px] font-medium bg-[#18181B] text-[#FAFAFA]' : 'px-2 py-1 rounded text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]';
-      modeFieldsBtn.className = !isUri ? 'px-2 py-1 rounded text-[11px] font-medium bg-[#18181B] text-[#FAFAFA]' : 'px-2 py-1 rounded text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]';
+      modeUriBtn.className = isUri ? 'px-2 py-1 rounded text-[11px] font-medium bg-[#171A21] text-[#FAFAFA]' : 'px-2 py-1 rounded text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]';
+      modeFieldsBtn.className = !isUri ? 'px-2 py-1 rounded text-[11px] font-medium bg-[#171A21] text-[#FAFAFA]' : 'px-2 py-1 rounded text-[11px] font-medium text-[#71717A] hover:text-[#FAFAFA]';
       uriWrap.classList.toggle('hidden', !isUri);
       fieldsWrap.classList.toggle('hidden', isUri);
     }
@@ -417,8 +472,8 @@
 
     testDbBtn.addEventListener('click', async () => {
       testDbBtn.disabled = true;
-      testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-[#111113] border border-[#27272A] text-[#A1A1AA]';
-      testPill.textContent = 'Testing...';
+      testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-[#101217] border border-white/[0.08] text-[#A1A1AA]';
+      testPill.textContent = 'Connecting...';
       testPill.classList.remove('hidden');
 
       try {
@@ -429,15 +484,15 @@
         });
         const data = await res.json();
         if (data.success) {
-          testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-400';
+          testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-emerald-500/15 border border-emerald-500/35 text-emerald-300';
           testPill.textContent = 'Connected';
         } else {
-          testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-red-500/10 border border-red-500/30 text-red-400 max-w-[230px] truncate';
+          testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400 max-w-[230px] truncate';
           testPill.title = data.error || 'Connection failed';
           testPill.textContent = data.error || 'Failed';
         }
       } catch (err) {
-        testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-red-500/10 border border-red-500/30 text-red-400';
+        testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400';
         testPill.textContent = err.message || 'Network error';
       } finally {
         testDbBtn.disabled = false;
@@ -448,7 +503,7 @@
       e.preventDefault();
       alertBox.classList.add('hidden');
 
-      const username = document.getElementById('setup-username').value.trim();
+      const username = usernameInput.value.trim();
       const password = pwInput.value;
       const confirmPassword = confirmInput.value;
       const panelName = document.getElementById('setup-panel-name').value.trim() || 'OmniBots';
@@ -465,7 +520,7 @@
 
       submitBtn.disabled = true;
       const origHtml = submitBtn.innerHTML;
-      submitBtn.innerHTML = '<span>Initializing control plane...</span>';
+      submitBtn.innerHTML = '<span>Provisioning control plane...</span>';
 
       try {
         const payload = {

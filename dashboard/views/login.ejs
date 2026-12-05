@@ -12,20 +12,27 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="/css/custom.css">
 </head>
-<body class="bg-[#09090B] text-[#FAFAFA] min-h-screen flex flex-col items-center justify-center p-4 antialiased">
+<body class="bg-infra-grid text-[#FAFAFA] min-h-screen relative flex flex-col items-center justify-center p-4 antialiased overflow-hidden">
+  <div class="pointer-events-none fixed inset-0 ambient-emerald"></div>
 
-  <main class="w-full max-w-sm space-y-6">
+  <main class="relative z-10 w-full max-w-[500px] space-y-6">
     <!-- Brand -->
     <div class="text-center space-y-3">
-      <img src="/images/logo.svg" alt="<%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %>" class="h-8 w-auto mx-auto">
+      <div class="w-11 h-11 rounded-lg bg-[#101217] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center justify-center mx-auto">
+        <img src="/images/logo.svg" alt="<%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %>" class="h-6 w-auto">
+      </div>
       <div>
-        <h1 class="text-lg font-semibold tracking-tight text-[#FAFAFA]">Sign in to <%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %></h1>
-        <p class="text-xs text-[#71717A] mt-1">Self-hosted multi-bot Discord control plane</p>
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#10B981]/10 border border-[#10B981]/25 text-[10px] font-mono text-[#34D399] uppercase tracking-wider mb-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+          <span>Control Plane Online</span>
+        </div>
+        <h1 class="text-xl font-semibold tracking-tight text-[#FAFAFA]">Sign in to <%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %></h1>
+        <p class="text-xs text-[#A1A1AA] mt-1">Self-hosted multi-bot Discord developer console</p>
       </div>
     </div>
 
     <!-- Login Card -->
-    <div class="bg-[#111113] border border-[#27272A] rounded-lg p-6 space-y-5">
+    <div class="surface-card p-6 sm:p-7 space-y-5">
       <% if (typeof error !== 'undefined' && error) { %>
         <div class="p-3 rounded-md bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#FCA5A5] text-xs font-medium flex items-center gap-2">
           <i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0"></i>
@@ -34,7 +41,7 @@
       <% } %>
 
       <% if (typeof notice !== 'undefined' && notice) { %>
-        <div class="p-3 rounded-md bg-[#6366F1]/10 border border-[#6366F1]/30 text-[#A5B4FC] text-xs font-medium flex items-center gap-2">
+        <div class="p-3 rounded-md bg-[#10B981]/10 border border-[#10B981]/30 text-[#34D399] text-xs font-medium flex items-center gap-2">
           <i data-lucide="info" class="w-4 h-4 flex-shrink-0"></i>
           <span><%= notice %></span>
         </div>
@@ -54,7 +61,7 @@
               autofocus
               autocomplete="username"
               placeholder="admin"
-              class="w-full bg-[#09090B] border border-[#27272A] rounded-md py-2 pl-9 pr-3 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#6366F1] outline-none"
+              class="w-full bg-[#171A21] border border-white/[0.08] rounded-md py-2 pl-9 pr-3 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] outline-none font-mono"
             >
           </div>
         </div>
@@ -72,7 +79,7 @@
               required
               autocomplete="current-password"
               placeholder="Enter master password"
-              class="w-full bg-[#09090B] border border-[#27272A] rounded-md py-2 pl-9 pr-9 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#6366F1] outline-none"
+              class="w-full bg-[#171A21] border border-white/[0.08] rounded-md py-2 pl-9 pr-9 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] outline-none font-mono"
             >
             <button
               type="button"
@@ -86,7 +93,7 @@
         </div>
 
         <button type="submit" class="w-full btn-primary py-2.5 text-sm">
-          <span>Sign In</span>
+          <span>Sign In to Console</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
       </form>
@@ -94,12 +101,12 @@
       <% if (typeof discordLoginEnabled !== 'undefined' && discordLoginEnabled) { %>
       <div class="relative pt-1">
         <div class="flex items-center gap-3 my-2">
-          <div class="flex-1 h-px bg-[#27272A]"></div>
+          <div class="flex-1 h-px bg-white/[0.08]"></div>
           <span class="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">or</span>
-          <div class="flex-1 h-px bg-[#27272A]"></div>
+          <div class="flex-1 h-px bg-white/[0.08]"></div>
         </div>
         <a href="/auth/discord/login" class="w-full btn-secondary py-2 text-xs font-medium flex items-center justify-center gap-2">
-          <i data-lucide="log-in" class="w-3.5 h-3.5 text-[#6366F1]"></i>
+          <i data-lucide="log-in" class="w-3.5 h-3.5 text-[#10B981]"></i>
           <span>Sign in with Linked Discord</span>
         </a>
       </div>

@@ -22,9 +22,12 @@ const { setupState } = require('../../shared');
 // 0.0 Multi-Bot Fleet Hub
 router.get('/bots', requireAdminAuth, async (req, res) => {
   const bots = await botManager.listBots();
+  const telemetry = await botManager.getFleetTelemetry();
   res.render('bots', {
     user: req.session.user,
     bots,
+    telemetry,
+    activeDriver: telemetry.activeDriver,
     notice: req.query.notice ? String(req.query.notice) : null,
     error: req.query.error ? String(req.query.error) : null,
     tab: 'bots'

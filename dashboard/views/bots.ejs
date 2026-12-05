@@ -1,15 +1,22 @@
-<%- include('partials/head', { title: 'Multi-Bot Hub' }) %>
+<%- include('partials/head', { title: 'Fleet Overview & Bots' }) %>
 <%- include('partials/navbar', { showSidebar: true }) %>
 <%- include('partials/sidebar', { tab: 'bots', guild: null }) %>
 
-<main class="lg:pl-60 flex-1">
-  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+<main class="lg:pl-60 flex-1 relative">
+  <!-- Ambient Emerald Header Accent -->
+  <div class="pointer-events-none absolute inset-x-0 top-0 h-56 ambient-emerald"></div>
+
+  <div class="relative z-10 max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
 
     <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
       <div>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[#10B981] mb-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+          <span>Developer Infrastructure Console</span>
+        </div>
         <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Multi-Bot Fleet Hub</h1>
-        <p class="text-sm text-[#A1A1AA] mt-1">Run, monitor, and synchronize Discord bot instances from a single control plane.</p>
+        <p class="text-sm text-[#A1A1AA] mt-1">Run, monitor telemetry, inspect gateway logs, and orchestrate Discord bots.</p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -31,8 +38,8 @@
     </div>
 
     <% if (typeof notice !== 'undefined' && notice) { %>
-      <div class="p-3.5 rounded-md bg-[#6366F1]/10 border border-[#6366F1]/30 text-[#FAFAFA] text-xs font-medium flex items-center gap-2.5">
-        <i data-lucide="info" class="w-4 h-4 text-[#6366F1] flex-shrink-0"></i>
+      <div class="p-3.5 rounded-md bg-[#10B981]/10 border border-[#10B981]/30 text-[#FAFAFA] text-xs font-medium flex items-center gap-2.5">
+        <i data-lucide="info" class="w-4 h-4 text-[#10B981] flex-shrink-0"></i>
         <span><%= notice %></span>
       </div>
     <% } %>
@@ -44,186 +51,18 @@
       </div>
     <% } %>
 
-    <!-- Fleet Summary Strip -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
-      <div class="surface-card p-4">
-        <div class="text-[11px] font-medium text-[#71717A] uppercase tracking-wider">Total Bots</div>
-        <div class="text-2xl font-semibold text-[#FAFAFA] mt-1"><%= bots.length %></div>
-      </div>
-
-      <div class="surface-card p-4">
-        <div class="text-[11px] font-medium text-[#71717A] uppercase tracking-wider">Online Instances</div>
-        <div class="text-2xl font-semibold text-[#10B981] mt-1">
-          <%= bots.filter(b => b.status === 'online').length %>
-        </div>
-      </div>
-
-      <div class="surface-card p-4">
-        <div class="text-[11px] font-medium text-[#71717A] uppercase tracking-wider">Servers Managed</div>
-        <div class="text-2xl font-semibold text-[#FAFAFA] mt-1">
-          <%= bots.reduce((sum, b) => sum + (b.guildsCount || 0), 0) %>
-        </div>
-      </div>
-
-      <div class="surface-card p-4">
-        <div class="text-[11px] font-medium text-[#71717A] uppercase tracking-wider">Users Reached</div>
-        <div class="text-2xl font-semibold text-[#FAFAFA] mt-1">
-          <%= bots.reduce((sum, b) => sum + (b.usersCount || 0), 0).toLocaleString() %>
-        </div>
-      </div>
-    </div>
-
-    <!-- Bots List -->
-    <div class="space-y-3">
-      <h2 class="text-xs font-semibold uppercase tracking-wider text-[#71717A]">Managed Bot Instances</h2>
-
-      <% if (bots.length === 0) { %>
-        <div class="surface-card p-10 text-center space-y-4">
-          <div class="w-11 h-11 rounded-md bg-[#18181B] border border-[#27272A] flex items-center justify-center text-[#A1A1AA] mx-auto">
-            <i data-lucide="bot" class="w-5 h-5"></i>
-          </div>
-          <div class="max-w-sm mx-auto space-y-1">
-            <h3 class="text-sm font-medium text-[#FAFAFA]">No Discord bots connected</h3>
-            <p class="text-xs text-[#71717A]">Connect a Discord bot token to start managing commands, moderation, tickets, and greetings.</p>
-          </div>
-          <button onclick="openAddBotModal()" class="btn-primary text-xs">
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-            <span>Add First Bot</span>
-          </button>
-        </div>
-      <% } else { %>
-        <div class="space-y-3">
-          <% bots.forEach(bot => { %>
-            <%
-              const uptimeMins = bot.startedAt ? Math.max(0, Math.floor((Date.now() - bot.startedAt) / 60000)) : 0;
-              const uptimeText = bot.status === 'online' ? (uptimeMins >= 60 ? `${Math.floor(uptimeMins / 60)}h ${uptimeMins % 60}m` : `${uptimeMins}m`) : '0m';
-            %>
-            <div class="surface-card p-4 sm:p-5 space-y-4" id="bot_card_<%= bot.id %>">
-              <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <!-- Left Bot Identity -->
-                <div class="flex items-center gap-3.5 min-w-0">
-                  <% if (bot.avatar) { %>
-                    <img src="<%= bot.avatar %>" alt="<%= bot.name %>" class="w-10 h-10 rounded-md object-cover border border-[#27272A] flex-shrink-0">
-                  <% } else { %>
-                    <div class="w-10 h-10 rounded-md bg-[#18181B] border border-[#27272A] flex items-center justify-center text-[#FAFAFA] font-semibold text-sm flex-shrink-0">
-                      <%= (bot.name || 'B').charAt(0).toUpperCase() %>
-                    </div>
-                  <% } %>
-
-                  <div class="min-w-0 space-y-0.5">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <h3 class="text-sm font-semibold text-[#FAFAFA] truncate"><%= bot.name %></h3>
-                      <span class="badge <%= bot.status === 'online' ? 'text-[#10B981] border-[#10B981]/30' : (bot.status === 'starting' ? 'text-[#F59E0B] border-[#F59E0B]/30' : 'text-[#EF4444] border-[#EF4444]/30') %>">
-                        <span class="w-1.5 h-1.5 rounded-full <%= bot.status === 'online' ? 'bg-[#10B981]' : (bot.status === 'starting' ? 'bg-[#F59E0B]' : 'bg-[#EF4444]') %>"></span>
-                        <span><%= bot.status %></span>
-                      </span>
-                      <% if (bot.id === 'primary') { %>
-                        <span class="badge-pro">PRIMARY</span>
-                      <% } %>
-                    </div>
-                    <div class="text-xs text-[#71717A] flex items-center gap-2 flex-wrap">
-                      <span class="font-mono text-[#A1A1AA]"><%= bot.tag || 'Unknown' %></span>
-                      <span>&middot;</span>
-                      <span class="font-mono text-[11px]">ID: <%= bot.clientId || bot.id %></span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Middle Telemetry -->
-                <div class="flex items-center gap-5 px-3.5 py-2 rounded-md bg-[#09090B] border border-[#27272A] text-xs tabular-nums">
-                  <div>
-                    <div class="text-[10px] text-[#71717A] uppercase">Servers</div>
-                    <div class="font-mono font-semibold text-[#FAFAFA]"><%= bot.guildsCount || 0 %></div>
-                  </div>
-                  <div class="w-px h-6 bg-[#27272A]"></div>
-                  <div>
-                    <div class="text-[10px] text-[#71717A] uppercase">Members</div>
-                    <div class="font-mono font-semibold text-[#FAFAFA]"><%= (bot.usersCount || 0).toLocaleString() %></div>
-                  </div>
-                  <div class="w-px h-6 bg-[#27272A]"></div>
-                  <div>
-                    <div class="text-[10px] text-[#71717A] uppercase">Ping</div>
-                    <div class="font-mono font-semibold text-[#A1A1AA]"><%= bot.ping != null ? `${bot.ping}ms` : '--' %></div>
-                  </div>
-                  <div class="w-px h-6 bg-[#27272A]"></div>
-                  <div>
-                    <div class="text-[10px] text-[#71717A] uppercase">Uptime</div>
-                    <div class="font-mono font-semibold text-[#A1A1AA]"><%= uptimeText %></div>
-                  </div>
-                </div>
-
-                <!-- Right Controls -->
-                <div class="flex items-center gap-2 flex-wrap">
-                  <% if (bot.status === 'online') { %>
-                    <button onclick="stopBot('<%= bot.id %>')" class="btn-secondary text-xs py-1.5 px-2.5">
-                      <i data-lucide="square" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
-                      <span>Stop</span>
-                    </button>
-                    <button onclick="restartBot('<%= bot.id %>')" class="btn-secondary text-xs py-1.5 px-2.5">
-                      <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
-                      <span>Restart</span>
-                    </button>
-                  <% } else { %>
-                    <button onclick="startBot('<%= bot.id %>')" class="btn-secondary text-xs py-1.5 px-2.5">
-                      <i data-lucide="play" class="w-3.5 h-3.5 text-[#10B981]"></i>
-                      <span>Start</span>
-                    </button>
-                  <% } %>
-
-                  <button onclick="syncSlashCommands('<%= bot.id %>')" class="btn-secondary text-xs py-1.5 px-2.5">
-                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-[#6366F1]"></i>
-                    <span>Sync (/)</span>
-                  </button>
-
-                  <% if (bot.id !== 'primary') { %>
-                    <button onclick="deleteBot('<%= bot.id %>')" class="btn-danger p-1.5" title="Remove bot">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
-                  <% } %>
-                </div>
-              </div>
-
-              <!-- Missing Privileged Intents Banner -->
-              <% if (bot.hasIntentError) { %>
-                <div class="p-3.5 rounded-md bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-xs space-y-2">
-                  <div class="flex items-center gap-2 font-semibold text-[#FCD34D]">
-                    <i data-lucide="alert-triangle" class="w-4 h-4 flex-shrink-0"></i>
-                    <span>Privileged Gateway Intents Required</span>
-                  </div>
-                  <p class="text-[#A1A1AA]">
-                    <%= bot.intentErrorMessage || 'Disallowed intents detected.' %>
-                  </p>
-                  <div class="flex flex-wrap items-center gap-2 pt-0.5">
-                    <span class="badge font-mono text-[11px]">Message Content Intent</span>
-                    <span class="badge font-mono text-[11px]">Server Members Intent</span>
-                    <span class="badge font-mono text-[11px]">Presence Intent</span>
-                    <a
-                      href="https://discord.com/developers/applications/<%= bot.clientId %>/bot"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="ml-auto inline-flex items-center gap-1 text-[#6366F1] hover:underline font-medium"
-                    >
-                      <span>Open Developer Portal</span>
-                      <i data-lucide="external-link" class="w-3 h-3"></i>
-                    </a>
-                  </div>
-                </div>
-              <% } %>
-            </div>
-          <% }); %>
-        </div>
-      <% } %>
-    </div>
+    <!-- Shared System Telemetry Strip, Modern Bot Cards & Slide-over Console Drawer -->
+    <%- include('partials/fleet-console', { bots, telemetry, activeDriver, showAddButton: true }) %>
 
   </div>
 </main>
 
 <!-- Add Bot Modal -->
 <div id="add_bot_modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 hidden">
-  <div class="bg-[#111113] border border-[#27272A] rounded-lg p-6 w-full max-w-md space-y-4">
-    <div class="flex items-center justify-between border-b border-[#27272A] pb-3">
+  <div class="surface-card p-6 w-full max-w-md space-y-4">
+    <div class="flex items-center justify-between border-b border-white/[0.08] pb-3">
       <div class="flex items-center gap-2 text-[#FAFAFA] font-semibold text-sm">
-        <i data-lucide="bot" class="w-4 h-4 text-[#6366F1]"></i>
+        <i data-lucide="bot" class="w-4 h-4 text-[#10B981]"></i>
         <span>Connect Discord Bot</span>
       </div>
       <button onclick="closeAddBotModal()" class="text-[#71717A] hover:text-[#FAFAFA] p-1">
@@ -232,7 +71,7 @@
     </div>
 
     <p class="text-xs text-[#A1A1AA]">
-      Tokens are encrypted at rest using <code class="font-mono text-[#FAFAFA]">AES-256-GCM</code> before local storage.
+      Tokens are encrypted at rest using <code class="font-mono text-[#FAFAFA]">AES-256-GCM</code> before persistence.
     </p>
 
     <form id="add_bot_form" class="space-y-4">
@@ -253,7 +92,7 @@
 
       <div id="add_bot_error" class="hidden p-2.5 rounded bg-[#EF4444]/10 border border-[#EF4444]/30 text-[#FCA5A5] text-xs"></div>
 
-      <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#27272A]">
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.08]">
         <button type="button" onclick="closeAddBotModal()" class="btn-secondary text-xs">Cancel</button>
         <button type="submit" id="add_bot_submit_btn" class="btn-primary text-xs">
           <i data-lucide="check" class="w-3.5 h-3.5"></i>
@@ -293,7 +132,7 @@
     toggleTokenBtn.addEventListener('click', () => {
       const isPass = tokenInput.type === 'password';
       tokenInput.type = isPass ? 'text' : 'password';
-      toggleTokenBtn.innerHTML = isPass ? '<i data-lucide="eye-off" class="w-4 h-4"></i>' : '<i data-lucide="eye" class="w-4 h-4"></i>';
+      toggleTokenBtn.innerHTML = `<i data-lucide="${isPass ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
       refreshIcons();
     });
   }
@@ -302,13 +141,19 @@
     e.preventDefault();
     const token = document.getElementById('new_bot_token').value.trim();
     const name = document.getElementById('new_bot_name').value.trim();
-    const btn = document.getElementById('add_bot_submit_btn');
-    const errBox = document.getElementById('add_bot_error');
-    if (!token) return;
+    const errorBox = document.getElementById('add_bot_error');
+    const submitBtn = document.getElementById('add_bot_submit_btn');
 
-    btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Verifying...</span>';
-    refreshIcons();
+    if (!token) {
+      errorBox.textContent = 'Please provide a Discord bot token.';
+      errorBox.classList.remove('hidden');
+      return;
+    }
+
+    errorBox.classList.add('hidden');
+    submitBtn.disabled = true;
+    const orig = submitBtn.innerHTML;
+    submitBtn.innerHTML = '<span>Connecting...</span>';
 
     try {
       const res = await fetch('/api/bots', {
@@ -320,67 +165,18 @@
       if (data.success) {
         window.location.reload();
       } else {
-        errBox.textContent = data.error || 'Failed to add bot.';
-        errBox.classList.remove('hidden');
-        btn.disabled = false;
-        btn.innerHTML = '<i data-lucide="check" class="w-3.5 h-3.5"></i><span>Connect & Start</span>';
-        refreshIcons();
+        errorBox.textContent = data.error || 'Failed to add bot instance.';
+        errorBox.classList.remove('hidden');
       }
     } catch {
-      errBox.textContent = 'Network or server error verifying bot token.';
-      errBox.classList.remove('hidden');
-      btn.disabled = false;
-      btn.innerHTML = '<i data-lucide="check" class="w-3.5 h-3.5"></i><span>Connect & Start</span>';
+      errorBox.textContent = 'Network error communicating with dashboard API.';
+      errorBox.classList.remove('hidden');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = orig;
       refreshIcons();
     }
   });
-
-  async function startBot(botId) {
-    try {
-      const res = await fetch(`/api/bots/${botId}/start`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) window.location.reload();
-      else showToast(data.error || 'Failed to start bot', 'error');
-    } catch { showToast('Network error starting bot', 'error'); }
-  }
-
-  async function stopBot(botId) {
-    if (!confirm('Stop this bot instance?')) return;
-    try {
-      const res = await fetch(`/api/bots/${botId}/stop`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) window.location.reload();
-      else showToast(data.error || 'Failed to stop bot', 'error');
-    } catch { showToast('Network error stopping bot', 'error'); }
-  }
-
-  async function restartBot(botId) {
-    try {
-      const res = await fetch(`/api/bots/${botId}/restart`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) window.location.reload();
-      else showToast(data.error || 'Failed to restart bot', 'error');
-    } catch { showToast('Network error restarting bot', 'error'); }
-  }
-
-  async function syncSlashCommands(botId) {
-    try {
-      const res = await fetch(`/api/bots/${botId}/sync-commands`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) showToast(`Registered ${data.count} global slash commands.`, 'success');
-      else showToast(data.error || 'Failed to sync slash commands', 'error');
-    } catch { showToast('Network error syncing slash commands', 'error'); }
-  }
-
-  async function deleteBot(botId) {
-    if (!confirm('Permanently remove this bot from OmniBots?')) return;
-    try {
-      const res = await fetch(`/api/bots/${botId}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) window.location.reload();
-      else showToast(data.error || 'Failed to delete bot', 'error');
-    } catch { showToast('Network error deleting bot', 'error'); }
-  }
 </script>
 
 <%- include('partials/oauth-modal') %>

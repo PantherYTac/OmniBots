@@ -9,6 +9,7 @@ const { requireAdminAuth } = require('../middleware/auth');
 const { hasManageGuild } = require('../../shared/utils/helpers');
 const { getBotGuilds } = require('../middleware/botClient');
 const { db } = require('../../shared');
+const { botManager } = require('../../bot/BotManager');
 
 router.get('/', requireAdminAuth, async (req, res) => {
   // 1. Fetch all servers where the Discord bot is currently a member
@@ -36,10 +37,11 @@ router.get('/', requireAdminAuth, async (req, res) => {
   // Sort: Active bot guilds first
   combinedGuilds.sort((a, b) => (b.botInGuild ? 1 : 0) - (a.botInGuild ? 1 : 0));
 
-  // Dynamic OAuth and Bot Client ID resolution
+  // Dynamic OAuth, Fleet Telemetry, and Bot Client ID resolution
   const oauth = await db.oauthConfig.get();
-  const bots = await db.managedBots.list();
-  const primaryBotId = bots[0]?.botId || '';
+  const bots = await botManager.listBots();
+  const telemetry = await botManager.getFleetTelemetry();
+  const primaryBotId = bots[0]?.clientId || bots[0]?.botId || '';
   const effectiveClientId = oauth.clientId || primaryBotId || process.env.CLIENT_ID || '';
   const isLinked = !!(req.session.discordUser && req.session.discordUser.id);
 
@@ -47,9 +49,14 @@ router.get('/', requireAdminAuth, async (req, res) => {
     user: req.session.user,
     discordUser: req.session.discordUser || null,
     guilds: combinedGuilds,
+    bots,
+    telemetry,
+    activeDriver: telemetry.activeDriver,
     clientId: effectiveClientId,
     oauthConfig: oauth,
-    isLinked
+    isLinked,
+    notice: req.query.notice ? String(req.query.notice) : null,
+    tab: 'servers'
   });
 });
 

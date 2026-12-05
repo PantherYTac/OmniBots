@@ -25,9 +25,35 @@ class BotManager {
     this.clients = new Map();
     /** @type {Map<string, Object>} */
     this.botMeta = new Map();
+    /** @type {Map<string, Array>} */
+    this.botLogs = new Map();
     /** @type {Collection} */
     this.commands = new Collection();
     this.isInitialized = false;
+  }
+
+  /**
+   * Append a structured event/console entry for a managed bot
+   */
+  appendBotLog(botId, level = 'info', source = 'GATEWAY', message = '') {
+    if (!botId) return;
+    const list = this.botLogs.get(botId) || [];
+    list.push({
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+      level: String(level).toLowerCase(),
+      source: String(source).toUpperCase(),
+      message: String(message)
+    });
+    if (list.length > 150) list.splice(0, list.length - 150);
+    this.botLogs.set(botId, list);
+  }
+
+  /**
+   * Return buffered logs for the slide-over console drawer
+   */
+  getBotLogs(botId) {
+    return (this.botLogs.get(botId) || []).slice(-100);
   }
 
   /**
@@ -122,6 +148,27 @@ class BotManager {
       usersCount: 0
     };
     this.botMeta.set(botId, meta);
+    this.appendBotLog(botId, 'info', 'LIFECYCLE', `Starting bot instance "${displayName}"...`);
+
+    // Attach lightweight Gateway telemetry listeners for the live console drawer
+    client.on('guildCreate', (g) => {
+      this.appendBotLog(botId, 'success', 'GUILD', `Joined guild "${g.name}" (${g.id}, ${g.memberCount || 0} members)`);
+    });
+    client.on('guildDelete', (g) => {
+      this.appendBotLog(botId, 'warn', 'GUILD', `Removed from guild "${g.name || g.id}" (${g.id})`);
+    });
+    client.on('warn', (info) => {
+      this.appendBotLog(botId, 'warn', 'GATEWAY', String(info));
+    });
+    client.on('error', (err) => {
+      this.appendBotLog(botId, 'error', 'GATEWAY', err?.message || String(err));
+    });
+    client.on('shardDisconnect', (evt, shardId) => {
+      this.appendBotLog(botId, 'warn', 'SHARD', `Shard ${shardId} disconnected (code ${evt?.code ?? 'unknown'})`);
+    });
+    client.on('shardResume', (shardId) => {
+      this.appendBotLog(botId, 'info', 'SHARD', `Shard ${shardId} resumed Gateway session`);
+    });
 
     try {
       // Connect to Discord Gateway
@@ -129,6 +176,14 @@ class BotManager {
       this.clients.set(botId, client);
       meta.status = 'online';
 
+      const guildCount = client.guilds ? client.guilds.cache.size : 0;
+      const wsPing = client.ws && client.ws.ping >= 0 ? Math.round(client.ws.ping) : null;
+      this.appendBotLog(
+        botId,
+        'success',
+        'READY',
+        `Logged in as ${client.user.tag} (ID: ${client.user.id}) • ${guildCount} guild(s)${wsPing != null ? ` • ${wsPing}ms` : ''}`
+      );
       logger.success(`Bot [${displayName}] logged in as ${client.user.tag} (ID: ${client.user.id})`, 'BOT_MANAGER');
 
       // Auto-Sync Slash Commands asynchronously in background (never blocks HTTP response)
@@ -160,6 +215,7 @@ class BotManager {
       return botSummary;
     } catch (err) {
       const errMsg = err.message || '';
+      this.appendBotLog(botId, 'error', 'BOOT', `Failed to launch "${displayName}": ${errMsg}`);
       logger.error(`Failed to launch bot [${displayName}]: ${errMsg}`, null, 'BOT_MANAGER');
 
       // Detect Privileged Intents Error gracefully
@@ -223,9 +279,11 @@ class BotManager {
         { body: slashPayloads }
       );
 
+      this.appendBotLog(botId, 'success', 'SLASH_SYNC', `Synchronized ${data.length} global slash command(s).`);
       logger.success(`Successfully registered ${data.length} global application commands with Discord!`, 'SLASH_SYNC');
       return { success: true, count: data.length };
     } catch (err) {
+      this.appendBotLog(botId, 'error', 'SLASH_SYNC', `Command sync failed: ${err.message}`);
       logger.error('Failed to sync slash commands via REST', err, 'SLASH_SYNC');
       return { success: false, error: err.message };
     }
@@ -245,6 +303,7 @@ class BotManager {
       meta.status = 'stopped';
     }
     await db.managedBots.updateStatus(botId, 'stopped');
+    this.appendBotLog(botId, 'warn', 'LIFECYCLE', `Bot instance stopped cleanly.`);
     logger.info(`Bot [${botId}] stopped cleanly.`, 'BOT_MANAGER');
     return true;
   }
@@ -317,6 +376,7 @@ class BotManager {
     return saved.map(b => {
       const meta = this.botMeta.get(b.id);
       const liveClient = this.clients.get(b.id);
+      const firstGuild = liveClient?.guilds?.cache?.first ? liveClient.guilds.cache.first() : null;
       return {
         ...b,
         status: meta ? meta.status : (b.status || 'stopped'),
@@ -325,9 +385,28 @@ class BotManager {
         startedAt: meta ? meta.startedAt : (b.updatedAt || Date.now()),
         ping: liveClient?.ws?.ping >= 0 ? Math.round(liveClient.ws.ping) : null,
         guildsCount: liveClient ? liveClient.guilds.cache.size : (b.guildsCount || 0),
-        usersCount: liveClient ? liveClient.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0) : (b.usersCount || 0)
+        usersCount: liveClient ? liveClient.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0) : (b.usersCount || 0),
+        primaryGuildId: firstGuild ? firstGuild.id : null
       };
     });
+  }
+
+  /**
+   * Aggregate fleet telemetry for the dashboard top telemetry strip
+   */
+  async getFleetTelemetry() {
+    const bots = await this.listBots();
+    const online = bots.filter(b => b.status === 'online');
+    const pings = online.map(b => b.ping).filter(p => typeof p === 'number' && p >= 0);
+    const avgPing = pings.length > 0 ? Math.round(pings.reduce((a, b) => a + b, 0) / pings.length) : null;
+    return {
+      totalBots: bots.length,
+      activeBots: online.length,
+      totalGuilds: bots.reduce((sum, b) => sum + (b.guildsCount || 0), 0),
+      totalUsers: bots.reduce((sum, b) => sum + (b.usersCount || 0), 0),
+      avgPing,
+      activeDriver: typeof db.getDriver === 'function' ? db.getDriver() : 'sqlite'
+    };
   }
 }
 

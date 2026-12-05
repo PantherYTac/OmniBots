@@ -10,18 +10,22 @@
 %>
 
 <main class="lg:pl-60 flex-1">
-  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+  <div class="max-w-7xl mx-auto p-6 sm:p-8 space-y-6">
 
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
       <div>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[#10B981] mb-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+          <span>Split-Pane Module Editor</span>
+        </div>
         <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Essential Staff Management</h1>
         <p class="text-sm text-[#A1A1AA] mt-1">Map Discord hierarchy roles, review Leave of Absence requests, and monitor shift activity.</p>
       </div>
-      <div class="flex items-center gap-2 font-mono text-xs text-[#A1A1AA]">
-        <span class="px-2.5 py-1 rounded bg-[#111113] border border-[#27272A]">/staff roster</span>
-        <span class="px-2.5 py-1 rounded bg-[#111113] border border-[#27272A]">/staff leave request</span>
-        <span class="px-2.5 py-1 rounded bg-[#111113] border border-[#27272A]">/staff shift</span>
+      <div class="flex items-center gap-2 font-mono text-xs text-[#A1A1AA] flex-wrap">
+        <span class="px-2.5 py-1 rounded bg-[#101217] border border-white/[0.08]">/staff roster</span>
+        <span class="px-2.5 py-1 rounded bg-[#101217] border border-white/[0.08]">/staff leave request</span>
+        <span class="px-2.5 py-1 rounded bg-[#101217] border border-white/[0.08]">/staff shift</span>
       </div>
     </div>
 
@@ -45,148 +49,184 @@
       </div>
     </div>
 
-    <!-- 1. Staff Hierarchy & LOA Role Configuration (Tracked by Dirty Save Bar) -->
-    <form action="/api/guilds/<%= guild.id %>/staff/config" method="POST" class="ajax-save-form surface-card p-5 space-y-5">
-      <div class="flex items-center justify-between border-b border-[#27272A] pb-3">
-        <div>
-          <h2 class="text-sm font-semibold text-[#FAFAFA]">Hierarchy &amp; Role Automation</h2>
-          <p class="text-xs text-[#71717A]">Map ordered tiers for <code class="font-mono">/staff promote</code>, <code class="font-mono">/staff demote</code>, and automated On Leave role updates.</p>
-        </div>
-        <label class="relative inline-flex items-center cursor-pointer">
-          <input type="checkbox" name="enabled" class="sr-only peer" <%= staffCfg.enabled !== false ? 'checked' : '' %>>
-          <div class="w-10 h-5 bg-[#27272A] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6366F1]"></div>
-        </label>
-      </div>
+    <!-- Split-Pane Configuration + Sticky Live Preview -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">On Leave Discord Role</label>
-          <select name="onLeaveRoleId" class="w-full px-3 py-2 text-xs">
-            <option value="">None configured</option>
-            <% roles.forEach(r => { %>
-              <option value="<%= r.id %>" <%= staffCfg.onLeaveRoleId === r.id ? 'selected' : '' %>>@ <%= r.name %></option>
-            <% }); %>
-          </select>
-          <p class="text-[11px] text-[#71717A] mt-1">Assigned automatically on LOA approval and removed on expiry.</p>
-        </div>
-
-        <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Staff Audit Log Channel</label>
-          <select name="logChannelId" class="w-full px-3 py-2 text-xs">
-            <option value="">None configured</option>
-            <% channels.forEach(ch => { %>
-              <option value="<%= ch.id %>" <%= staffCfg.logChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
-            <% }); %>
-          </select>
-          <p class="text-[11px] text-[#71717A] mt-1">Receives LOA approval buttons, shift logs, and promote/warn events.</p>
-        </div>
-      </div>
-
-      <div class="space-y-2.5 pt-2 border-t border-[#27272A]">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-[#A1A1AA]">Ordered Staff Ranks (Lowest Order to Highest)</span>
-          <button type="button" onclick="addHierarchyRow()" class="btn-secondary text-[11px] py-1 px-2.5">
-            <i data-lucide="plus" class="w-3 h-3"></i>
-            <span>Add Tier</span>
-          </button>
-        </div>
-
-        <div id="hierarchy-rows" class="space-y-2">
-          <% (staffCfg.hierarchy || []).slice().sort((a,b) => (a.order||0)-(b.order||0)).forEach((tier, idx) => { %>
-            <div class="grid grid-cols-12 gap-2 items-center hierarchy-row">
-              <div class="col-span-2 sm:col-span-1">
-                <input type="number" name="tierOrder[]" value="<%= tier.order || (idx + 1) %>" min="1" class="w-full px-2 py-1.5 text-xs font-mono text-center tabular-nums">
-              </div>
-              <div class="col-span-5 sm:col-span-4">
-                <input type="text" name="tierName[]" value="<%= tier.name %>" placeholder="Tier Name" class="w-full px-2.5 py-1.5 text-xs">
-              </div>
-              <div class="col-span-4 sm:col-span-6">
-                <select name="tierRoleId[]" class="w-full px-2.5 py-1.5 text-xs">
-                  <option value="">Map Discord role...</option>
-                  <% roles.forEach(r => { %>
-                    <option value="<%= r.id %>" <%= tier.roleId === r.id ? 'selected' : '' %>>@ <%= r.name %></option>
-                  <% }); %>
-                </select>
-              </div>
-              <div class="col-span-1 text-right">
-                <button type="button" onclick="this.closest('.hierarchy-row').remove()" class="p-1.5 text-[#71717A] hover:text-[#EF4444]">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-              </div>
+      <!-- Left Pane: Configuration & LOA Queues -->
+      <div class="xl:col-span-7 space-y-6">
+        <!-- 1. Staff Hierarchy & LOA Role Configuration -->
+        <form action="/api/guilds/<%= guild.id %>/staff/config" method="POST" id="staff-config-form" class="ajax-save-form surface-card p-5 space-y-5">
+          <div class="flex items-center justify-between border-b border-white/[0.08] pb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-[#FAFAFA]">Hierarchy &amp; Role Automation</h2>
+              <p class="text-xs text-[#71717A]">Map ordered tiers for <code class="font-mono">/staff promote</code>, <code class="font-mono">/staff demote</code>, and automated On Leave roles.</p>
             </div>
-          <% }); %>
-        </div>
-      </div>
-    </form>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" name="enabled" class="sr-only peer" <%= staffCfg.enabled !== false ? 'checked' : '' %>>
+              <div class="w-10 h-5 bg-[#171A21] border border-white/[0.08] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#10B981]"></div>
+            </label>
+          </div>
 
-    <!-- 2. Leave of Absence (LOA) Approval Queue -->
-    <section class="surface-card overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
-        <div>
-          <h2 class="text-sm font-semibold text-[#FAFAFA]">Leave of Absence Queue</h2>
-          <p class="text-xs text-[#71717A]">Requests submitted via <code class="font-mono">/staff leave request &lt;duration&gt; &lt;reason&gt;</code>.</p>
-        </div>
-        <span class="badge font-mono tabular-nums"><%= leaves.length %> Total</span>
-      </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">On Leave Discord Role</label>
+              <select name="onLeaveRoleId" class="w-full px-3 py-2 text-xs">
+                <option value="">None configured</option>
+                <% roles.forEach(r => { %>
+                  <option value="<%= r.id %>" <%= staffCfg.onLeaveRoleId === r.id ? 'selected' : '' %>>@ <%= r.name %></option>
+                <% }); %>
+              </select>
+              <p class="text-[11px] text-[#71717A] mt-1">Assigned automatically on LOA approval and removed on expiry.</p>
+            </div>
 
-      <% if (leaves.length === 0) { %>
-        <div class="p-8 text-center text-xs text-[#71717A]">
-          No Leave of Absence requests submitted on this server yet.
-        </div>
-      <% } else { %>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead>
-              <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
-                <th class="py-2.5 px-4 font-medium">Staff Member</th>
-                <th class="py-2.5 px-4 font-medium">Duration</th>
-                <th class="py-2.5 px-4 font-medium">Reason</th>
-                <th class="py-2.5 px-4 font-medium">Status</th>
-                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-[#27272A]">
-              <% leaves.forEach(l => { %>
-                <tr class="hover:bg-[#18181B]/40">
-                  <td class="py-3 px-4 font-medium text-[#FAFAFA]">
-                    <div><%= l.userTag %></div>
-                    <div class="font-mono text-[10px] text-[#71717A]"><%= l.userId %></div>
-                  </td>
-                  <td class="py-3 px-4 font-mono tabular-nums text-[#FAFAFA]"><%= l.durationStr %></td>
-                  <td class="py-3 px-4 text-[#A1A1AA] max-w-xs truncate"><%= l.reason %></td>
-                  <td class="py-3 px-4">
-                    <% if (l.status === 'pending') { %>
-                      <span class="badge text-[#F59E0B] border-[#F59E0B]/30">Pending</span>
-                    <% } else if (l.status === 'approved') { %>
-                      <span class="badge text-[#10B981] border-[#10B981]/30">
-                        Approved &middot; Ends <%= new Date(l.expiresAt).toLocaleDateString() %>
-                      </span>
-                    <% } else if (l.status === 'expired') { %>
-                      <span class="badge text-[#71717A]">Expired</span>
-                    <% } else { %>
-                      <span class="badge text-[#EF4444] border-[#EF4444]/30">Denied</span>
-                    <% } %>
-                  </td>
-                  <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                    <% if (l.status === 'pending') { %>
-                      <button type="button" onclick="reviewLeave('<%= l.id %>', 'approved')" class="btn-primary text-[11px] py-1 px-2.5">Approve</button>
-                      <button type="button" onclick="reviewLeave('<%= l.id %>', 'denied')" class="btn-danger text-[11px] py-1 px-2.5">Deny</button>
-                    <% } %>
-                    <button type="button" onclick="deleteLeave('<%= l.id %>')" class="btn-secondary text-[11px] py-1 px-2" title="Delete record">
-                      <i data-lucide="trash-2" class="w-3 h-3"></i>
+            <div>
+              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Staff Audit Log Channel</label>
+              <select name="logChannelId" class="w-full px-3 py-2 text-xs">
+                <option value="">None configured</option>
+                <% channels.forEach(ch => { %>
+                  <option value="<%= ch.id %>" <%= staffCfg.logChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+                <% }); %>
+              </select>
+              <p class="text-[11px] text-[#71717A] mt-1">Receives LOA approval buttons, shift logs, and promote/warn events.</p>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 pt-2 border-t border-white/[0.08]">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-[#A1A1AA]">Ordered Staff Ranks (Lowest Order to Highest)</span>
+              <button type="button" onclick="addHierarchyRow()" class="btn-secondary text-[11px] py-1 px-2.5">
+                <i data-lucide="plus" class="w-3 h-3"></i>
+                <span>Add Tier</span>
+              </button>
+            </div>
+
+            <div id="hierarchy-rows" class="space-y-2">
+              <% (staffCfg.hierarchy || []).slice().sort((a,b) => (a.order||0)-(b.order||0)).forEach((tier, idx) => { %>
+                <div class="grid grid-cols-12 gap-2 items-center hierarchy-row">
+                  <div class="col-span-2">
+                    <input type="number" name="tierOrder[]" value="<%= tier.order || (idx + 1) %>" min="1" class="w-full px-2 py-1.5 text-xs font-mono text-center tabular-nums">
+                  </div>
+                  <div class="col-span-5">
+                    <input type="text" name="tierName[]" value="<%= tier.name %>" placeholder="Tier Name" class="w-full px-2.5 py-1.5 text-xs">
+                  </div>
+                  <div class="col-span-4">
+                    <select name="tierRoleId[]" class="w-full px-2.5 py-1.5 text-xs">
+                      <option value="">Map Discord role...</option>
+                      <% roles.forEach(r => { %>
+                        <option value="<%= r.id %>" <%= tier.roleId === r.id ? 'selected' : '' %>>@ <%= r.name %></option>
+                      <% }); %>
+                    </select>
+                  </div>
+                  <div class="col-span-1 text-right">
+                    <button type="button" onclick="this.closest('.hierarchy-row').remove(); renderStaffPreview();" class="p-1.5 text-[#71717A] hover:text-[#EF4444]">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                     </button>
-                  </td>
-                </tr>
+                  </div>
+                </div>
               <% }); %>
-            </tbody>
-          </table>
+            </div>
+          </div>
+        </form>
+
+        <!-- 2. Leave of Absence (LOA) Approval Queue -->
+        <section class="surface-card overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-semibold text-[#FAFAFA]">Leave of Absence Queue</h2>
+              <p class="text-xs text-[#71717A]">Requests submitted via <code class="font-mono">/staff leave request &lt;duration&gt; &lt;reason&gt;</code>.</p>
+            </div>
+            <span class="badge font-mono tabular-nums"><%= leaves.length %> Total</span>
+          </div>
+
+          <% if (leaves.length === 0) { %>
+            <div class="p-8 text-center text-xs text-[#71717A]">
+              No Leave of Absence requests submitted on this server yet.
+            </div>
+          <% } else { %>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-white/[0.08] text-[#71717A] bg-[#171A21]/60">
+                    <th class="py-2.5 px-4 font-medium">Staff Member</th>
+                    <th class="py-2.5 px-4 font-medium">Duration</th>
+                    <th class="py-2.5 px-4 font-medium">Status</th>
+                    <th class="py-2.5 px-4 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-white/[0.06]">
+                  <% leaves.forEach(l => { %>
+                    <tr class="hover:bg-[#171A21]/40">
+                      <td class="py-3 px-4 font-medium text-[#FAFAFA]">
+                        <div><%= l.userTag %></div>
+                        <div class="font-mono text-[10px] text-[#71717A] truncate max-w-[160px]"><%= l.reason %></div>
+                      </td>
+                      <td class="py-3 px-4 font-mono tabular-nums text-[#FAFAFA]"><%= l.durationStr %></td>
+                      <td class="py-3 px-4">
+                        <% if (l.status === 'pending') { %>
+                          <span class="badge text-[#F59E0B] border-[#F59E0B]/30">Pending</span>
+                        <% } else if (l.status === 'approved') { %>
+                          <span class="badge badge-success">
+                            Approved &middot; Ends <%= new Date(l.expiresAt).toLocaleDateString() %>
+                          </span>
+                        <% } else if (l.status === 'expired') { %>
+                          <span class="badge text-[#71717A]">Expired</span>
+                        <% } else { %>
+                          <span class="badge text-[#EF4444] border-[#EF4444]/30">Denied</span>
+                        <% } %>
+                      </td>
+                      <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        <% if (l.status === 'pending') { %>
+                          <button type="button" onclick="reviewLeave('<%= l.id %>', 'approved')" class="btn-primary text-[11px] py-1 px-2.5">Approve</button>
+                          <button type="button" onclick="reviewLeave('<%= l.id %>', 'denied')" class="btn-danger text-[11px] py-1 px-2.5">Deny</button>
+                        <% } %>
+                        <button type="button" onclick="deleteLeave('<%= l.id %>')" class="btn-secondary text-[11px] py-1 px-2" title="Delete record">
+                          <i data-lucide="trash-2" class="w-3 h-3"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  <% }); %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </section>
+      </div>
+
+      <!-- Right Pane: Sticky Live Discord /staff Embed Preview -->
+      <aside class="xl:col-span-5 xl:sticky xl:top-16 space-y-4">
+        <div class="surface-card overflow-hidden">
+          <div class="px-4 py-3 border-b border-white/[0.08] bg-[#171A21] flex items-center justify-between">
+            <span class="text-xs font-semibold text-[#FAFAFA] flex items-center gap-2">
+              <i data-lucide="eye" class="w-3.5 h-3.5 text-[#10B981]"></i>
+              <span>Live Discord Embed Preview</span>
+            </span>
+            <select id="staff-preview-mode" onchange="renderStaffPreview()" class="px-2 py-1 rounded text-[11px] bg-[#101217] border border-white/[0.08]">
+              <option value="roster">/staff roster Output</option>
+              <option value="loa">LOA Approval Card</option>
+            </select>
+          </div>
+
+          <div class="p-4 bg-[#08090C] space-y-3">
+            <div class="flex items-start gap-3">
+              <div class="w-9 h-9 rounded-full bg-[#10B981]/20 border border-[#10B981]/40 flex items-center justify-center text-xs font-mono font-semibold text-[#34D399] flex-shrink-0">
+                OB
+              </div>
+              <div class="min-w-0 flex-1 space-y-2" id="staff-preview-body"></div>
+            </div>
+          </div>
+
+          <div class="px-4 py-2.5 border-t border-white/[0.08] flex items-center justify-between text-[11px] text-[#71717A] font-mono">
+            <span>Synced to configured log channel</span>
+            <span class="text-[#10B981]" id="staff-preview-status">active</span>
+          </div>
         </div>
-      <% } %>
-    </section>
+      </aside>
+
+    </div>
 
     <!-- 3. Live Staff Roster -->
     <section class="surface-card overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
+      <div class="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
         <div>
           <h2 class="text-sm font-semibold text-[#FAFAFA]">Active Staff Roster</h2>
           <p class="text-xs text-[#71717A]">Live Discord members holding mapped hierarchy roles.</p>
@@ -196,18 +236,18 @@
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead>
-            <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+            <tr class="border-b border-white/[0.08] text-[#71717A] bg-[#171A21]/60">
               <th class="py-2.5 px-4 font-medium">Rank Tier</th>
               <th class="py-2.5 px-4 font-medium">Member</th>
               <th class="py-2.5 px-4 font-medium">State</th>
               <th class="py-2.5 px-4 font-medium text-right">Logged Shift Time</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-[#27272A]">
+          <tbody class="divide-y divide-white/[0.06]">
             <% let renderedAny = false; %>
             <% rosterTiers.forEach(tier => { %>
               <% (tier.members || []).forEach(m => { renderedAny = true; %>
-                <tr class="hover:bg-[#18181B]/40">
+                <tr class="hover:bg-[#171A21]/40">
                   <td class="py-2.5 px-4">
                     <span class="badge font-mono text-[11px]"><%= tier.name %></span>
                   </td>
@@ -216,7 +256,7 @@
                   </td>
                   <td class="py-2.5 px-4 space-x-1">
                     <% if (m.onShift) { %>
-                      <span class="badge text-[#10B981] border-[#10B981]/30">On Shift</span>
+                      <span class="badge badge-success">On Shift</span>
                     <% } %>
                     <% if (m.onLeave) { %>
                       <span class="badge text-[#F59E0B] border-[#F59E0B]/30">On Leave</span>
@@ -243,7 +283,7 @@
 
     <!-- 4. Staff Action & Shift Audit Log -->
     <section class="surface-card overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
+      <div class="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
         <h2 class="text-sm font-semibold text-[#FAFAFA]">Staff Action &amp; Shift Audit Log</h2>
         <span class="badge font-mono tabular-nums"><%= actions.length %> Entries</span>
       </div>
@@ -253,7 +293,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead>
-              <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+              <tr class="border-b border-white/[0.08] text-[#71717A] bg-[#171A21]/60">
                 <th class="py-2.5 px-4 font-medium">Action</th>
                 <th class="py-2.5 px-4 font-medium">Actor</th>
                 <th class="py-2.5 px-4 font-medium">Target</th>
@@ -261,9 +301,9 @@
                 <th class="py-2.5 px-4 font-medium text-right">Timestamp</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-[#27272A]">
+            <tbody class="divide-y divide-white/[0.06]">
               <% actions.forEach(a => { %>
-                <tr class="hover:bg-[#18181B]/40">
+                <tr class="hover:bg-[#171A21]/40">
                   <td class="py-2.5 px-4 font-mono text-[11px] text-[#FAFAFA]"><%= a.actionType %></td>
                   <td class="py-2.5 px-4 text-[#A1A1AA]"><%= a.actorTag || a.actorId %></td>
                   <td class="py-2.5 px-4 text-[#FAFAFA]"><%= a.targetTag || a.targetId %></td>
@@ -287,23 +327,78 @@
 <script>
   const availableRolesOptions = `<option value="">Map Discord role...</option><% roles.forEach(r => { %><option value="<%= r.id %>">@ <%= r.name.replace(/'/g, "\\'") %></option><% }); %>`;
 
+  function escapeStaffHtml(str) {
+    return String(str || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderStaffPreview() {
+    const mode = document.getElementById('staff-preview-mode').value;
+    const container = document.getElementById('staff-preview-body');
+    const form = document.getElementById('staff-config-form');
+    const status = document.getElementById('staff-preview-status');
+    if (!container || !form) return;
+
+    const enabled = Boolean(form.elements['enabled']?.checked);
+    status.textContent = enabled ? 'active' : 'paused';
+    status.className = enabled ? 'text-[#10B981]' : 'text-[#71717A]';
+
+    if (mode === 'loa') {
+      const sel = form.elements['onLeaveRoleId'];
+      const roleLabel = sel && sel.selectedIndex > 0 ? sel.options[sel.selectedIndex].text : '@On-Leave (unset)';
+      container.innerHTML = `
+        <div class="rounded bg-[#101217] border border-white/[0.08] border-l-[3px] border-l-[#F59E0B] p-3 space-y-2">
+          <div class="text-xs font-semibold text-[#FAFAFA]">Leave of Absence Request</div>
+          <div class="text-xs text-[#D4D4D8] space-y-1">
+            <div><span class="text-[#71717A]">Staff:</span> @Moderator#1024</div>
+            <div><span class="text-[#71717A]">Duration:</span> <code class="font-mono">7d</code></div>
+            <div><span class="text-[#71717A]">Auto-Role on Approve:</span> <span class="font-mono text-[#34D399]">${escapeStaffHtml(roleLabel)}</span></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-1 rounded bg-[#10B981] text-[#03150E] text-[11px] font-semibold">Approve LOA</span>
+          <span class="px-2.5 py-1 rounded bg-[#EF4444]/20 border border-[#EF4444]/40 text-[#FCA5A5] text-[11px] font-medium">Deny</span>
+        </div>
+      `;
+    } else {
+      const rows = Array.from(document.querySelectorAll('#hierarchy-rows .hierarchy-row')).map(row => ({
+        order: parseInt(row.querySelector('input[name="tierOrder[]"]')?.value || '1', 10),
+        name: row.querySelector('input[name="tierName[]"]')?.value.trim() || 'Unnamed Tier',
+        role: row.querySelector('select[name="tierRoleId[]"]')?.selectedOptions?.[0]?.text || 'Unmapped Role'
+      })).sort((a, b) => b.order - a.order);
+
+      const tierHtml = rows.length
+        ? rows.map(r => `<div class="flex items-center justify-between text-xs py-1 border-b border-white/[0.06] last:border-0">
+            <span class="font-medium text-[#FAFAFA]">#${r.order} ${escapeStaffHtml(r.name)}</span>
+            <span class="font-mono text-[11px] text-[#34D399]">${escapeStaffHtml(r.role)}</span>
+          </div>`).join('')
+        : '<div class="text-xs text-[#71717A]">Add hierarchy tiers to populate /staff roster.</div>';
+
+      container.innerHTML = `
+        <div class="rounded bg-[#101217] border border-white/[0.08] border-l-[3px] border-l-[#10B981] p-3 space-y-2">
+          <div class="text-xs font-semibold text-[#FAFAFA]">Staff Hierarchy Roster</div>
+          <div class="space-y-1">${tierHtml}</div>
+        </div>
+      `;
+    }
+  }
+
   function addHierarchyRow() {
     const container = document.getElementById('hierarchy-rows');
     const nextOrder = container.querySelectorAll('.hierarchy-row').length + 1;
     const row = document.createElement('div');
     row.className = 'grid grid-cols-12 gap-2 items-center hierarchy-row';
     row.innerHTML = `
-      <div class="col-span-2 sm:col-span-1">
+      <div class="col-span-2">
         <input type="number" name="tierOrder[]" value="${nextOrder}" min="1" class="w-full px-2 py-1.5 text-xs font-mono text-center tabular-nums">
       </div>
-      <div class="col-span-5 sm:col-span-4">
+      <div class="col-span-5">
         <input type="text" name="tierName[]" value="" placeholder="New Tier" class="w-full px-2.5 py-1.5 text-xs">
       </div>
-      <div class="col-span-4 sm:col-span-6">
+      <div class="col-span-4">
         <select name="tierRoleId[]" class="w-full px-2.5 py-1.5 text-xs">${availableRolesOptions}</select>
       </div>
       <div class="col-span-1 text-right">
-        <button type="button" onclick="this.closest('.hierarchy-row').remove()" class="p-1.5 text-[#71717A] hover:text-[#EF4444]">
+        <button type="button" onclick="this.closest('.hierarchy-row').remove(); renderStaffPreview();" class="p-1.5 text-[#71717A] hover:text-[#EF4444]">
           <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         </button>
       </div>
@@ -311,6 +406,7 @@
     container.appendChild(row);
     refreshIcons();
     updateDirtyBarState();
+    renderStaffPreview();
   }
 
   async function reviewLeave(leaveId, decision) {
@@ -342,6 +438,15 @@
       }
     } catch {}
   }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('staff-config-form');
+    if (form) {
+      form.addEventListener('input', renderStaffPreview);
+      form.addEventListener('change', renderStaffPreview);
+    }
+    renderStaffPreview();
+  });
 </script>
 
 <%- include('partials/footer', { showSidebar: true }) %>

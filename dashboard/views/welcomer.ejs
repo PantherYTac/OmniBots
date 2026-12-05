@@ -13,16 +13,20 @@
 %>
 
 <main class="lg:pl-60 flex-1">
-  <div class="max-w-5xl mx-auto p-6 sm:p-8 space-y-6">
+  <div class="max-w-7xl mx-auto p-6 sm:p-8 space-y-6">
 
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
       <div>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[#10B981] mb-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+          <span>Split-Pane Module Editor</span>
+        </div>
         <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Welcome &amp; Farewell Greetings</h1>
-        <p class="text-sm text-[#A1A1AA] mt-1">Configure server channel announcements and Direct Message onboarding or departure flows.</p>
+        <p class="text-sm text-[#A1A1AA] mt-1">Configure server channel announcements and Direct Message onboarding with live Discord preview.</p>
       </div>
       <div class="flex items-center gap-2">
-        <div class="px-3 py-1.5 rounded-md bg-[#111113] border border-[#27272A] text-xs flex items-center gap-2">
+        <div class="px-3 py-1.5 rounded-md bg-[#101217] border border-white/[0.08] text-xs flex items-center gap-2">
           <i data-lucide="mail-x" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
           <span class="text-[#A1A1AA]">Closed DMs (50007):</span>
           <span class="font-mono font-semibold text-[#FAFAFA] tabular-nums"><%= blockedTotal %></span>
@@ -33,7 +37,7 @@
     <!-- Placeholder Token Reference Strip -->
     <div class="surface-card px-4 py-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2 text-xs text-[#A1A1AA]">
-        <i data-lucide="braces" class="w-3.5 h-3.5 text-[#6366F1]"></i>
+        <i data-lucide="braces" class="w-3.5 h-3.5 text-[#10B981]"></i>
         <span>Supported dynamic tokens (click to copy):</span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
@@ -41,299 +45,360 @@
           <button
             type="button"
             onclick="navigator.clipboard.writeText('<%= tok %>'); showToast('Copied <%= tok %>');"
-            class="px-2 py-0.5 rounded bg-[#18181B] border border-[#27272A] hover:border-[#3F3F46] font-mono text-[11px] text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors"
+            class="px-2 py-0.5 rounded bg-[#171A21] border border-white/[0.08] hover:border-white/[0.18] font-mono text-[11px] text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors"
           ><%= tok %></button>
         <% }); %>
       </div>
     </div>
 
-    <form action="/api/guilds/<%= guild.id %>/welcomer" method="POST" class="ajax-save-form space-y-6">
+    <!-- 2-Column Split-Pane Workspace -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
 
-      <!-- =============================================
-           1. WELCOME MODULE (CHANNEL + DIRECT MESSAGE)
-           ============================================= -->
-      <section class="surface-card overflow-hidden">
-        <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <i data-lucide="user-plus" class="w-4 h-4 text-[#10B981]"></i>
-            <div>
-              <h2 class="text-sm font-semibold text-[#FAFAFA]">Join Welcome</h2>
-              <p class="text-xs text-[#71717A]">Triggered automatically on <code class="font-mono">guildMemberAdd</code>.</p>
-            </div>
-          </div>
+      <!-- Left Pane: Configuration Form -->
+      <div class="xl:col-span-7">
+        <form action="/api/guilds/<%= guild.id %>/welcomer" method="POST" id="welcomer-config-form" class="ajax-save-form space-y-6">
 
-          <!-- Inner Mode Tabs -->
-          <div class="flex items-center bg-[#09090B] border border-[#27272A] rounded-md p-0.5 text-xs">
-            <button type="button" onclick="switchInnerTab('welcome', 'channel')" id="welcome-tab-channel" class="px-2.5 py-1 rounded text-[#FAFAFA] bg-[#18181B] font-medium transition-colors">
-              Server Channel
-            </button>
-            <button type="button" onclick="switchInnerTab('welcome', 'dm')" id="welcome-tab-dm" class="px-2.5 py-1 rounded text-[#A1A1AA] hover:text-[#FAFAFA] font-medium transition-colors flex items-center gap-1.5">
-              <span>Direct Message (DM)</span>
-              <span class="w-1.5 h-1.5 rounded-full <%= welcome.dmEnabled ? 'bg-[#10B981]' : 'bg-[#71717A]' %>"></span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Welcome: Channel Tab -->
-        <div id="welcome-panel-channel" class="p-5 space-y-4">
-          <div class="flex items-center justify-between pb-3 border-b border-[#27272A]/60">
-            <div>
-              <div class="text-xs font-medium text-[#FAFAFA]">Enable Server Welcome Message</div>
-              <div class="text-[11px] text-[#71717A]">Posts a public greeting in the selected text channel.</div>
-            </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" name="welcomeEnabled" class="sr-only peer" <%= welcome.enabled ? 'checked' : '' %>>
-              <div class="w-10 h-5 bg-[#27272A] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6366F1]"></div>
-            </label>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Destination Channel</label>
-              <select name="welcomeChannelId" class="w-full px-3 py-2 text-xs">
-                <option value="">Select a text channel...</option>
-                <% channels.forEach(ch => { %>
-                  <option value="<%= ch.id %>" <%= welcome.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
-                <% }); %>
-              </select>
-            </div>
-            <div class="flex items-end pb-1">
-              <label class="flex items-center gap-2.5 cursor-pointer text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
-                <input type="checkbox" name="welcomeSendCard" class="w-4 h-4 rounded accent-[#6366F1]" <%= welcome.sendCard ? 'checked' : '' %>>
-                <span>Render rich embed card with user avatar</span>
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message Template</label>
-            <textarea name="welcomeMessage" rows="3" class="w-full p-3 text-xs font-mono"><%= welcome.message || 'Welcome {user} to **{server}**! You are member #{member_count}.' %></textarea>
-          </div>
-        </div>
-
-        <!-- Welcome: Direct Message (DM) Tab -->
-        <div id="welcome-panel-dm" class="p-5 space-y-5 hidden">
-          <div class="flex items-center justify-between pb-3 border-b border-[#27272A]/60">
-            <div>
-              <div class="text-xs font-medium text-[#FAFAFA]">Enable Welcome Direct Message</div>
-              <div class="text-[11px] text-[#71717A]">Sends a private onboarding message. Closed DMs (Error 50007) are silently ignored &amp; counted.</div>
-            </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" name="welcomeDmEnabled" class="sr-only peer" <%= welcome.dmEnabled ? 'checked' : '' %>>
-              <div class="w-10 h-5 bg-[#27272A] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6366F1]"></div>
-            </label>
-          </div>
-
-          <div class="flex items-center gap-4">
-            <span class="text-xs font-medium text-[#A1A1AA]">Message Format:</span>
-            <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
-              <input type="radio" name="welcomeDmType" value="text" onchange="toggleDmFormat('welcome', 'text')" <%= (welcome.dmType || 'text') === 'text' ? 'checked' : '' %> class="accent-[#6366F1]">
-              <span>Plain Text</span>
-            </label>
-            <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
-              <input type="radio" name="welcomeDmType" value="embed" onchange="toggleDmFormat('welcome', 'embed')" <%= welcome.dmType === 'embed' ? 'checked' : '' %> class="accent-[#6366F1]">
-              <span>Custom Embed</span>
-            </label>
-          </div>
-
-          <!-- Plain Text Editor -->
-          <div id="welcome-dm-text-box" class="<%= welcome.dmType === 'embed' ? 'hidden' : '' %>">
-            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Plain Text DM Content</label>
-            <textarea name="welcomeDmText" rows="3" class="w-full p-3 text-xs font-mono"><%= welcome.dmText || 'Welcome {user.name} to **{server.name}**. You are member #{member.count}.' %></textarea>
-          </div>
-
-          <!-- Custom Embed Editor -->
-          <div id="welcome-dm-embed-box" class="space-y-4 <%= welcome.dmType === 'embed' ? '' : 'hidden' %>">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div class="sm:col-span-2">
-                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Title</label>
-                <input type="text" name="welcomeDmTitle" value="<%= welcomeEmbed.title || 'Welcome to {server.name}' %>" class="w-full px-3 py-2 text-xs">
+          <!-- 1. WELCOME MODULE (CHANNEL + DIRECT MESSAGE) -->
+          <section class="surface-card overflow-hidden">
+            <div class="px-5 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="user-plus" class="w-4 h-4 text-[#10B981]"></i>
+                <div>
+                  <h2 class="text-sm font-semibold text-[#FAFAFA]">Join Welcome</h2>
+                  <p class="text-xs text-[#71717A]">Triggered automatically on <code class="font-mono">guildMemberAdd</code>.</p>
+                </div>
               </div>
+
+              <!-- Inner Mode Tabs -->
+              <div class="flex items-center bg-[#08090C] border border-white/[0.08] rounded-md p-0.5 text-xs">
+                <button type="button" onclick="switchInnerTab('welcome', 'channel')" id="welcome-tab-channel" class="px-2.5 py-1 rounded text-[#FAFAFA] bg-[#171A21] font-medium transition-colors">
+                  Server Channel
+                </button>
+                <button type="button" onclick="switchInnerTab('welcome', 'dm')" id="welcome-tab-dm" class="px-2.5 py-1 rounded text-[#A1A1AA] hover:text-[#FAFAFA] font-medium transition-colors flex items-center gap-1.5">
+                  <span>Direct Message</span>
+                  <span class="w-1.5 h-1.5 rounded-full <%= welcome.dmEnabled ? 'bg-[#10B981]' : 'bg-[#71717A]' %>"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Welcome: Channel Tab -->
+            <div id="welcome-panel-channel" class="p-5 space-y-4">
+              <div class="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                <div>
+                  <div class="text-xs font-medium text-[#FAFAFA]">Enable Server Welcome Message</div>
+                  <div class="text-[11px] text-[#71717A]">Posts a public greeting in the selected text channel.</div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" name="welcomeEnabled" class="sr-only peer" <%= welcome.enabled ? 'checked' : '' %>>
+                  <div class="w-10 h-5 bg-[#171A21] border border-white/[0.08] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#10B981]"></div>
+                </label>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Destination Channel</label>
+                  <select name="welcomeChannelId" class="w-full px-3 py-2 text-xs">
+                    <option value="">Select a text channel...</option>
+                    <% channels.forEach(ch => { %>
+                      <option value="<%= ch.id %>" <%= welcome.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="flex items-end pb-1">
+                  <label class="flex items-center gap-2.5 cursor-pointer text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
+                    <input type="checkbox" name="welcomeSendCard" class="w-4 h-4 rounded accent-[#10B981]" <%= welcome.sendCard ? 'checked' : '' %>>
+                    <span>Render rich embed card with user avatar</span>
+                  </label>
+                </div>
+              </div>
+
               <div>
-                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Accent Color</label>
-                <div class="flex items-center gap-2">
-                  <input type="color" name="welcomeDmColor" value="<%= welcomeEmbed.color || '#6366F1' %>" class="w-9 h-8 rounded bg-transparent border border-[#27272A] cursor-pointer">
-                  <span class="text-xs font-mono text-[#A1A1AA]"><%= welcomeEmbed.color || '#6366F1' %></span>
-                </div>
+                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message Template</label>
+                <textarea name="welcomeMessage" rows="3" class="w-full p-3 text-xs font-mono"><%= welcome.message || 'Welcome {user} to **{server}**! You are member #{member_count}.' %></textarea>
               </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Description</label>
-              <textarea name="welcomeDmDescription" rows="3" class="w-full p-3 text-xs font-mono"><%= welcomeEmbed.description || 'Glad to have you here, {user.tag}. You are member #{member.count}.' %></textarea>
-            </div>
-
-            <div>
-              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Text</label>
-              <input type="text" name="welcomeDmFooter" value="<%= welcomeEmbed.footer || '' %>" placeholder="Optional footer note" class="w-full px-3 py-2 text-xs">
-            </div>
-
-            <div class="border-t border-[#27272A] pt-3 space-y-3">
-              <div class="text-xs font-medium text-[#A1A1AA]">Quick-Link Buttons (Optional, max 2)</div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="flex gap-2">
-                  <input type="text" name="welcomeDmBtn1Label" value="<%= wButtons[0]?.label || '' %>" placeholder="Button 1 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
-                  <input type="url" name="welcomeDmBtn1Url" value="<%= wButtons[0]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+            <!-- Welcome: Direct Message (DM) Tab -->
+            <div id="welcome-panel-dm" class="p-5 space-y-5 hidden">
+              <div class="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                <div>
+                  <div class="text-xs font-medium text-[#FAFAFA]">Enable Welcome Direct Message</div>
+                  <div class="text-[11px] text-[#71717A]">Sends a private onboarding message. Closed DMs (Error 50007) are silently ignored &amp; counted.</div>
                 </div>
-                <div class="flex gap-2">
-                  <input type="text" name="welcomeDmBtn2Label" value="<%= wButtons[1]?.label || '' %>" placeholder="Button 2 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
-                  <input type="url" name="welcomeDmBtn2Url" value="<%= wButtons[1]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" name="welcomeDmEnabled" class="sr-only peer" <%= welcome.dmEnabled ? 'checked' : '' %>>
+                  <div class="w-10 h-5 bg-[#171A21] border border-white/[0.08] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#10B981]"></div>
+                </label>
+              </div>
+
+              <div class="flex items-center gap-4">
+                <span class="text-xs font-medium text-[#A1A1AA]">Message Format:</span>
+                <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
+                  <input type="radio" name="welcomeDmType" value="text" onchange="toggleDmFormat('welcome', 'text')" <%= (welcome.dmType || 'text') === 'text' ? 'checked' : '' %> class="accent-[#10B981]">
+                  <span>Plain Text</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
+                  <input type="radio" name="welcomeDmType" value="embed" onchange="toggleDmFormat('welcome', 'embed')" <%= welcome.dmType === 'embed' ? 'checked' : '' %> class="accent-[#10B981]">
+                  <span>Custom Embed</span>
+                </label>
+              </div>
+
+              <!-- Plain Text Editor -->
+              <div id="welcome-dm-text-box" class="<%= welcome.dmType === 'embed' ? 'hidden' : '' %>">
+                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Plain Text DM Content</label>
+                <textarea name="welcomeDmText" rows="3" class="w-full p-3 text-xs font-mono"><%= welcome.dmText || 'Welcome {user.name} to **{server.name}**. You are member #{member.count}.' %></textarea>
+              </div>
+
+              <!-- Custom Embed Editor -->
+              <div id="welcome-dm-embed-box" class="space-y-4 <%= welcome.dmType === 'embed' ? '' : 'hidden' %>">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Title</label>
+                    <input type="text" name="welcomeDmTitle" value="<%= welcomeEmbed.title || 'Welcome to {server.name}' %>" class="w-full px-3 py-2 text-xs">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Accent Color</label>
+                    <div class="flex items-center gap-2">
+                      <input type="color" name="welcomeDmColor" value="<%= welcomeEmbed.color || '#10B981' %>" class="w-9 h-8 rounded bg-transparent border border-white/[0.08] cursor-pointer">
+                      <span class="text-xs font-mono text-[#A1A1AA]"><%= welcomeEmbed.color || '#10B981' %></span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Description</label>
+                  <textarea name="welcomeDmDescription" rows="3" class="w-full p-3 text-xs font-mono"><%= welcomeEmbed.description || 'Glad to have you here, {user.tag}. You are member #{member.count}.' %></textarea>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Text</label>
+                  <input type="text" name="welcomeDmFooter" value="<%= welcomeEmbed.footer || '' %>" placeholder="Optional footer note" class="w-full px-3 py-2 text-xs">
+                </div>
+
+                <div class="border-t border-white/[0.08] pt-3 space-y-3">
+                  <div class="text-xs font-medium text-[#A1A1AA]">Quick-Link Buttons (Optional, max 2)</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="flex gap-2">
+                      <input type="text" name="welcomeDmBtn1Label" value="<%= wButtons[0]?.label || '' %>" placeholder="Button 1 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
+                      <input type="url" name="welcomeDmBtn1Url" value="<%= wButtons[0]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                    <div class="flex gap-2">
+                      <input type="text" name="welcomeDmBtn2Label" value="<%= wButtons[1]?.label || '' %>" placeholder="Button 2 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
+                      <input type="url" name="welcomeDmBtn2Url" value="<%= wButtons[1]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
 
-          <div class="text-[11px] text-[#71717A] flex items-center justify-between border-t border-[#27272A]/60 pt-3">
-            <span>Blocked Welcome DMs tracked on this server:</span>
-            <span class="font-mono text-[#FAFAFA] tabular-nums"><%= welcome.dmBlockedCount || 0 %></span>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==============================================
-           2. FAREWELL MODULE (CHANNEL + DIRECT MESSAGE)
-           ============================================== -->
-      <section class="surface-card overflow-hidden">
-        <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <i data-lucide="user-minus" class="w-4 h-4 text-[#EF4444]"></i>
-            <div>
-              <h2 class="text-sm font-semibold text-[#FAFAFA]">Departure Farewell</h2>
-              <p class="text-xs text-[#71717A]">Triggered automatically on <code class="font-mono">guildMemberRemove</code>.</p>
-            </div>
-          </div>
-
-          <!-- Inner Mode Tabs -->
-          <div class="flex items-center bg-[#09090B] border border-[#27272A] rounded-md p-0.5 text-xs">
-            <button type="button" onclick="switchInnerTab('farewell', 'channel')" id="farewell-tab-channel" class="px-2.5 py-1 rounded text-[#FAFAFA] bg-[#18181B] font-medium transition-colors">
-              Server Channel
-            </button>
-            <button type="button" onclick="switchInnerTab('farewell', 'dm')" id="farewell-tab-dm" class="px-2.5 py-1 rounded text-[#A1A1AA] hover:text-[#FAFAFA] font-medium transition-colors flex items-center gap-1.5">
-              <span>Direct Message (DM)</span>
-              <span class="w-1.5 h-1.5 rounded-full <%= farewell.dmEnabled ? 'bg-[#10B981]' : 'bg-[#71717A]' %>"></span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Farewell: Channel Tab -->
-        <div id="farewell-panel-channel" class="p-5 space-y-4">
-          <div class="flex items-center justify-between pb-3 border-b border-[#27272A]/60">
-            <div>
-              <div class="text-xs font-medium text-[#FAFAFA]">Enable Server Farewell Message</div>
-              <div class="text-[11px] text-[#71717A]">Logs departing member notices in the selected channel.</div>
-            </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" name="farewellEnabled" class="sr-only peer" <%= farewell.enabled ? 'checked' : '' %>>
-              <div class="w-10 h-5 bg-[#27272A] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6366F1]"></div>
-            </label>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Farewell Channel</label>
-              <select name="farewellChannelId" class="w-full px-3 py-2 text-xs">
-                <option value="">Select a text channel...</option>
-                <% channels.forEach(ch => { %>
-                  <option value="<%= ch.id %>" <%= farewell.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
-                <% }); %>
-              </select>
-            </div>
-            <div class="flex items-end pb-1">
-              <label class="flex items-center gap-2.5 cursor-pointer text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
-                <input type="checkbox" name="farewellSendCard" class="w-4 h-4 rounded accent-[#6366F1]" <%= farewell.sendCard ? 'checked' : '' %>>
-                <span>Format channel notice as embed card</span>
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message Template</label>
-            <textarea name="farewellMessage" rows="3" class="w-full p-3 text-xs font-mono"><%= farewell.message || '{user.tag} has left **{server.name}**.' %></textarea>
-          </div>
-        </div>
-
-        <!-- Farewell: Direct Message (DM) Tab -->
-        <div id="farewell-panel-dm" class="p-5 space-y-5 hidden">
-          <div class="flex items-center justify-between pb-3 border-b border-[#27272A]/60">
-            <div>
-              <div class="text-xs font-medium text-[#FAFAFA]">Enable Farewell Direct Message</div>
-              <div class="text-[11px] text-[#71717A]">Sends a final DM if mutual servers remain or user DMs are open. Traps Error 50007 safely.</div>
-            </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input type="checkbox" name="farewellDmEnabled" class="sr-only peer" <%= farewell.dmEnabled ? 'checked' : '' %>>
-              <div class="w-10 h-5 bg-[#27272A] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6366F1]"></div>
-            </label>
-          </div>
-
-          <div class="flex items-center gap-4">
-            <span class="text-xs font-medium text-[#A1A1AA]">Message Format:</span>
-            <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
-              <input type="radio" name="farewellDmType" value="text" onchange="toggleDmFormat('farewell', 'text')" <%= (farewell.dmType || 'text') === 'text' ? 'checked' : '' %> class="accent-[#6366F1]">
-              <span>Plain Text</span>
-            </label>
-            <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
-              <input type="radio" name="farewellDmType" value="embed" onchange="toggleDmFormat('farewell', 'embed')" <%= farewell.dmType === 'embed' ? 'checked' : '' %> class="accent-[#6366F1]">
-              <span>Custom Embed</span>
-            </label>
-          </div>
-
-          <div id="farewell-dm-text-box" class="<%= farewell.dmType === 'embed' ? 'hidden' : '' %>">
-            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Plain Text DM Content</label>
-            <textarea name="farewellDmText" rows="3" class="w-full p-3 text-xs font-mono"><%= farewell.dmText || 'You have left **{server.name}**, {user.name}. Feel free to rejoin anytime.' %></textarea>
-          </div>
-
-          <div id="farewell-dm-embed-box" class="space-y-4 <%= farewell.dmType === 'embed' ? '' : 'hidden' %>">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div class="sm:col-span-2">
-                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Title</label>
-                <input type="text" name="farewellDmTitle" value="<%= farewellEmbed.title || 'Departed {server.name}' %>" class="w-full px-3 py-2 text-xs">
+              <div class="text-[11px] text-[#71717A] flex items-center justify-between border-t border-white/[0.06] pt-3">
+                <span>Blocked Welcome DMs tracked on this server:</span>
+                <span class="font-mono text-[#FAFAFA] tabular-nums"><%= welcome.dmBlockedCount || 0 %></span>
               </div>
+            </div>
+          </section>
+
+          <!-- 2. FAREWELL MODULE (CHANNEL + DIRECT MESSAGE) -->
+          <section class="surface-card overflow-hidden">
+            <div class="px-5 py-4 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="user-minus" class="w-4 h-4 text-[#EF4444]"></i>
+                <div>
+                  <h2 class="text-sm font-semibold text-[#FAFAFA]">Departure Farewell</h2>
+                  <p class="text-xs text-[#71717A]">Triggered automatically on <code class="font-mono">guildMemberRemove</code>.</p>
+                </div>
+              </div>
+
+              <!-- Inner Mode Tabs -->
+              <div class="flex items-center bg-[#08090C] border border-white/[0.08] rounded-md p-0.5 text-xs">
+                <button type="button" onclick="switchInnerTab('farewell', 'channel')" id="farewell-tab-channel" class="px-2.5 py-1 rounded text-[#FAFAFA] bg-[#171A21] font-medium transition-colors">
+                  Server Channel
+                </button>
+                <button type="button" onclick="switchInnerTab('farewell', 'dm')" id="farewell-tab-dm" class="px-2.5 py-1 rounded text-[#A1A1AA] hover:text-[#FAFAFA] font-medium transition-colors flex items-center gap-1.5">
+                  <span>Direct Message</span>
+                  <span class="w-1.5 h-1.5 rounded-full <%= farewell.dmEnabled ? 'bg-[#10B981]' : 'bg-[#71717A]' %>"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Farewell: Channel Tab -->
+            <div id="farewell-panel-channel" class="p-5 space-y-4">
+              <div class="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                <div>
+                  <div class="text-xs font-medium text-[#FAFAFA]">Enable Server Farewell Message</div>
+                  <div class="text-[11px] text-[#71717A]">Logs departing member notices in the selected channel.</div>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" name="farewellEnabled" class="sr-only peer" <%= farewell.enabled ? 'checked' : '' %>>
+                  <div class="w-10 h-5 bg-[#171A21] border border-white/[0.08] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#10B981]"></div>
+                </label>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Farewell Channel</label>
+                  <select name="farewellChannelId" class="w-full px-3 py-2 text-xs">
+                    <option value="">Select a text channel...</option>
+                    <% channels.forEach(ch => { %>
+                      <option value="<%= ch.id %>" <%= farewell.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="flex items-end pb-1">
+                  <label class="flex items-center gap-2.5 cursor-pointer text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
+                    <input type="checkbox" name="farewellSendCard" class="w-4 h-4 rounded accent-[#10B981]" <%= farewell.sendCard ? 'checked' : '' %>>
+                    <span>Format channel notice as embed card</span>
+                  </label>
+                </div>
+              </div>
+
               <div>
-                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Accent Color</label>
-                <div class="flex items-center gap-2">
-                  <input type="color" name="farewellDmColor" value="<%= farewellEmbed.color || '#EF4444' %>" class="w-9 h-8 rounded bg-transparent border border-[#27272A] cursor-pointer">
-                  <span class="text-xs font-mono text-[#A1A1AA]"><%= farewellEmbed.color || '#EF4444' %></span>
-                </div>
+                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message Template</label>
+                <textarea name="farewellMessage" rows="3" class="w-full p-3 text-xs font-mono"><%= farewell.message || '{user.tag} has left **{server.name}**.' %></textarea>
               </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Description</label>
-              <textarea name="farewellDmDescription" rows="3" class="w-full p-3 text-xs font-mono"><%= farewellEmbed.description || 'Thanks for spending time with us, {user.tag}.' %></textarea>
-            </div>
-
-            <div>
-              <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Text</label>
-              <input type="text" name="farewellDmFooter" value="<%= farewellEmbed.footer || '' %>" placeholder="Optional footer note" class="w-full px-3 py-2 text-xs">
-            </div>
-
-            <div class="border-t border-[#27272A] pt-3 space-y-3">
-              <div class="text-xs font-medium text-[#A1A1AA]">Quick-Link Buttons (Optional, max 2)</div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="flex gap-2">
-                  <input type="text" name="farewellDmBtn1Label" value="<%= fButtons[0]?.label || '' %>" placeholder="Button 1 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
-                  <input type="url" name="farewellDmBtn1Url" value="<%= fButtons[0]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+            <!-- Farewell: Direct Message (DM) Tab -->
+            <div id="farewell-panel-dm" class="p-5 space-y-5 hidden">
+              <div class="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                <div>
+                  <div class="text-xs font-medium text-[#FAFAFA]">Enable Farewell Direct Message</div>
+                  <div class="text-[11px] text-[#71717A]">Sends a final DM if mutual servers remain or user DMs are open. Traps Error 50007 safely.</div>
                 </div>
-                <div class="flex gap-2">
-                  <input type="text" name="farewellDmBtn2Label" value="<%= fButtons[1]?.label || '' %>" placeholder="Button 2 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
-                  <input type="url" name="farewellDmBtn2Url" value="<%= fButtons[1]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" name="farewellDmEnabled" class="sr-only peer" <%= farewell.dmEnabled ? 'checked' : '' %>>
+                  <div class="w-10 h-5 bg-[#171A21] border border-white/[0.08] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#10B981]"></div>
+                </label>
+              </div>
+
+              <div class="flex items-center gap-4">
+                <span class="text-xs font-medium text-[#A1A1AA]">Message Format:</span>
+                <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
+                  <input type="radio" name="farewellDmType" value="text" onchange="toggleDmFormat('farewell', 'text')" <%= (farewell.dmType || 'text') === 'text' ? 'checked' : '' %> class="accent-[#10B981]">
+                  <span>Plain Text</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 text-xs text-[#FAFAFA] cursor-pointer">
+                  <input type="radio" name="farewellDmType" value="embed" onchange="toggleDmFormat('farewell', 'embed')" <%= farewell.dmType === 'embed' ? 'checked' : '' %> class="accent-[#10B981]">
+                  <span>Custom Embed</span>
+                </label>
+              </div>
+
+              <div id="farewell-dm-text-box" class="<%= farewell.dmType === 'embed' ? 'hidden' : '' %>">
+                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Plain Text DM Content</label>
+                <textarea name="farewellDmText" rows="3" class="w-full p-3 text-xs font-mono"><%= farewell.dmText || 'You have left **{server.name}**, {user.name}. Feel free to rejoin anytime.' %></textarea>
+              </div>
+
+              <div id="farewell-dm-embed-box" class="space-y-4 <%= farewell.dmType === 'embed' ? '' : 'hidden' %>">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div class="sm:col-span-2">
+                    <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Title</label>
+                    <input type="text" name="farewellDmTitle" value="<%= farewellEmbed.title || 'Departed {server.name}' %>" class="w-full px-3 py-2 text-xs">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Accent Color</label>
+                    <div class="flex items-center gap-2">
+                      <input type="color" name="farewellDmColor" value="<%= farewellEmbed.color || '#EF4444' %>" class="w-9 h-8 rounded bg-transparent border border-white/[0.08] cursor-pointer">
+                      <span class="text-xs font-mono text-[#A1A1AA]"><%= farewellEmbed.color || '#EF4444' %></span>
+                    </div>
+                  </div>
                 </div>
+
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Description</label>
+                  <textarea name="farewellDmDescription" rows="3" class="w-full p-3 text-xs font-mono"><%= farewellEmbed.description || 'Thanks for spending time with us, {user.tag}.' %></textarea>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Text</label>
+                  <input type="text" name="farewellDmFooter" value="<%= farewellEmbed.footer || '' %>" placeholder="Optional footer note" class="w-full px-3 py-2 text-xs">
+                </div>
+
+                <div class="border-t border-white/[0.08] pt-3 space-y-3">
+                  <div class="text-xs font-medium text-[#A1A1AA]">Quick-Link Buttons (Optional, max 2)</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="flex gap-2">
+                      <input type="text" name="farewellDmBtn1Label" value="<%= fButtons[0]?.label || '' %>" placeholder="Button 1 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
+                      <input type="url" name="farewellDmBtn1Url" value="<%= fButtons[0]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                    <div class="flex gap-2">
+                      <input type="text" name="farewellDmBtn2Label" value="<%= fButtons[1]?.label || '' %>" placeholder="Button 2 Label" class="w-1/2 px-2.5 py-1.5 text-xs">
+                      <input type="url" name="farewellDmBtn2Url" value="<%= fButtons[1]?.url || '' %>" placeholder="https://..." class="w-1/2 px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-[11px] text-[#71717A] flex items-center justify-between border-t border-white/[0.06] pt-3">
+                <span>Blocked Farewell DMs tracked on this server:</span>
+                <span class="font-mono text-[#FAFAFA] tabular-nums"><%= farewell.dmBlockedCount || 0 %></span>
+              </div>
+            </div>
+          </section>
+
+        </form>
+      </div>
+
+      <!-- Right Pane: Sticky Live Discord Preview -->
+      <aside class="xl:col-span-5 xl:sticky xl:top-16 space-y-4">
+        <div class="surface-card overflow-hidden">
+          <div class="px-4 py-3 border-b border-white/[0.08] bg-[#171A21] flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-[#FAFAFA] flex items-center gap-2">
+              <i data-lucide="eye" class="w-3.5 h-3.5 text-[#10B981]"></i>
+              <span>Live Discord Preview</span>
+            </span>
+            <select id="preview-mode-select" onchange="renderWelcomerPreview()" class="px-2 py-1 rounded text-[11px] bg-[#101217] border border-white/[0.08]">
+              <option value="welcome_channel">Join &middot; Server Channel</option>
+              <option value="welcome_dm">Join &middot; Direct Message</option>
+              <option value="farewell_channel">Farewell &middot; Server Channel</option>
+              <option value="farewell_dm">Farewell &middot; Direct Message</option>
+            </select>
+          </div>
+
+          <div class="p-4 bg-[#08090C] space-y-3">
+            <!-- Simulated Discord Message Row -->
+            <div class="flex items-start gap-3">
+              <div class="w-9 h-9 rounded-full bg-[#10B981]/20 border border-[#10B981]/40 flex items-center justify-center text-xs font-mono font-semibold text-[#34D399] flex-shrink-0">
+                OB
+              </div>
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-[#FAFAFA]">OmniBots</span>
+                  <span class="px-1 py-0.2 rounded bg-[#5865F2] text-white text-[9px] font-semibold uppercase">APP</span>
+                  <span class="text-[10px] font-mono text-[#71717A]">Today at 12:00 PM</span>
+                </div>
+
+                <!-- Dynamic Preview Content -->
+                <div id="welcomer-live-preview-body" class="text-xs text-[#E4E4E7] leading-relaxed space-y-2"></div>
               </div>
             </div>
           </div>
 
-          <div class="text-[11px] text-[#71717A] flex items-center justify-between border-t border-[#27272A]/60 pt-3">
-            <span>Blocked Farewell DMs tracked on this server:</span>
-            <span class="font-mono text-[#FAFAFA] tabular-nums"><%= farewell.dmBlockedCount || 0 %></span>
+          <div class="px-4 py-2.5 border-t border-white/[0.08] flex items-center justify-between text-[11px] text-[#71717A] font-mono">
+            <span>Preview user: @Alex#0420</span>
+            <span id="welcomer-preview-status" class="text-[#10B981]">active</span>
           </div>
         </div>
-      </section>
+      </aside>
 
-    </form>
+    </div>
   </div>
 </main>
 
 <script>
+  const guildPreviewName = `<%= String(guild.name || 'Community Server').replace(/`/g, '\\`') %>`;
+
+  function substituteTokens(str) {
+    return String(str || '')
+      .replace(/\{user\.name\}|\{user\}/gi, '@Alex')
+      .replace(/\{user\.tag\}/gi, 'Alex#0420')
+      .replace(/\{server\.name\}|\{server\}/gi, guildPreviewName)
+      .replace(/\{member\.count\}|\{member_count\}/gi, '1,338')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  }
+
+  function escapeSafe(str) {
+    return String(str || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
   function switchInnerTab(group, target) {
     const channelPanel = document.getElementById(`${group}-panel-channel`);
     const dmPanel = document.getElementById(`${group}-panel-dm`);
@@ -343,18 +408,21 @@
     if (target === 'dm') {
       channelPanel.classList.add('hidden');
       dmPanel.classList.remove('hidden');
-      dmBtn.classList.add('bg-[#18181B]', 'text-[#FAFAFA]');
+      dmBtn.classList.add('bg-[#171A21]', 'text-[#FAFAFA]');
       dmBtn.classList.remove('text-[#A1A1AA]');
-      channelBtn.classList.remove('bg-[#18181B]', 'text-[#FAFAFA]');
+      channelBtn.classList.remove('bg-[#171A21]', 'text-[#FAFAFA]');
       channelBtn.classList.add('text-[#A1A1AA]');
+      document.getElementById('preview-mode-select').value = `${group}_dm`;
     } else {
       dmPanel.classList.add('hidden');
       channelPanel.classList.remove('hidden');
-      channelBtn.classList.add('bg-[#18181B]', 'text-[#FAFAFA]');
+      channelBtn.classList.add('bg-[#171A21]', 'text-[#FAFAFA]');
       channelBtn.classList.remove('text-[#A1A1AA]');
-      dmBtn.classList.remove('bg-[#18181B]', 'text-[#FAFAFA]');
+      dmBtn.classList.remove('bg-[#171A21]', 'text-[#FAFAFA]');
       dmBtn.classList.add('text-[#A1A1AA]');
+      document.getElementById('preview-mode-select').value = `${group}_channel`;
     }
+    renderWelcomerPreview();
   }
 
   function toggleDmFormat(group, mode) {
@@ -367,7 +435,84 @@
       embedBox.classList.add('hidden');
       textBox.classList.remove('hidden');
     }
+    renderWelcomerPreview();
   }
+
+  function renderWelcomerPreview() {
+    const mode = document.getElementById('preview-mode-select').value;
+    const form = document.getElementById('welcomer-config-form');
+    const body = document.getElementById('welcomer-live-preview-body');
+    const status = document.getElementById('welcomer-preview-status');
+    if (!form || !body) return;
+
+    const getVal = (n) => (form.elements[n] ? form.elements[n].value : '');
+    const getBool = (n) => Boolean(form.elements[n] && form.elements[n].checked);
+    const getRadio = (n) => {
+      const checked = form.querySelector(`input[name="${n}"]:checked`);
+      return checked ? checked.value : 'text';
+    };
+
+    if (mode === 'welcome_channel' || mode === 'farewell_channel') {
+      const isJoin = mode === 'welcome_channel';
+      const enabled = getBool(isJoin ? 'welcomeEnabled' : 'farewellEnabled');
+      const useCard = getBool(isJoin ? 'welcomeSendCard' : 'farewellSendCard');
+      const msg = getVal(isJoin ? 'welcomeMessage' : 'farewellMessage');
+      status.textContent = enabled ? 'enabled' : 'disabled';
+      status.className = enabled ? 'text-[#10B981]' : 'text-[#71717A]';
+
+      const rendered = substituteTokens(escapeSafe(msg));
+      body.innerHTML = useCard
+        ? `<div class="rounded bg-[#101217] border border-white/[0.08] border-l-[3px] ${isJoin ? 'border-l-[#10B981]' : 'border-l-[#EF4444]'} p-3 space-y-1.5">
+             <div class="text-xs font-semibold text-[#FAFAFA]">${isJoin ? 'Member Joined' : 'Member Left'}</div>
+             <div class="text-xs text-[#D4D4D8]">${rendered}</div>
+           </div>`
+        : `<p>${rendered}</p>`;
+    } else {
+      const isJoin = mode === 'welcome_dm';
+      const prefix = isJoin ? 'welcomeDm' : 'farewellDm';
+      const enabled = getBool(`${prefix}Enabled`);
+      const format = getRadio(`${prefix}Type`);
+      status.textContent = enabled ? 'dm active' : 'dm paused';
+      status.className = enabled ? 'text-[#10B981]' : 'text-[#71717A]';
+
+      if (format === 'text') {
+        body.innerHTML = `<p>${substituteTokens(escapeSafe(getVal(`${prefix}Text`)))}</p>`;
+      } else {
+        const title = substituteTokens(escapeSafe(getVal(`${prefix}Title`)));
+        const desc = substituteTokens(escapeSafe(getVal(`${prefix}Description`)));
+        const footer = substituteTokens(escapeSafe(getVal(`${prefix}Footer`)));
+        const color = getVal(`${prefix}Color`) || '#10B981';
+        const b1 = getVal(`${prefix}Btn1Label`).trim();
+        const b2 = getVal(`${prefix}Btn2Label`).trim();
+
+        let btnHtml = '';
+        if (b1 || b2) {
+          btnHtml = `<div class="flex flex-wrap gap-2 pt-1">
+            ${b1 ? `<span class="px-2.5 py-1 rounded bg-[#171A21] border border-white/[0.1] text-[11px] font-medium text-[#FAFAFA]">${escapeSafe(b1)}</span>` : ''}
+            ${b2 ? `<span class="px-2.5 py-1 rounded bg-[#171A21] border border-white/[0.1] text-[11px] font-medium text-[#FAFAFA]">${escapeSafe(b2)}</span>` : ''}
+          </div>`;
+        }
+
+        body.innerHTML = `
+          <div class="rounded bg-[#101217] border border-white/[0.08] p-3 space-y-1.5" style="border-left: 3px solid ${escapeSafe(color)};">
+            <div class="text-xs font-semibold text-[#FAFAFA]">${title || 'Embed Title'}</div>
+            <div class="text-xs text-[#D4D4D8]">${desc}</div>
+            ${footer ? `<div class="text-[10px] text-[#71717A] pt-1 border-t border-white/[0.06]">${footer}</div>` : ''}
+          </div>
+          ${btnHtml}
+        `;
+      }
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('welcomer-config-form');
+    if (form) {
+      form.addEventListener('input', renderWelcomerPreview);
+      form.addEventListener('change', renderWelcomerPreview);
+    }
+    renderWelcomerPreview();
+  });
 </script>
 
 <%- include('partials/footer', { showSidebar: true }) %>
