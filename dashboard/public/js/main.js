@@ -1,6 +1,15 @@
 /**
- * Dashboard Client-Side Global Helpers & Toast Notifications
+ * OmniBots Client Runtime: Lucide 1.5px Icons, Toast Notifications,
+ * Global Floating Dirty-State Save Bar, Sidebar Drawer, & Fleet Switcher.
  */
+
+function refreshIcons() {
+  if (window.lucide) {
+    window.lucide.createIcons({
+      attrs: { 'stroke-width': 1.5 }
+    });
+  }
+}
 
 function showToast(message, type = 'success') {
   let container = document.getElementById('toast-container');
@@ -10,91 +19,245 @@ function showToast(message, type = 'success') {
     document.body.appendChild(container);
   }
 
+  const iconName = type === 'success'
+    ? 'check-circle-2'
+    : (type === 'warning' ? 'alert-triangle' : 'alert-circle');
+  const iconColor = type === 'success'
+    ? 'text-[#10B981]'
+    : (type === 'warning' ? 'text-[#F59E0B]' : 'text-[#EF4444]');
+
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
-  toast.innerHTML = `
-    <span>${type === 'success' ? '✓' : '✖'}</span>
-    <span>${message}</span>
-  `;
 
+  const iconEl = document.createElement('i');
+  iconEl.setAttribute('data-lucide', iconName);
+  iconEl.className = `w-4 h-4 flex-shrink-0 ${iconColor}`;
+
+  const textEl = document.createElement('span');
+  textEl.className = 'text-[#FAFAFA]';
+  textEl.textContent = message;
+
+  toast.appendChild(iconEl);
+  toast.appendChild(textEl);
   container.appendChild(toast);
+  refreshIcons();
 
   setTimeout(() => {
     toast.style.opacity = '0';
-    toast.style.transform = 'translateX(100%)';
-    toast.style.transition = 'all 0.3s ease-in';
-    setTimeout(() => toast.remove(), 300);
+    toast.style.transform = 'translateX(12px)';
+    toast.style.transition = 'all 180ms ease';
+    setTimeout(() => toast.remove(), 200);
   }, 4000);
 }
 
-// Global AJAX Form Submitter for settings modules
-document.addEventListener('DOMContentLoaded', () => {
-  // Lucide Icons Render
-  if (window.lucide) {
-    window.lucide.createIcons();
+// Sidebar Mobile Drawer Controls
+function openSidebarDrawer() {
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (sidebar) sidebar.classList.remove('-translate-x-full');
+  if (backdrop) backdrop.classList.remove('hidden');
+}
+
+function closeSidebarDrawer() {
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (sidebar) sidebar.classList.add('-translate-x-full');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+// Switch active managed bot in Sidebar Bot Switcher
+async function switchFleetBot(botId) {
+  try {
+    await fetch('/api/fleet/select-bot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ botId })
+    });
+    window.location.reload();
+  } catch {
+    showToast('Failed to switch active bot.', 'error');
   }
+}
 
-  // Handle module auto-save forms
-  const settingsForms = document.querySelectorAll('.ajax-save-form');
-  settingsForms.forEach(form => {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const action = form.getAttribute('action');
-      const submitBtn = form.querySelector('button[type="submit"]');
-      const origText = submitBtn ? submitBtn.innerHTML : 'Save';
+// Dismissible Aim Setu Top Notice Banner
+function dismissAimSetuBanner() {
+  const banner = document.getElementById('aimsetu-top-banner');
+  if (banner) banner.classList.add('hidden');
+  try {
+    localStorage.setItem('omnibots_aimsetu_banner_dismissed', '1');
+  } catch {}
+}
 
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="inline-block animate-spin mr-2">⟳</span> Saving...';
-      }
+// Global Dirty-State Form Serializer
+function serializeFormState(form) {
+  const state = {};
+  const elements = form.querySelectorAll('input, select, textarea');
+  elements.forEach((el, idx) => {
+    if (!el.name && !el.id) return;
+    const key = el.name ? `${el.name}__${idx}` : `__id_${el.id}`;
+    if (el.type === 'checkbox') {
+      state[key] = el.checked;
+    } else if (el.type === 'radio') {
+      if (el.checked) state[`radio_${el.name}`] = el.value;
+    } else {
+      state[key] = el.value;
+    }
+  });
+  return JSON.stringify(state);
+}
 
-      const formData = new FormData(form);
-      const data = {};
-
-      formData.forEach((value, key) => {
-        // Handle array fields (e.g. key ends with [])
-        if (key.endsWith('[]')) {
-          const cleanKey = key.slice(0, -2);
-          if (!data[cleanKey]) data[cleanKey] = [];
-          data[cleanKey].push(value);
-        } else if (value === 'on') {
-          data[key] = true;
-        } else if (value === 'false') {
-          data[key] = false;
-        } else {
-          data[key] = value;
-        }
-      });
-
-      // Handle unchecked checkboxes
-      form.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-        if (!cb.checked && !cb.name.endsWith('[]')) {
-          data[cb.name] = false;
-        }
-      });
-
-      try {
-        const res = await fetch(action, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data)
-        });
-
-        const json = await res.json();
-        if (res.ok && json.success) {
-          showToast(json.message || 'Settings saved successfully!', 'success');
-        } else {
-          showToast(json.error || 'Failed to save settings.', 'error');
-        }
-      } catch (err) {
-        showToast('Network error while saving settings.', 'error');
-      } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = origText;
-          if (window.lucide) window.lucide.createIcons();
-        }
-      }
+function captureFormSnapshot(form) {
+  const snapshot = [];
+  form.querySelectorAll('input, select, textarea').forEach((el) => {
+    snapshot.push({
+      el,
+      type: el.type,
+      checked: el.checked,
+      value: el.value
     });
   });
+  form._initialSnapshot = snapshot;
+  form._initialSerialized = serializeFormState(form);
+}
+
+function restoreFormSnapshot(form) {
+  if (!form._initialSnapshot) return;
+  form._initialSnapshot.forEach(item => {
+    if (item.type === 'checkbox' || item.type === 'radio') {
+      item.el.checked = item.checked;
+    } else {
+      item.el.value = item.value;
+    }
+    item.el.dispatchEvent(new Event('change', { bubbles: true }));
+    item.el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function submitAjaxForm(form) {
+  const action = form.getAttribute('action');
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const barSaveBtn = document.getElementById('dirty-bar-save-btn');
+  const origBtnHtml = submitBtn ? submitBtn.innerHTML : null;
+  const origBarHtml = barSaveBtn ? barSaveBtn.innerHTML : null;
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Saving...</span>';
+  }
+  if (barSaveBtn) {
+    barSaveBtn.disabled = true;
+    barSaveBtn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Saving...</span>';
+  }
+  refreshIcons();
+
+  const formData = new FormData(form);
+  const data = {};
+
+  formData.forEach((value, key) => {
+    if (key.endsWith('[]')) {
+      const cleanKey = key.slice(0, -2);
+      if (!data[cleanKey]) data[cleanKey] = [];
+      data[cleanKey].push(value);
+    } else if (value === 'on') {
+      data[key] = true;
+    } else if (value === 'false') {
+      data[key] = false;
+    } else {
+      data[key] = value;
+    }
+  });
+
+  form.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    if (!cb.checked && cb.name && !cb.name.endsWith('[]')) {
+      data[cb.name] = false;
+    }
+  });
+
+  try {
+    const res = await fetch(action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+
+    const json = await res.json();
+    if (res.ok && json.success) {
+      showToast(json.message || 'Changes saved.', 'success');
+      captureFormSnapshot(form);
+      updateDirtyBarState();
+    } else {
+      showToast(json.error || 'Failed to save settings.', 'error');
+    }
+  } catch (err) {
+    showToast('Network error while saving settings.', 'error');
+  } finally {
+    if (submitBtn && origBtnHtml !== null) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = origBtnHtml;
+    }
+    if (barSaveBtn && origBarHtml !== null) {
+      barSaveBtn.disabled = false;
+      barSaveBtn.innerHTML = origBarHtml;
+    }
+    refreshIcons();
+  }
+}
+
+let trackedAjaxForms = [];
+
+function updateDirtyBarState() {
+  const bar = document.getElementById('dirty-save-bar');
+  if (!bar) return;
+
+  const anyDirty = trackedAjaxForms.some(form => serializeFormState(form) !== form._initialSerialized);
+  if (anyDirty) {
+    bar.classList.add('visible');
+  } else {
+    bar.classList.remove('visible');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  refreshIcons();
+
+  // Check Aim Setu top notice banner dismissal preference
+  try {
+    if (localStorage.getItem('omnibots_aimsetu_banner_dismissed') === '1') {
+      const banner = document.getElementById('aimsetu-top-banner');
+      if (banner) banner.classList.add('hidden');
+    }
+  } catch {}
+
+  // Initialize Dirty-State Tracking on all .ajax-save-form forms
+  trackedAjaxForms = Array.from(document.querySelectorAll('.ajax-save-form'));
+  trackedAjaxForms.forEach(form => {
+    captureFormSnapshot(form);
+
+    form.addEventListener('input', updateDirtyBarState);
+    form.addEventListener('change', updateDirtyBarState);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await submitAjaxForm(form);
+    });
+  });
+
+  const discardBtn = document.getElementById('dirty-bar-discard-btn');
+  const saveBtn = document.getElementById('dirty-bar-save-btn');
+
+  if (discardBtn) {
+    discardBtn.addEventListener('click', () => {
+      trackedAjaxForms.forEach(form => restoreFormSnapshot(form));
+      updateDirtyBarState();
+      showToast('Unsaved changes discarded.', 'warning');
+    });
+  }
+
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      const dirtyForms = trackedAjaxForms.filter(form => serializeFormState(form) !== form._initialSerialized);
+      for (const form of dirtyForms) {
+        await submitAjaxForm(form);
+      }
+    });
+  }
 });

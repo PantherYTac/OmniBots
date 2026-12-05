@@ -3,16 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= typeof title !== 'undefined' ? `${title} • OmniBots` : 'OmniBots • All-in-One Multi-Bot Discord Platform' %></title>
+  <title><%= typeof title !== 'undefined' ? `${title} - OmniBots` : 'OmniBots - Multi-Bot Discord Control Plane' %></title>
 
-  <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="alternate icon" href="/favicon.ico">
 
-  <!-- Inter Font -->
+  <!-- Typography: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
   <!-- Tailwind CSS via CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -22,27 +21,24 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
           },
           colors: {
-            blurple: {
-              DEFAULT: '#5865F2',
-              hover: '#4752C4'
+            canvas: '#09090B',
+            surface: '#111113',
+            elevated: '#18181B',
+            hairline: '#27272A',
+            accent: {
+              DEFAULT: '#6366F1',
+              hover: '#4F46E5'
             },
-            cyan: {
-              accent: '#38BDF8'
+            blurple: {
+              DEFAULT: '#6366F1',
+              hover: '#4F46E5'
             },
             emerald: {
               DEFAULT: '#10B981'
-            },
-            amber: {
-              DEFAULT: '#F59E0B'
-            },
-            dark: {
-              900: '#0B0E14',
-              800: '#131823',
-              700: '#1E2538',
-              600: '#2A344D'
             }
           }
         }
@@ -50,13 +46,13 @@
     }
   </script>
 
-  <!-- Lucide Icons CDN -->
+  <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
 
-  <!-- Chart.js CDN -->
+  <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-  <!-- Custom CSS -->
+  <!-- Obsidian Hairline Design System -->
   <link rel="stylesheet" href="/css/custom.css">
 </head>
-<body class="bg-[#0B0E14] text-slate-200 min-h-screen flex flex-col antialiased">
+<body class="bg-[#09090B] text-[#FAFAFA] min-h-screen flex flex-col antialiased">

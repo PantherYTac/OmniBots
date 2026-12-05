@@ -30,6 +30,8 @@ const {
   handleStaffReviewAction,
   handleStaffDecisionModal
 } = require('./applicationHandler');
+const { reviewLeaveRequest } = require('../utils/staffManager');
+const { releaseQuarantine } = require('../utils/probationGate');
 
 async function handleInteraction(interaction) {
   // 1. Handle Buttons & Select Menus
@@ -146,6 +148,73 @@ async function handleInteraction(interaction) {
 
     if (customId === 'app_dm_cancel' || customId.startsWith('app_dm_choice:')) {
       return handleDmInterviewInteraction(interaction);
+    }
+
+    // --- D. STAFF LOA & SILENT PROBATION BUTTONS ---
+    if (customId.startsWith('staff_loa_approve:') || customId.startsWith('staff_loa_deny:')) {
+      const hasPerm =
+        interaction.member?.permissions?.has(PermissionsBitField.Flags.ManageRoles) ||
+        interaction.member?.permissions?.has(PermissionsBitField.Flags.Administrator) ||
+        interaction.user.id === interaction.guild?.ownerId;
+      if (!hasPerm) {
+        return interaction.reply({ content: 'Manage Roles or Administrator permissions are required to review LOAs.', ephemeral: true });
+      }
+      const [action, leaveId] = customId.split(':');
+      const decision = action === 'staff_loa_approve' ? 'approved' : 'denied';
+      const result = await reviewLeaveRequest({
+        guild: interaction.guild,
+        leaveId,
+        decision,
+        actorId: interaction.user.id,
+        actorTag: interaction.user.tag
+      });
+      if (!result.ok) {
+        return interaction.reply({ content: result.error || 'Could not process leave request.', ephemeral: true });
+      }
+      await interaction.update({ components: [] }).catch(() => {});
+      return interaction.followUp({
+        content: `LOA request \`${leaveId}\` marked as **${decision.toUpperCase()}** by ${interaction.user.tag}.`,
+        ephemeral: true
+      }).catch(() => {});
+    }
+
+    if (customId.startsWith('prob_approve:') || customId.startsWith('prob_dismiss:')) {
+      const hasModPerm =
+        interaction.member?.permissions?.has(PermissionsBitField.Flags.ModerateMembers) ||
+        interaction.member?.permissions?.has(PermissionsBitField.Flags.ManageMessages) ||
+        interaction.member?.permissions?.has(PermissionsBitField.Flags.Administrator);
+      if (!hasModPerm) {
+        return interaction.reply({ content: 'Moderator permissions are required to manage the probation queue.', ephemeral: true });
+      }
+      const [action, queueId] = customId.split(':');
+      const item = await db.probationQueue.get(queueId);
+      if (!item) {
+        return interaction.reply({ content: 'Queue entry no longer exists.', ephemeral: true });
+      }
+      if (action === 'prob_approve') {
+        await releaseQuarantine(interaction.guild, item.userId, true);
+        await db.probationQueue.update(queueId, {
+          status: 'approved',
+          reviewedBy: interaction.user.tag,
+          reviewedAt: Date.now()
+        });
+        await interaction.update({ components: [] }).catch(() => {});
+        return interaction.followUp({
+          content: `Approved <@${item.userId}> and released them from Silent Probation.`,
+          ephemeral: true
+        }).catch(() => {});
+      } else {
+        await db.probationQueue.update(queueId, {
+          status: 'dismissed',
+          reviewedBy: interaction.user.tag,
+          reviewedAt: Date.now()
+        });
+        await interaction.update({ components: [] }).catch(() => {});
+        return interaction.followUp({
+          content: `Dismissed held item \`${queueId}\`.`,
+          ephemeral: true
+        }).catch(() => {});
+      }
     }
 
     // --- E. VERIFICATION GATE (verify_gate:verify) ---

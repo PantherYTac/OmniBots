@@ -1,9 +1,9 @@
 <!-- Modal: Database Backup & Restore / Migration Utility -->
-<div id="backup-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md hidden transition-opacity duration-200">
-  <div class="relative w-full max-w-lg bg-[#0D1117] border border-white/10 rounded-2xl shadow-2xl p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+<div id="backup-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75  hidden transition-opacity duration-200">
+  <div class="relative w-full max-w-lg bg-[#111113] border border-[#27272A] rounded-2xl  p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
 
     <!-- Modal Header -->
-    <div class="flex items-start justify-between border-b border-white/5 pb-4">
+    <div class="flex items-start justify-between border-b border-[#27272A] pb-4">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center flex-shrink-0">
           <i data-lucide="database" class="w-5 h-5"></i>
@@ -19,7 +19,7 @@
     </div>
 
     <!-- Section 1: Export Database -->
-    <div class="p-4 rounded-xl bg-[#0B0E14] border border-white/6 space-y-2.5">
+    <div class="p-4 rounded-xl bg-[#09090B] border border-[#27272A] space-y-2.5">
       <div class="flex items-center justify-between">
         <div class="text-xs font-semibold text-white flex items-center gap-2">
           <i data-lucide="download" class="w-4 h-4 text-emerald-400"></i>
@@ -41,7 +41,7 @@
     </div>
 
     <!-- Section 2: Import Database -->
-    <div class="p-4 rounded-xl bg-[#0B0E14] border border-white/6 space-y-2.5">
+    <div class="p-4 rounded-xl bg-[#09090B] border border-[#27272A] space-y-2.5">
       <div class="flex items-center justify-between">
         <div class="text-xs font-semibold text-white flex items-center gap-2">
           <i data-lucide="upload" class="w-4 h-4 text-cyan-accent"></i>
@@ -64,7 +64,7 @@
           type="button" 
           onclick="handleImportBackup()" 
           id="import-backup-btn" 
-          class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blurple hover:bg-blurple-hover shadow-md shadow-blurple/25 transition flex items-center gap-1.5 flex-shrink-0"
+          class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blurple hover:bg-blurple-hover  transition flex items-center gap-1.5 flex-shrink-0"
         >
           <i data-lucide="check" class="w-3.5 h-3.5"></i>
           <span>Restore</span>

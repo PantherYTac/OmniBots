@@ -7,7 +7,211 @@
 const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const http = require('http');
+const { execFileSync } = require('child_process');
+const { Readable } = require('stream');
+
+if (!process.env.DATA_DIR) {
+  const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omnibots-e2e-'));
+  process.env.DATA_DIR = isolatedDir;
+  process.on('exit', () => {
+    try { fs.rmSync(isolatedDir, { recursive: true, force: true }); } catch {}
+  });
+}
+
+function dispatchHttp(app, method, reqPath, { headers = {}, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    let rawBody = '';
+    const hdrs = { host: 'localhost:3000', ...headers };
+    if (body !== null && body !== undefined) {
+      if (typeof body === 'object') {
+        rawBody = JSON.stringify(body);
+        if (!hdrs['content-type']) hdrs['content-type'] = 'application/json';
+      } else {
+        rawBody = String(body);
+      }
+      hdrs['content-length'] = Buffer.byteLength(rawBody);
+    }
+
+    const req = new Readable({
+      read() {
+        if (rawBody) this.push(rawBody);
+        this.push(null);
+      }
+    });
+    req.url = reqPath;
+    req.originalUrl = reqPath;
+    req.method = method.toUpperCase();
+    req.headers = hdrs;
+    req.socket = { encrypted: false, remoteAddress: '127.0.0.1', destroy: () => {}, setTimeout: () => {} };
+    req.connection = req.socket;
+
+    const res = new http.ServerResponse(req);
+    const chunks = [];
+    const origWrite = res.write.bind(res);
+    const origEnd = res.end.bind(res);
+    res.write = (chunk, encoding, cb) => {
+      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
+      return origWrite(chunk, encoding, cb);
+    };
+    res.end = (chunk, encoding, cb) => {
+      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
+      const result = origEnd(chunk, encoding, cb);
+      const text = Buffer.concat(chunks).toString('utf8');
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      resolve({
+        status: res.statusCode,
+        headers: res.getHeaders(),
+        text,
+        json,
+      });
+      return result;
+    };
+
+    try {
+      app.handle(req, res, (err) => {
+        if (err) reject(err);
+      });
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function runIsolatedSetupTests() {
+  const { db, setupState } = require('../shared');
+  await db.init();
+  const { app } = require('../dashboard/server');
+  const { initAdminCredentials } = require('../dashboard/middleware/auth');
+  await initAdminCredentials();
+
+  assert.strictEqual(setupState.isSetupCompletedSync(), false, 'Fresh instance must start with setupCompleted === false');
+
+  // 1. Health check must stay open even before setup
+  const healthRes = await dispatchHttp(app, 'GET', '/health');
+  assert.strictEqual(healthRes.status, 200);
+  assert.strictEqual(healthRes.json.status, 'ok');
+
+  // 2. Global setup guard redirects uninitialized web & API routes to /setup
+  for (const guarded of ['/', '/login', '/dashboard', '/dashboard/bots', '/api/bots']) {
+    const r = await dispatchHttp(app, 'GET', guarded);
+    assert.strictEqual(r.status, 302, `${guarded} must redirect to /setup before setup`);
+    assert.strictEqual(r.headers.location, '/setup', `${guarded} redirect target must be /setup`);
+  }
+
+  // 3. Setup page renders cleanly
+  const setupGet = await dispatchHttp(app, 'GET', '/setup');
+  assert.strictEqual(setupGet.status, 200, 'GET /setup must return 200 when uninitialized');
+  assert(setupGet.text.includes('Initialize Control Plane'), 'Setup page must render wizard heading');
+  assert(setupGet.text.includes('Local SQLite'), 'Setup page must offer Local SQLite option');
+
+  // 4. Test DB endpoint (SQLite passes, bogus postgres fails cleanly)
+  const testSqlite = await dispatchHttp(app, 'POST', '/api/setup/test-db', {
+    body: { driver: 'sqlite' }
+  });
+  assert.strictEqual(testSqlite.status, 200);
+  assert.strictEqual(testSqlite.json.success, true);
+
+  const testBadPg = await dispatchHttp(app, 'POST', '/api/setup/test-db', {
+    body: { driver: 'postgres', connectionMode: 'uri', connectionUri: '' }
+  });
+  assert.strictEqual(testBadPg.status, 400);
+  assert.strictEqual(testBadPg.json.success, false);
+
+  // 5. Validation failure on weak password
+  const badSetup = await dispatchHttp(app, 'POST', '/api/setup/complete', {
+    body: { username: 'ad', password: '123', confirmPassword: '123', dbChoice: 'sqlite' }
+  });
+  assert.strictEqual(badSetup.status, 400);
+  assert.strictEqual(badSetup.json.success, false);
+
+  // 6. Complete setup with Local SQLite + Admin user
+  const okSetup = await dispatchHttp(app, 'POST', '/api/setup/complete', {
+    body: {
+      username: 'rootadmin',
+      password: 'StrongPassword#2026',
+      confirmPassword: 'StrongPassword#2026',
+      panelName: 'ObsidianFleet',
+      dbChoice: 'sqlite',
+    }
+  });
+  assert.strictEqual(okSetup.status, 200, `Expected 200 from setup/complete, got ${okSetup.status}: ${okSetup.text}`);
+  assert.strictEqual(okSetup.json.success, true);
+  assert.strictEqual(okSetup.json.redirectUrl, '/dashboard/bots?welcome=1');
+
+  const setCookies = okSetup.headers['set-cookie'] || [];
+  const sessionCookie = (Array.isArray(setCookies) ? setCookies : [setCookies])
+    .map(c => String(c).split(';')[0])
+    .join('; ');
+  assert(sessionCookie.includes('omnibots_admin_sid='), 'Setup completion must auto-login and issue session cookie');
+
+  // Verify SQLite file & admin_users row persisted
+  assert.strictEqual(setupState.isSetupCompletedSync(), true, 'setup.json must record setupCompleted === true');
+  assert(fs.existsSync(path.join(process.env.DATA_DIR, 'omnibots.db')), 'Local SQLite database file must be created');
+  const createdAdmin = await db.admin.getAdmin('rootadmin');
+  assert(createdAdmin && createdAdmin.username === 'rootadmin', 'admin_users row must exist in DB');
+
+  // 7. /setup and /api/setup/* are permanently locked after completion
+  const lockGet = await dispatchHttp(app, 'GET', '/setup');
+  assert.strictEqual(lockGet.status, 403, 'GET /setup must return 403 once setup is complete');
+  const lockPost = await dispatchHttp(app, 'POST', '/api/setup/complete', {
+    body: { username: 'hacker', password: 'Password123!', confirmPassword: 'Password123!' }
+  });
+  assert.strictEqual(lockPost.status, 403, 'POST /api/setup/complete must return 403 once setup is complete');
+
+  // 8. Access /dashboard/settings with authenticated session
+  const settingsRes = await dispatchHttp(app, 'GET', '/dashboard/settings', {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(settingsRes.status, 200, `GET /dashboard/settings expected 200, got ${settingsRes.status}`);
+  assert(settingsRes.text.includes('ObsidianFleet'), 'Settings page must show configured panelName');
+  assert(settingsRes.text.includes('rootadmin'), 'Settings page must show admin username');
+
+  // 9. Update branding + credentials
+  const brandRes = await dispatchHttp(app, 'POST', '/api/account/branding', {
+    headers: { cookie: sessionCookie },
+    body: { panelName: 'OmniBots Pro' }
+  });
+  assert.strictEqual(brandRes.status, 200);
+  assert.strictEqual(setupState.getPanelName(), 'OmniBots Pro');
+
+  const credsRes = await dispatchHttp(app, 'POST', '/api/account/credentials', {
+    headers: { cookie: sessionCookie },
+    body: {
+      currentPassword: 'StrongPassword#2026',
+      newUsername: 'rootadmin',
+      newPassword: 'UpdatedPassword#99',
+      confirmPassword: 'UpdatedPassword#99'
+    }
+  });
+  assert.strictEqual(credsRes.status, 200);
+  assert.strictEqual(credsRes.json.success, true);
+
+  // 10. Verify /login rejects old password and accepts new password
+  const badLogin = await dispatchHttp(app, 'POST', '/login', {
+    body: 'username=rootadmin&password=StrongPassword%232026',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' }
+  });
+  assert.strictEqual(badLogin.status, 401, 'Old password must be rejected after credential update');
+
+  const goodLogin = await dispatchHttp(app, 'POST', '/login', {
+    body: 'username=rootadmin&password=UpdatedPassword%2399',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' }
+  });
+  assert.strictEqual(goodLogin.status, 302, 'Updated password must authenticate and redirect');
+  assert.strictEqual(goodLogin.headers.location, '/dashboard');
+
+  // 11. Render check on login.ejs with optional panelName & discordLoginEnabled
+  const ejs = require('ejs');
+  const loginHtml = ejs.render(
+    fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'views', 'login.ejs'), 'utf8'),
+    { panelName: 'OmniBots Pro', discordLoginEnabled: true, error: null, notice: null }
+  );
+  assert(loginHtml.includes('Sign in to OmniBots Pro'));
+  assert(loginHtml.includes('/auth/discord/login'));
+}
 
 async function runTests() {
   console.log('--- STARTING OMNIBOTS EXPANDED TEST SUITE ---');
@@ -332,12 +536,245 @@ async function runTests() {
   assert(fs.statSync(tarDistPath).size > 10000, 'omnibots.tar.gz must have content');
   console.log('✅ BigInt Safety, DB Backup/Restore & Distribution Archives: PASSED');
 
+  // 10. Welcome & Farewell DM Engine + Silent Error 50007 Trapping
+  console.log('\n[10/13] Testing Welcome & Farewell DM Helper + 50007 Blocked DM Counter...');
+  const { buildGreetingDmPayload, sendMemberGreetingDM } = require('../bot/utils/dmHelper');
+  const dmGuildId = 'guild_dm_test_1';
+  await db.guilds.update(dmGuildId, {
+    welcome: {
+      enabled: true,
+      dmEnabled: true,
+      dmType: 'embed',
+      dmText: 'Hi {user.name}',
+      dmEmbed: {
+        title: 'Welcome {user.name}',
+        description: 'Hello {user.tag} in {server.name} (#{member.count})',
+        color: '#6366F1',
+        footer: 'Test Footer',
+        buttons: [{ label: 'Docs', url: 'https://bot.aimsetu.com' }]
+      },
+      dmBlockedCount: 0
+    },
+    farewell: {
+      enabled: true,
+      dmEnabled: true,
+      dmType: 'text',
+      dmText: 'Goodbye {user.name} from {server.name}',
+      dmBlockedCount: 0
+    }
+  });
+
+  const dmSettings = await db.guilds.get(dmGuildId);
+  const mockMemberClosedDm = {
+    id: 'user_dm_closed_1',
+    user: { id: 'user_dm_closed_1', username: 'AlexDev', tag: 'AlexDev#0001', bot: false },
+    guild: { id: dmGuildId, name: 'Engineering HQ', memberCount: 420, iconURL: () => null },
+    send: async () => {
+      const err = new Error('Cannot send messages to this user');
+      err.code = 50007;
+      throw err;
+    }
+  };
+
+  const builtPayload = buildGreetingDmPayload(dmSettings.welcome, mockMemberClosedDm);
+  assert(builtPayload && builtPayload.embeds && builtPayload.embeds.length === 1, 'Custom DM embed payload must build cleanly');
+  assert(builtPayload.components && builtPayload.components.length === 1, 'DM quick-link button row must be attached');
+
+  const dmRes = await sendMemberGreetingDM(mockMemberClosedDm, dmSettings, 'welcome');
+  assert.strictEqual(dmRes.blocked, true, 'Closed DM error 50007 must be caught cleanly');
+  const afterDmSettings = await db.guilds.get(dmGuildId);
+  assert.strictEqual(afterDmSettings.welcome.dmBlockedCount, 1, 'dmBlockedCount must increment after 50007');
+  assert.strictEqual(afterDmSettings.dm_blocked_count, 1, 'dm_blocked_count must reflect blocked DMs');
+  console.log('Welcome & Farewell DMs + Error 50007 Trapping: PASSED');
+
+  // 11. Essential Staff Management (Hierarchy, LOA, Shifts, /staff command)
+  console.log('\n[11/13] Testing Essential Staff Management (LOA, Shifts, Roster, Expiry)...');
+  const staffGuildId = 'guild_staff_test_1';
+  await db.staffConfig.set(staffGuildId, {
+    enabled: true,
+    onLeaveRoleId: 'role_on_leave',
+    logChannelId: '',
+    hierarchy: [
+      { id: 'trial', name: 'Trial Mod', order: 1, roleId: 'role_trial' },
+      { id: 'mod', name: 'Moderator', order: 2, roleId: 'role_mod' }
+    ]
+  });
+  const staffCmd = require('../bot/commands/staff/staff');
+  assert.strictEqual(staffCmd.data.name, 'staff', 'Staff command must register under /staff');
+
+  const leaveReq = await db.staffLeaves.create({
+    guildId: staffGuildId,
+    userId: 'staff_user_1',
+    userTag: 'ModUser#0001',
+    durationStr: '3d',
+    durationMs: 3 * 86400000,
+    reason: 'Family travel'
+  });
+  assert.strictEqual(leaveReq.status, 'pending');
+
+  const { reviewLeaveRequest, processExpiredLeaves } = require('../bot/utils/staffManager');
+  const assignedRoles = [];
+  const removedRoles = [];
+  const mockStaffMember = {
+    id: 'staff_user_1',
+    roles: {
+      cache: new Map([['role_on_leave', { id: 'role_on_leave' }]]),
+      add: async (role) => assignedRoles.push(role.id || role),
+      remove: async (role) => removedRoles.push(role.id || role)
+    }
+  };
+  mockStaffMember.roles.cache.has = (id) => id === 'role_on_leave';
+  const mockStaffGuild = {
+    id: staffGuildId,
+    name: 'Staff Guild',
+    roles: { cache: new Map([['role_on_leave', { id: 'role_on_leave', name: 'On Leave' }]]) },
+    channels: { cache: new Map() },
+    members: { fetch: async () => mockStaffMember }
+  };
+
+  const approvedRes = await reviewLeaveRequest({
+    guild: mockStaffGuild,
+    leaveId: leaveReq.id,
+    decision: 'approved',
+    actorId: 'admin_1',
+    actorTag: 'Admin#0001'
+  });
+  assert.strictEqual(approvedRes.ok, true);
+  assert.strictEqual(approvedRes.leave.status, 'approved');
+  assert(assignedRoles.includes('role_on_leave'), 'On Leave Discord role must be assigned on LOA approval');
+
+  // Force expiration timestamp in past and run cleanup worker
+  await db.staffLeaves.update(leaveReq.id, { expiresAt: Date.now() - 1000 });
+  await processExpiredLeaves({ guilds: { cache: new Map([[staffGuildId, mockStaffGuild]]) }, user: { id: 'bot', tag: 'OmniBots' } });
+  const expiredLeave = await db.staffLeaves.get(leaveReq.id);
+  assert.strictEqual(expiredLeave.status, 'expired', 'Expired LOA must transition to expired state');
+  assert(removedRoles.includes('role_on_leave'), 'On Leave role must be removed automatically on LOA expiry');
+
+  // Shift start & end
+  const shiftStart = await db.staffShifts.start(staffGuildId, 'staff_user_1', 'ModUser#0001');
+  assert.strictEqual(shiftStart.alreadyActive, false);
+  const shiftEnd = await db.staffShifts.end(staffGuildId, 'staff_user_1');
+  assert.strictEqual(shiftEnd.status, 'completed');
+  console.log('Essential Staff Management & LOA Expiry: PASSED');
+
+  // 12. Silent Probation Gate
+  console.log('\n[12/13] Testing Silent Probation Gate (Held Links, @everyone, Multi-Channel Burst)...');
+  const probGuildId = 'guild_prob_test_1';
+  await db.probationConfig.set(probGuildId, {
+    enabled: true,
+    messageThreshold: 5,
+    durationHours: 24,
+    holdLinks: true,
+    holdEveryone: true,
+    antiRaidBurst: true
+  });
+
+  const { checkProbationMessage } = require('../bot/utils/probationGate');
+  let deletedCount = 0;
+  let timedOut = false;
+  const mockProbMember = {
+    id: 'new_join_1',
+    joinedTimestamp: Date.now() - 60000,
+    moderatable: true,
+    permissions: { has: () => false },
+    roles: { cache: new Map(), add: async () => {}, remove: async () => {} },
+    timeout: async () => { timedOut = true; }
+  };
+  const mockProbGuild = {
+    id: probGuildId,
+    roles: { cache: new Map() },
+    channels: { cache: new Map() }
+  };
+
+  // Test external link held silently
+  const heldLink = await checkProbationMessage({
+    guild: mockProbGuild,
+    author: { id: 'new_join_1', tag: 'Newcomer#1001', bot: false },
+    member: mockProbMember,
+    channel: { id: 'ch_1', name: 'general' },
+    content: 'Check out https://example.com right now',
+    mentions: { everyone: false },
+    deletable: true,
+    delete: async () => { deletedCount++; }
+  });
+  assert.strictEqual(heldLink, true, 'External link from probation member must be held');
+  assert.strictEqual(deletedCount, 1, 'Held link message must be silently removed');
+
+  // Test rapid multi-channel spam auto-quarantine across 3 channels
+  for (const chId of ['ch_a', 'ch_b', 'ch_c']) {
+    await checkProbationMessage({
+      guild: mockProbGuild,
+      author: { id: 'new_join_1', tag: 'Newcomer#1001', bot: false },
+      member: mockProbMember,
+      channel: { id: chId, name: chId },
+      content: 'hello fast message',
+      mentions: { everyone: false },
+      deletable: true,
+      delete: async () => { deletedCount++; }
+    });
+  }
+  assert.strictEqual(timedOut, true, 'Rapid multi-channel spam during probation must auto-quarantine');
+  const qItems = await db.probationQueue.list(probGuildId);
+  assert(qItems.length >= 2, 'Probation review queue must record held attempt and multi-channel quarantine');
+  console.log('Silent Probation Gate: PASSED');
+
+  // 13. Linear/Vercel UI Design Tokens, Zero-Emoji Enforcement & Aim Setu Previews
+  console.log('\n[13/13] Verifying Obsidian UI Tokens, Zero-Emoji Rule & Aim Setu Preview Routes...');
+  const customCss = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'public', 'css', 'custom.css'), 'utf8');
+  assert(customCss.includes('--bg-canvas: #09090B'), 'Design system must define --bg-canvas: #09090B');
+  assert(customCss.includes('--bg-surface: #111113'), 'Design system must define --bg-surface: #111113');
+  assert(customCss.includes('--border-hairline: #27272A'), 'Design system must define --border-hairline: #27272A');
+
+  const { PREMIUM_PREVIEW_LIST } = require('../shared/utils/premiumPreviews');
+  assert.strictEqual(PREMIUM_PREVIEW_LIST.length, 5, 'Must define all 5 locked Premium Preview modules');
+
+  const sidebarEjs = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'views', 'partials', 'sidebar.ejs'), 'utf8');
+  assert(sidebarEjs.includes('https://bot.aimsetu.com'), 'Sidebar must include Aim Setu link');
+  assert(sidebarEjs.includes('PRO • SOON'), 'Sidebar must show PRO • SOON badges for locked previews');
+
+  // Scan dashboard/ for any forbidden emoji icons
+  const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}⚠✓✖✕⟳✨🎫💳🚨🎉👋⭐🪙🚀🤖🛡️📥📤🔒🔓🚪⛔👑💎🔥⚡📦💾💬📢🔔🔍✅❌➖➕⏳🎭🏆👥📨🔗❓✏️🔊🟡🔵🟢🔴👍👎🥇🥈🥉]/gu;
+  function scanNoEmojis(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) scanNoEmojis(full);
+      else if (/\.(ejs|js|css|svg)$/.test(entry.name)) {
+        const m = fs.readFileSync(full, 'utf8').match(emojiRegex);
+        assert(!m, `Forbidden emoji(s) [${m ? m.join(' ') : ''}] found in ${full}`);
+      }
+    }
+  }
+  scanNoEmojis(path.join(__dirname, '..', 'dashboard'));
+  console.log('Linear/Vercel UI Tokens, Zero-Emoji Check & Aim Setu Previews: PASSED');
+
+  // 14. First-Time Setup Wizard (/setup), Setup Lock (403), SQLite Auth & Account Settings
+  console.log('\n[14/14] Testing First-Time Setup Wizard, Route Guard, SQLite Auth & Settings...');
+  const isolatedSetupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omnibots-setup-e2e-'));
+  try {
+    execFileSync(process.execPath, [__filename, '--setup-isolated'], {
+      env: { ...process.env, DATA_DIR: isolatedSetupDir, DB_DRIVER: '' },
+      stdio: 'pipe',
+    });
+  } finally {
+    fs.rmSync(isolatedSetupDir, { recursive: true, force: true });
+  }
+  console.log('First-Time Setup Wizard, Setup Lock (403) & Account Settings: PASSED');
+
   console.log('\n========================================');
-  console.log('🎉 ALL 9 TEST SUITES PASSED FLAWLESSLY!');
+  console.log('ALL 14 TEST SUITES PASSED FLAWLESSLY!');
   console.log('========================================');
 }
 
-runTests().catch(err => {
-  console.error('\n❌ TEST FAILURE:', err);
-  process.exit(1);
-});
+if (process.argv.includes('--setup-isolated')) {
+  runIsolatedSetupTests()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('SETUP E2E FAILURE:', err);
+      process.exit(1);
+    });
+} else {
+  runTests().catch(err => {
+    console.error('\n❌ TEST FAILURE:', err);
+    process.exit(1);
+  });
+}

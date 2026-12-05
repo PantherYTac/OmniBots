@@ -11,9 +11,13 @@ const {
   getGuildCategories,
   getGuildRoles,
   getGuildDetails,
-  getInProcessClient
+  getInProcessClient,
+  getClientForGuild
 } = require('../middleware/botClient');
 const { botManager } = require('../../bot/BotManager');
+const { getGuildStaffRoster, formatElapsedDuration } = require('../../bot/utils/staffManager');
+const { PREMIUM_PREVIEWS } = require('../../shared/utils/premiumPreviews');
+const { setupState } = require('../../shared');
 
 // 0.0 Multi-Bot Fleet Hub
 router.get('/bots', requireAdminAuth, async (req, res) => {
@@ -96,6 +100,27 @@ router.get('/legal', requireAdminAuth, async (req, res) => {
     legalDocs,
     baseUrl,
     tab: 'legal'
+  });
+});
+
+// 0.2 Administrator Account & System Settings (/dashboard/settings)
+router.get('/settings', requireAdminAuth, async (req, res) => {
+  const setupMeta = setupState.getPublicSetupMeta();
+  const oauth = await db.oauthConfig.get().catch(() => ({}));
+  const currentUsername = req.session?.username || req.session?.user?.username || setupMeta.createdBy || 'admin';
+  const adminDoc = await db.admin.getAdmin(currentUsername).catch(() => null);
+
+  res.render('settings', {
+    user: req.session.user,
+    setupMeta,
+    activeDriver: db.getDriver(),
+    oauthConfig: oauth,
+    adminAccount: {
+      username: currentUsername,
+      createdAt: adminDoc?.createdAt || null,
+      lastLogin: adminDoc?.lastLogin || null
+    },
+    tab: 'settings'
   });
 });
 
@@ -304,6 +329,106 @@ router.get('/:guildId/invites', requireAdminAuth, canManageGuild, async (req, re
     roles,
     inviters,
     tab: 'invites'
+  });
+});
+
+// 12. Essential Staff Management (Roster, Hierarchy, LOA Queue, Shifts & Audit)
+async function renderStaffPage(req, res, next) {
+  try {
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const channels = await getGuildChannels(guildId);
+    const roles = await getGuildRoles(guildId);
+    const staffCfg = await db.staffConfig.get(guildId);
+    const leaves = await db.staffLeaves.list(guildId);
+    const shifts = await db.staffShifts.list(guildId, 50);
+    const actions = await db.staffActions.list(guildId, 50);
+
+    const client = getClientForGuild ? getClientForGuild(guildId) : null;
+    const liveGuild = client?.guilds?.cache?.get(guildId) || null;
+    let rosterTiers = [];
+    if (liveGuild) {
+      const rosterData = await getGuildStaffRoster(liveGuild);
+      rosterTiers = rosterData.rosterTiers;
+    } else {
+      rosterTiers = (staffCfg.hierarchy || []).slice().sort((a, b) => (b.order || 0) - (a.order || 0)).map(t => ({
+        ...t,
+        members: []
+      }));
+    }
+
+    res.render('staff', {
+      user: req.session.user,
+      guild: req.guild,
+      settings,
+      channels,
+      roles,
+      staffCfg,
+      rosterTiers,
+      leaves,
+      shifts,
+      actions,
+      formatElapsedDuration,
+      tab: 'staff'
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+router.get('/:guildId/modules/staff', requireAdminAuth, canManageGuild, renderStaffPage);
+router.get('/:guildId/staff', requireAdminAuth, canManageGuild, renderStaffPage);
+
+// 13. Silent Probation Gate
+async function renderProbationPage(req, res, next) {
+  try {
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const channels = await getGuildChannels(guildId);
+    const roles = await getGuildRoles(guildId);
+    const probationCfg = await db.probationConfig.get(guildId);
+    const queueItems = await db.probationQueue.list(guildId);
+    const activeProbation = await db.probationState.listActive(guildId);
+
+    res.render('probation', {
+      user: req.session.user,
+      guild: req.guild,
+      settings,
+      channels,
+      roles,
+      probationCfg,
+      queueItems,
+      activeProbation,
+      tab: 'probation'
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+router.get('/:guildId/modules/probation', requireAdminAuth, canManageGuild, renderProbationPage);
+router.get('/:guildId/probation', requireAdminAuth, canManageGuild, renderProbationPage);
+
+// 14. Locked Premium Preview Showcase Routes (/dashboard/premium-preview/:feature)
+router.get('/premium-preview/:feature', requireAdminAuth, async (req, res) => {
+  const featureSlug = req.params.feature;
+  const preview = PREMIUM_PREVIEWS[featureSlug];
+  if (!preview) {
+    return res.status(404).render('error', {
+      status: 404,
+      message: 'Requested Premium Preview module does not exist.',
+      user: req.session?.user || { username: 'Administrator' }
+    });
+  }
+
+  const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
+  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
+
+  res.render('premium-preview', {
+    user: req.session.user,
+    guild,
+    preview,
+    tab: `preview:${featureSlug}`
   });
 });
 

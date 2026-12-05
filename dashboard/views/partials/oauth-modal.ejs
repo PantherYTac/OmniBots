@@ -1,9 +1,9 @@
 <!-- Modal: Discord OAuth2 / Bot Credentials Configuration -->
-<div id="oauth-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md hidden transition-opacity duration-200">
-  <div class="relative w-full max-w-lg bg-[#0D1117] border border-white/10 rounded-2xl shadow-2xl p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+<div id="oauth-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75  hidden transition-opacity duration-200">
+  <div class="relative w-full max-w-lg bg-[#111113] border border-[#27272A] rounded-2xl  p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
 
     <!-- Modal Header -->
-    <div class="flex items-start justify-between border-b border-white/5 pb-4">
+    <div class="flex items-start justify-between border-b border-[#27272A] pb-4">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-blurple/15 border border-blurple/30 text-blurple flex items-center justify-center flex-shrink-0">
           <i data-lucide="link-2" class="w-5 h-5"></i>
@@ -43,7 +43,7 @@
           type="text" 
           id="oauth-redirect-uri" 
           readonly 
-          class="w-full bg-[#0B0E14] border border-white/8 rounded-xl px-3.5 py-2 text-xs font-mono text-cyan-accent focus:outline-none"
+          class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2 text-xs font-mono text-cyan-accent focus:outline-none"
         >
         <button 
           type="button" 
@@ -68,7 +68,7 @@
       <select 
         id="quick-bot-select" 
         onchange="handleBotSelect(this.value)" 
-        class="w-full bg-[#0B0E14] border border-white/8 rounded-xl px-3.5 py-2 text-xs text-white focus:border-blurple/60 outline-none"
+        class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2 text-xs text-white focus:border-blurple/60 outline-none"
       >
         <option value="">-- Choose a connected bot to populate Client ID --</option>
       </select>
@@ -85,7 +85,7 @@
           id="oauth-client-id" 
           required 
           placeholder="e.g. 112233445566778899" 
-          class="w-full bg-[#0B0E14] border border-white/8 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:border-blurple/60 focus:ring-1 focus:ring-blurple/30 outline-none transition font-mono"
+          class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:border-blurple/60 focus:ring-1 focus:ring-blurple/30 outline-none transition font-mono"
         >
         <p class="text-[10px] text-slate-500 mt-1">Found in Discord Developer Portal under General Information → Application ID.</p>
       </div>
@@ -99,7 +99,7 @@
             type="password" 
             id="oauth-client-secret" 
             placeholder="Enter Client Secret..." 
-            class="w-full bg-[#0B0E14] border border-white/8 rounded-xl px-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:border-blurple/60 focus:ring-1 focus:ring-blurple/30 outline-none transition font-mono"
+            class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3.5 pr-10 py-2.5 text-xs text-white placeholder-slate-600 focus:border-blurple/60 focus:ring-1 focus:ring-blurple/30 outline-none transition font-mono"
           >
           <button 
             type="button" 
@@ -113,7 +113,7 @@
       </div>
 
       <!-- Action Buttons -->
-      <div class="flex items-center justify-end gap-3 pt-3 border-t border-white/5">
+      <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#27272A]">
         <button 
           type="button" 
           onclick="closeOAuthModal()" 
@@ -124,7 +124,7 @@
         <button 
           type="submit" 
           id="save-oauth-btn" 
-          class="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-white/10 hover:bg-white/15 border border-white/10 transition"
+          class="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-white/10 hover:bg-white/15 border border-[#27272A] transition"
         >
           Save Credentials
         </button>
@@ -132,7 +132,7 @@
           type="button" 
           onclick="saveAndConnectDiscord()" 
           id="connect-discord-btn" 
-          class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blurple hover:bg-blurple-hover shadow-lg shadow-blurple/25 transition flex items-center gap-1.5"
+          class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-blurple hover:bg-blurple-hover  transition flex items-center gap-1.5"
         >
           <i data-lucide="link" class="w-3.5 h-3.5"></i>
           <span>Save & Link Discord</span>

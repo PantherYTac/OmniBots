@@ -138,38 +138,7 @@
   "giveaways": [],
   "starboard": {},
   "auditLogs": [],
-  "sessions": {
-    "r4kiH2Iyc5xqPHlFutqTJgTqsworgRo6": {
-      "sid": "r4kiH2Iyc5xqPHlFutqTJgTqsworgRo6",
-      "data": {
-        "cookie": {
-          "originalMaxAge": 604800000,
-          "expires": "2026-11-23T07:23:45.297Z",
-          "secure": "auto",
-          "httpOnly": true,
-          "path": "/",
-          "sameSite": "lax"
-        }
-      },
-      "expires": "2026-11-23T07:23:45.297Z",
-      "updatedAt": 1794813825297
-    },
-    "qaPNt8nuFlRlGtkZ7e12M8TI0B0gG7BW": {
-      "sid": "qaPNt8nuFlRlGtkZ7e12M8TI0B0gG7BW",
-      "data": {
-        "cookie": {
-          "originalMaxAge": 604800000,
-          "expires": "2026-11-23T07:23:45.300Z",
-          "secure": "auto",
-          "httpOnly": true,
-          "path": "/",
-          "sameSite": "lax"
-        }
-      },
-      "expires": "2026-11-23T07:23:45.300Z",
-      "updatedAt": 1794813825300
-    }
-  },
+  "sessions": {},
   "botSettings": {
     "status": "online",
     "rotationEnabled": false,
@@ -198,86 +167,7 @@
     "supportServerInvite": "https://discord.gg/yourserver",
     "updatedAt": "2026-11-15T13:31:57.847Z"
   },
-  "adminUsers": {
-    "testadmin_qb6hm": {
-      "username": "testadmin_qb6hm",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794757279910,
-      "lastLogin": null
-    },
-    "testadmin_9tufy": {
-      "username": "testadmin_9tufy",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794757290238,
-      "lastLogin": null
-    },
-    "testadmin_bunjp": {
-      "username": "testadmin_bunjp",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794757304882,
-      "lastLogin": null
-    },
-    "testadmin_rxfua": {
-      "username": "testadmin_rxfua",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794757326676,
-      "lastLogin": null
-    },
-    "testadmin_k9gkg": {
-      "username": "testadmin_k9gkg",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794757470977,
-      "lastLogin": null
-    },
-    "testadmin_523en": {
-      "username": "testadmin_523en",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794759278595,
-      "lastLogin": null
-    },
-    "testadmin_b9m0p": {
-      "username": "testadmin_b9m0p",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794761473106,
-      "lastLogin": null
-    },
-    "testadmin_e7z7k": {
-      "username": "testadmin_e7z7k",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794813804269,
-      "lastLogin": null
-    },
-    "testadmin_pbb6j": {
-      "username": "testadmin_pbb6j",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794813861177,
-      "lastLogin": null
-    },
-    "testadmin_1zsiq": {
-      "username": "testadmin_1zsiq",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794813878654,
-      "lastLogin": null
-    },
-    "testadmin_encjj": {
-      "username": "testadmin_encjj",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794813897267,
-      "lastLogin": null
-    },
-    "testadmin_0fygs": {
-      "username": "testadmin_0fygs",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794841359611,
-      "lastLogin": null
-    },
-    "testadmin_b2sca": {
-      "username": "testadmin_b2sca",
-      "passwordHash": "$2a$12$e8s3YxM1e4xV7H8p1B.5AOV9h8X3o1n3e9K1s8a7h4u1p2e3r4t5",
-      "createdAt": 1794841791592,
-      "lastLogin": null
-    }
-  },
+  "adminUsers": {},
   "managedBots": {},
   "commandsConfig": {
     "123456789012345678": {

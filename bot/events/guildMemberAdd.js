@@ -8,14 +8,17 @@ const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { trackMemberJoin } = require('../utils/inviteTracker');
 const { generateInviteCard } = require('../utils/inviteCard');
+const { sendMemberGreetingDM } = require('../utils/dmHelper');
+const { registerMemberProbation } = require('../utils/probationGate');
 
 module.exports = {
   name: 'guildMemberAdd',
   async execute(member, client) {
     const guildSettings = await db.guilds.get(member.guild.id);
 
-    // 0. Invite Tracking & Attribution Engine
+    // 0. Invite Tracking & Attribution Engine + Silent Probation Registration
     const inviteData = await trackMemberJoin(member);
+    await registerMemberProbation(member);
 
     // 1. Autoroles
     try {
@@ -121,10 +124,14 @@ module.exports = {
       try {
         const welcomeChan = member.guild.channels.cache.get(guildSettings.welcome.channelId);
         if (welcomeChan && welcomeChan.isTextBased()) {
-          const rawText = guildSettings.welcome.message || 'Welcome {user} to **{server}**! You are member #{member_count}. 🎉';
+          const rawText = guildSettings.welcome.message || 'Welcome {user} to **{server}**! You are member #{member_count}.';
           const text = rawText
+            .replace(/\{user\.name\}/g, member.user.username)
+            .replace(/\{user\.tag\}/g, member.user.tag)
             .replace(/\{user\}/g, `${member}`)
+            .replace(/\{server\.name\}/g, member.guild.name)
             .replace(/\{server\}/g, member.guild.name)
+            .replace(/\{member\.count\}/g, member.guild.memberCount.toString())
             .replace(/\{member_count\}/g, member.guild.memberCount.toString())
             .replace(/\{inviter\}/g, inviterMention)
             .replace(/\{inviter\.tag\}/g, inviterTag)
@@ -133,9 +140,9 @@ module.exports = {
 
           if (guildSettings.welcome.sendCard) {
             const embed = new EmbedBuilder()
-              .setTitle(`👋 Welcome to ${member.guild.name}!`)
+              .setTitle(`Welcome to ${member.guild.name}`)
               .setDescription(text)
-              .setColor('#5865F2')
+              .setColor('#6366F1')
               .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
               .setFooter({ text: `Member #${member.guild.memberCount}` })
               .setTimestamp();
@@ -149,6 +156,9 @@ module.exports = {
         logger.error('Failed to send welcome message', err, 'WELCOME');
       }
     }
+
+    // 3c. Welcome Direct Message (Plain Text or Custom Embed with silent 50007 trap)
+    await sendMemberGreetingDM(member, guildSettings, 'welcome');
 
     // 4. Audit Logging
     if (guildSettings.modules?.logging && guildSettings.logging?.enabled) {

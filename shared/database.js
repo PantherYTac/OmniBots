@@ -15,8 +15,10 @@ const {
   getDefaultTermsOfService
 } = require('./utils/legalTemplates');
 
-let dbDriver = 'local'; // 'mongodb' | 'postgres' | 'local'
+let dbDriver = 'local'; // 'mongodb' | 'postgres' | 'mysql' | 'sqlite' | 'local'
 let pgPool = null;
+let mysqlPool = null;
+let sqliteDb = null;
 let mongooseClient = null;
 
 // Multi-path persistence resolution (supports DATA_DIR env, shared/data, and root /data)
@@ -56,7 +58,14 @@ let memoryStore = {
   ticketCategories: {},
   applicationForms: {},
   applicationSubmissions: [],
-  oauthConfig: null
+  oauthConfig: null,
+  staffConfig: {},
+  staffLeaves: [],
+  staffShifts: [],
+  staffActions: [],
+  probationConfig: {},
+  probationState: {},
+  probationQueue: []
 };
 
 // Ensure data directories exist
@@ -69,13 +78,15 @@ if (!fs.existsSync(rootDataDir)) {
 
 // Resilient load sequence: store.json -> fallback data/store.json -> store.backup.json -> store.seed.json
 let loadedFromDisk = false;
-const storeCandidates = [
-  localStorePath,
-  fallbackStorePath,
-  backupStorePath,
-  altSeedStorePath,
-  seedStorePath
-];
+const storeCandidates = process.env.DATA_DIR
+  ? [localStorePath, backupStorePath]
+  : [
+      localStorePath,
+      fallbackStorePath,
+      backupStorePath,
+      altSeedStorePath,
+      seedStorePath
+    ];
 
 for (const candidate of storeCandidates) {
   if (fs.existsSync(candidate)) {
@@ -169,7 +180,10 @@ function createDefaultGuildSettings(guildId) {
       birthdays: true,
       aiChat: true,
       inviteTracker: true,
-      applications: true
+      applications: true,
+      farewell: true,
+      staff: true,
+      probation: true
     },
     automod: {
       antiInvites: true,
@@ -213,14 +227,38 @@ function createDefaultGuildSettings(guildId) {
     welcome: {
       enabled: false,
       channelId: '',
-      message: 'Welcome {user} to **{server}**! You are member #{member_count}. 🎉',
-      sendCard: true
+      message: 'Welcome {user} to **{server}**! You are member #{member_count}.',
+      sendCard: true,
+      dmEnabled: false,
+      dmType: 'text',
+      dmText: 'Welcome {user.name} to **{server.name}**. You are member #{member.count}.',
+      dmEmbed: {
+        title: 'Welcome to {server.name}',
+        description: 'Glad to have you here, {user.tag}. You are member #{member.count}.',
+        color: '#6366F1',
+        footer: 'OmniBots Community Onboarding',
+        buttons: []
+      },
+      dmBlockedCount: 0
     },
     farewell: {
       enabled: false,
       channelId: '',
-      message: '{user} has left the server. Goodbye! 👋'
+      message: '{user} has left the server.',
+      sendCard: false,
+      dmEnabled: false,
+      dmType: 'text',
+      dmText: 'You have left **{server.name}**, {user.name}. Feel free to rejoin anytime.',
+      dmEmbed: {
+        title: 'Departed {server.name}',
+        description: 'Thanks for spending time with us, {user.tag}.',
+        color: '#EF4444',
+        footer: 'OmniBots Server Departure',
+        buttons: []
+      },
+      dmBlockedCount: 0
     },
+    dm_blocked_count: 0,
     autoroles: {
       memberRoles: [],
       botRoles: []
@@ -304,10 +342,459 @@ function createDefaultGuildSettings(guildId) {
 }
 
 /**
- * Initialize Database Connection
+ * Universal Collection CRUD Helpers (Supports SQLite, MySQL, PostgreSQL, and Local JSON Store)
  */
-async function initDatabase() {
-  const dbUrl = (process.env.DATABASE_URL || '').trim();
+async function colGet(collectionName, docId, localMapKey = null) {
+  if (dbDriver === 'postgres' && pgPool) {
+    const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', [collectionName, docId]);
+    return res.rows.length > 0 ? res.rows[0].data : null;
+  }
+  if (dbDriver === 'mysql' && mysqlPool) {
+    const [rows] = await mysqlPool.query('SELECT data FROM shared_collections WHERE collection_name = ? AND doc_id = ?', [collectionName, docId]);
+    if (rows && rows.length > 0) {
+      return typeof rows[0].data === 'string' ? JSON.parse(rows[0].data) : rows[0].data;
+    }
+    return null;
+  }
+  if (dbDriver === 'sqlite' && sqliteDb) {
+    const row = sqliteDb.prepare('SELECT data FROM shared_collections WHERE collection_name = ? AND doc_id = ?').get(collectionName, docId);
+    return row ? JSON.parse(row.data) : null;
+  }
+  const key = localMapKey || collectionName;
+  const storeCol = memoryStore[key];
+  if (Array.isArray(storeCol)) {
+    return storeCol.find(item => item.id === docId) || null;
+  }
+  return (storeCol && storeCol[docId]) || null;
+}
+
+async function colSet(collectionName, docId, data, localMapKey = null) {
+  if (dbDriver === 'postgres' && pgPool) {
+    await pgPool.query(`
+      INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
+      VALUES ($1, $2, $3, NOW())
+      ON CONFLICT (collection_name, doc_id)
+      DO UPDATE SET data = $3, updated_at = NOW()
+    `, [collectionName, docId, data]);
+  } else if (dbDriver === 'mysql' && mysqlPool) {
+    const json = JSON.stringify(data);
+    await mysqlPool.query(`
+      INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
+      VALUES (?, ?, ?, NOW())
+      ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = NOW()
+    `, [collectionName, docId, json]);
+  } else if (dbDriver === 'sqlite' && sqliteDb) {
+    const json = JSON.stringify(data);
+    sqliteDb.prepare(`
+      INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(collection_name, doc_id)
+      DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+    `).run(collectionName, docId, json, Date.now());
+  }
+
+  const key = localMapKey || collectionName;
+  if (Array.isArray(memoryStore[key])) {
+    const idx = memoryStore[key].findIndex(item => item.id === docId);
+    if (idx >= 0) memoryStore[key][idx] = data;
+    else memoryStore[key].unshift(data);
+  } else {
+    if (!memoryStore[key]) memoryStore[key] = {};
+    memoryStore[key][docId] = data;
+  }
+  if (dbDriver === 'local') saveLocalStore();
+  return data;
+}
+
+async function colList(collectionName, filterFn = null, localMapKey = null) {
+  let items = [];
+  if (dbDriver === 'postgres' && pgPool) {
+    const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1', [collectionName]);
+    items = res.rows.map(r => r.data);
+  } else if (dbDriver === 'mysql' && mysqlPool) {
+    const [rows] = await mysqlPool.query('SELECT data FROM shared_collections WHERE collection_name = ?', [collectionName]);
+    items = (rows || []).map(r => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data));
+  } else if (dbDriver === 'sqlite' && sqliteDb) {
+    const rows = sqliteDb.prepare('SELECT data FROM shared_collections WHERE collection_name = ?').all(collectionName);
+    items = rows.map(r => JSON.parse(r.data));
+  } else {
+    const key = localMapKey || collectionName;
+    const storeCol = memoryStore[key];
+    items = Array.isArray(storeCol) ? [...storeCol] : Object.values(storeCol || {});
+  }
+  return typeof filterFn === 'function' ? items.filter(filterFn) : items;
+}
+
+async function colDelete(collectionName, docId, localMapKey = null) {
+  if (dbDriver === 'postgres' && pgPool) {
+    await pgPool.query('DELETE FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', [collectionName, docId]);
+  } else if (dbDriver === 'mysql' && mysqlPool) {
+    await mysqlPool.query('DELETE FROM shared_collections WHERE collection_name = ? AND doc_id = ?', [collectionName, docId]);
+  } else if (dbDriver === 'sqlite' && sqliteDb) {
+    sqliteDb.prepare('DELETE FROM shared_collections WHERE collection_name = ? AND doc_id = ?').run(collectionName, docId);
+  }
+  const key = localMapKey || collectionName;
+  if (Array.isArray(memoryStore[key])) {
+    memoryStore[key] = memoryStore[key].filter(item => item.id !== docId);
+  } else if (memoryStore[key]) {
+    delete memoryStore[key][docId];
+  }
+  if (dbDriver === 'local') saveLocalStore();
+  return true;
+}
+
+/**
+ * Create SQL Tables across SQLite, PostgreSQL, and MySQL
+ */
+async function ensureSqlSchema(driver, conn) {
+  if (driver === 'sqlite') {
+    conn.exec(`
+      CREATE TABLE IF NOT EXISTS shared_collections (
+        collection_name TEXT NOT NULL,
+        doc_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0,
+        PRIMARY KEY (collection_name, doc_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_coll_name ON shared_collections (collection_name);
+
+      CREATE TABLE IF NOT EXISTS admin_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        panel_name TEXT DEFAULT 'OmniBots',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER DEFAULT 0,
+        last_login INTEGER DEFAULT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS bots (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        client_id TEXT,
+        status TEXT,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS guild_settings (
+        guild_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_config (
+        guild_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_leaves (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_shifts (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_actions (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS probation_config (
+        guild_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS probation_state (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS probation_queue (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at INTEGER DEFAULT 0
+      );
+    `);
+  } else if (driver === 'postgres') {
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS shared_collections (
+        collection_name VARCHAR(64) NOT NULL,
+        doc_id VARCHAR(128) NOT NULL,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (collection_name, doc_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_coll_name ON shared_collections (collection_name);
+
+      CREATE TABLE IF NOT EXISTS admin_users (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(64) NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        panel_name VARCHAR(128) DEFAULT 'OmniBots',
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT DEFAULT 0,
+        last_login BIGINT DEFAULT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS bots (
+        id VARCHAR(128) PRIMARY KEY,
+        name VARCHAR(128),
+        client_id VARCHAR(64),
+        status VARCHAR(32),
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS guild_settings (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_config (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_leaves (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_shifts (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS staff_actions (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        action_type VARCHAR(64) NOT NULL,
+        data JSONB NOT NULL,
+        created_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS probation_config (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS probation_state (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS probation_queue (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        data JSONB NOT NULL,
+        created_at BIGINT DEFAULT 0
+      );
+    `);
+  } else if (driver === 'mysql') {
+    const statements = [
+      `CREATE TABLE IF NOT EXISTS shared_collections (
+        collection_name VARCHAR(64) NOT NULL,
+        doc_id VARCHAR(128) NOT NULL,
+        data LONGTEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (collection_name, doc_id),
+        INDEX idx_coll_name (collection_name)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS admin_users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        username VARCHAR(64) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        panel_name VARCHAR(128) DEFAULT 'OmniBots',
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT DEFAULT 0,
+        last_login BIGINT DEFAULT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS bots (
+        id VARCHAR(128) PRIMARY KEY,
+        name VARCHAR(128),
+        client_id VARCHAR(64),
+        status VARCHAR(32),
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_settings (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS staff_config (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS staff_leaves (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS staff_shifts (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS staff_actions (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        action_type VARCHAR(64) NOT NULL,
+        data LONGTEXT NOT NULL,
+        created_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS probation_config (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS probation_state (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS probation_queue (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL,
+        data LONGTEXT NOT NULL,
+        created_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    ];
+    for (const sql of statements) {
+      await conn.query(sql);
+    }
+  }
+}
+
+/**
+ * Test live connectivity for SQLite / MySQL / PostgreSQL before persisting setup
+ */
+async function testDatabaseConnection(opts = {}) {
+  const setupState = require('./setupState');
+  const driver = (opts.driver || 'sqlite').toLowerCase();
+
+  if (driver === 'sqlite') {
+    try {
+      const { DatabaseSync } = require('node:sqlite');
+      const targetPath = opts.sqlitePath || setupState.getDefaultSqlitePath();
+      const testConn = new DatabaseSync(targetPath);
+      testConn.prepare('SELECT 1 AS ok').get();
+      testConn.close();
+      return { ok: true, driver: 'sqlite', message: 'Connected successfully to local SQLite.' };
+    } catch (err) {
+      return { ok: false, driver: 'sqlite', error: err.message || 'SQLite error' };
+    }
+  }
+
+  const dbUrl = setupState.buildDatabaseUrl(opts);
+  if (!dbUrl) {
+    return { ok: false, driver, error: 'Database connection details are required.' };
+  }
+
+  if (driver === 'postgres' || dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
+    let testPool = null;
+    try {
+      const { Pool } = require('pg');
+      testPool = new Pool({
+        connectionString: dbUrl,
+        connectionTimeoutMillis: 6000,
+        ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+      });
+      const client = await testPool.connect();
+      await client.query('SELECT 1');
+      client.release();
+      return { ok: true, driver: 'postgres', message: 'Connected successfully to PostgreSQL.' };
+    } catch (err) {
+      return { ok: false, driver: 'postgres', error: err.message || 'Failed to connect to PostgreSQL.' };
+    } finally {
+      if (testPool) await testPool.end().catch(() => {});
+    }
+  }
+
+  if (driver === 'mysql' || dbUrl.startsWith('mysql://')) {
+    let testPool = null;
+    try {
+      const mysql = require('mysql2/promise');
+      testPool = mysql.createPool({
+        uri: dbUrl,
+        connectTimeout: 6000
+      });
+      await testPool.query('SELECT 1');
+      return { ok: true, driver: 'mysql', message: 'Connected successfully to MySQL / MariaDB.' };
+    } catch (err) {
+      const msg = err.code === 'MODULE_NOT_FOUND'
+        ? 'The optional mysql2 package is not installed on this server (run npm install mysql2).'
+        : (err.message || 'Failed to connect to MySQL.');
+      return { ok: false, driver: 'mysql', error: msg };
+    } finally {
+      if (testPool) await testPool.end().catch(() => {});
+    }
+  }
+
+  return { ok: false, driver, error: `Unsupported database driver: ${driver}` };
+}
+
+/**
+ * Initialize Database Connection (defaults cleanly to Local SQLite ./data/omnibots.db)
+ */
+async function initDatabase(overrideUrl = null) {
+  const setupState = require('./setupState');
+  const dbUrl = (overrideUrl || process.env.DATABASE_URL || setupState.getConfiguredDatabaseUrl() || '').trim();
+  const explicitDriver = (process.env.DB_DRIVER || '').trim().toLowerCase();
+
+  // Close prior pools if reconfiguring live after /setup
+  if (overrideUrl) {
+    if (pgPool) { try { await pgPool.end(); } catch {} pgPool = null; }
+    if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
+    if (sqliteDb) { try { sqliteDb.close(); } catch {} sqliteDb = null; }
+  }
 
   if (dbUrl.startsWith('mongodb://') || dbUrl.startsWith('mongodb+srv://')) {
     try {
@@ -325,31 +812,59 @@ async function initDatabase() {
       const { Pool } = require('pg');
       pgPool = new Pool({
         connectionString: dbUrl,
-        ssl: dbUrl.includes('localhost') ? false : { rejectUnauthorized: false }
+        ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
       });
-      // Test connection and initialize table
       const client = await pgPool.connect();
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS shared_collections (
-          collection_name VARCHAR(64) NOT NULL,
-          doc_id VARCHAR(128) NOT NULL,
-          data JSONB NOT NULL,
-          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-          PRIMARY KEY (collection_name, doc_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_coll_name ON shared_collections (collection_name);
-      `);
+      await ensureSqlSchema('postgres', client);
       client.release();
       dbDriver = 'postgres';
-      logger.success('Connected successfully to PostgreSQL/Supabase Database', 'DATABASE');
+      logger.success('Connected successfully to PostgreSQL Database', 'DATABASE');
       return;
     } catch (err) {
-      logger.error('PostgreSQL connection failed. Falling back to local store.', err, 'DATABASE');
+      logger.error('PostgreSQL connection failed. Falling back cleanly.', err, 'DATABASE');
+    }
+  } else if (dbUrl.startsWith('mysql://') || explicitDriver === 'mysql') {
+    try {
+      const mysql = require('mysql2/promise');
+      mysqlPool = mysql.createPool(dbUrl || {
+        host: process.env.MYSQL_HOST || '127.0.0.1',
+        port: parseInt(process.env.MYSQL_PORT || '3306', 10),
+        user: process.env.MYSQL_USER || 'root',
+        password: process.env.MYSQL_PASSWORD || '',
+        database: process.env.MYSQL_DATABASE || 'omnibots',
+        waitForConnections: true,
+        connectionLimit: 10
+      });
+      await ensureSqlSchema('mysql', mysqlPool);
+      dbDriver = 'mysql';
+      logger.success('Connected successfully to MySQL Database', 'DATABASE');
+      return;
+    } catch (err) {
+      logger.error('MySQL connection failed. Falling back to local SQLite.', err, 'DATABASE');
+    }
+  }
+
+  // Default Zero-Config Database: Local SQLite (./data/omnibots.db)
+  if (explicitDriver !== 'local') {
+    try {
+      const { DatabaseSync } = require('node:sqlite');
+      const sqlitePath = dbUrl && (dbUrl.startsWith('sqlite:') || dbUrl.startsWith('file:'))
+        ? dbUrl.replace(/^sqlite:(\/\/)?/, '').replace(/^file:/, '')
+        : setupState.getDefaultSqlitePath();
+      const sqliteDir = path.dirname(sqlitePath);
+      if (!fs.existsSync(sqliteDir)) fs.mkdirSync(sqliteDir, { recursive: true });
+      sqliteDb = new DatabaseSync(sqlitePath);
+      await ensureSqlSchema('sqlite', sqliteDb);
+      dbDriver = 'sqlite';
+      logger.success(`Connected successfully to SQLite Database (${sqlitePath})`, 'DATABASE');
+      return;
+    } catch (err) {
+      logger.warn(`SQLite unavailable (${err.message}). Falling back to local JSON database.`, 'DATABASE');
     }
   }
 
   dbDriver = 'local';
-  logger.info('Using high-performance persistent local JSON database (zero external setup required).', 'DATABASE');
+  logger.info('Using persistent local JSON database (zero external setup required).', 'DATABASE');
 }
 
 /**
@@ -357,43 +872,65 @@ async function initDatabase() {
  */
 const db = {
   init: initDatabase,
+  reconfigureAndInit: async (overrideUrl) => initDatabase(overrideUrl),
+  testConnection: testDatabaseConnection,
   getDriver: () => dbDriver,
 
   // 1. Guild Settings
   guilds: {
     async get(guildId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['guildSettings', guildId]);
-        if (res.rows.length > 0) return { ...createDefaultGuildSettings(guildId), ...res.rows[0].data };
-      } else if (dbDriver === 'local') {
-        const cached = memoryStore.guildSettings[guildId];
-        if (cached) return { ...createDefaultGuildSettings(guildId), ...cached };
-      }
       const def = createDefaultGuildSettings(guildId);
+      const cached = await colGet('guildSettings', guildId, 'guildSettings');
+      if (cached) {
+        return {
+          ...def,
+          ...cached,
+          modules: { ...def.modules, ...(cached.modules || {}) },
+          welcome: {
+            ...def.welcome,
+            ...(cached.welcome || {}),
+            dmEmbed: { ...def.welcome.dmEmbed, ...(cached.welcome?.dmEmbed || {}) }
+          },
+          farewell: {
+            ...def.farewell,
+            ...(cached.farewell || {}),
+            dmEmbed: { ...def.farewell.dmEmbed, ...(cached.farewell?.dmEmbed || {}) }
+          },
+          dm_blocked_count: cached.dm_blocked_count ?? ((cached.welcome?.dmBlockedCount || 0) + (cached.farewell?.dmBlockedCount || 0))
+        };
+      }
       await this.set(guildId, def);
       return def;
     },
 
     async set(guildId, data) {
-      const merged = { ...createDefaultGuildSettings(guildId), ...data, guildId };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ($1, $2, $3, NOW())
-          ON CONFLICT (collection_name, doc_id)
-          DO UPDATE SET data = $3, updated_at = NOW()
-        `, ['guildSettings', guildId, merged]);
-      } else {
-        memoryStore.guildSettings[guildId] = merged;
-        saveLocalStore();
-      }
-      return merged;
+      const def = createDefaultGuildSettings(guildId);
+      const merged = {
+        ...def,
+        ...data,
+        guildId,
+        welcome: { ...def.welcome, ...(data.welcome || {}) },
+        farewell: { ...def.farewell, ...(data.farewell || {}) }
+      };
+      return colSet('guildSettings', guildId, merged, 'guildSettings');
     },
 
     async update(guildId, partial) {
       const current = await this.get(guildId);
       const updated = { ...current, ...partial };
       return this.set(guildId, updated);
+    },
+
+    async incrementDmBlocked(guildId, kind = 'welcome') {
+      const current = await this.get(guildId);
+      const section = kind === 'farewell' ? 'farewell' : 'welcome';
+      current[section] = {
+        ...current[section],
+        dmBlockedCount: (current[section]?.dmBlockedCount || 0) + 1
+      };
+      current.dm_blocked_count = (current.welcome?.dmBlockedCount || 0) + (current.farewell?.dmBlockedCount || 0);
+      await this.set(guildId, current);
+      return current.dm_blocked_count;
     }
   },
 
@@ -1867,105 +2404,167 @@ const db = {
     }
   },
 
-  // 19. Admin Authentication & Setup
+  // 19. Admin Authentication & Setup (admin_users SQL table + collection store)
   admin: {
-    async hasAdmin() {
-      // 1. Check database
+    async hasAdmin({ includeEnv = true } = {}) {
       if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT COUNT(*) FROM shared_collections WHERE collection_name = 'adminUsers'");
-        if (parseInt(res.rows[0].count, 10) > 0) return true;
+        const r1 = await pgPool.query('SELECT COUNT(*) FROM admin_users').catch(() => ({ rows: [{ count: '0' }] }));
+        if (parseInt(r1.rows[0].count, 10) > 0) return true;
+        const r2 = await pgPool.query("SELECT COUNT(*) FROM shared_collections WHERE collection_name = 'adminUsers'").catch(() => ({ rows: [{ count: '0' }] }));
+        if (parseInt(r2.rows[0].count, 10) > 0) return true;
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [r1] = await mysqlPool.query('SELECT COUNT(*) AS cnt FROM admin_users').catch(() => [[{ cnt: 0 }]]);
+        if (r1[0]?.cnt > 0) return true;
+        const [r2] = await mysqlPool.query("SELECT COUNT(*) AS cnt FROM shared_collections WHERE collection_name = 'adminUsers'").catch(() => [[{ cnt: 0 }]]);
+        if (r2[0]?.cnt > 0) return true;
+      } else if (dbDriver === 'sqlite' && sqliteDb) {
+        const r1 = sqliteDb.prepare('SELECT COUNT(*) AS cnt FROM admin_users').get();
+        if (r1 && r1.cnt > 0) return true;
+        const r2 = sqliteDb.prepare("SELECT COUNT(*) AS cnt FROM shared_collections WHERE collection_name = 'adminUsers'").get();
+        if (r2 && r2.cnt > 0) return true;
       } else {
         if (memoryStore.adminUsers && Object.keys(memoryStore.adminUsers).length > 0) return true;
       }
-      // 2. Check environment overrides
-      if (process.env.ADMIN_PASSWORD_HASH || (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD !== 'change_this_master_password_immediately')) {
+
+      if (includeEnv && (process.env.ADMIN_PASSWORD_HASH || (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD !== 'change_this_master_password_immediately'))) {
         return true;
       }
       return false;
     },
 
-    async createAdmin(username, passwordHash) {
+    async createAdmin(username, passwordHash, panelName = 'OmniBots') {
       const cleanUsername = (username || 'admin').trim().toLowerCase();
+      const now = Date.now();
       const userDoc = {
         username: cleanUsername,
         passwordHash,
-        createdAt: Date.now(),
+        panelName: (panelName || 'OmniBots').trim() || 'OmniBots',
+        createdAt: now,
+        updatedAt: now,
         lastLogin: null
       };
 
       if (dbDriver === 'postgres' && pgPool) {
         await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('adminUsers', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $2, updated_at = NOW()
-        `, [cleanUsername, userDoc]);
-      } else {
-        memoryStore.adminUsers[cleanUsername] = userDoc;
-        saveLocalStore();
+          INSERT INTO admin_users (username, password_hash, panel_name, created_at, updated_at)
+          VALUES ($1, $2, $3, $4, $4)
+          ON CONFLICT (username) DO UPDATE SET password_hash = $2, panel_name = $3, updated_at = $4
+        `, [cleanUsername, passwordHash, userDoc.panelName, now]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO admin_users (username, password_hash, panel_name, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), panel_name = VALUES(panel_name), updated_at = VALUES(updated_at)
+        `, [cleanUsername, passwordHash, userDoc.panelName, now, now]);
+      } else if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO admin_users (username, password_hash, panel_name, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash, panel_name = excluded.panel_name, updated_at = excluded.updated_at
+        `).run(cleanUsername, passwordHash, userDoc.panelName, now, now);
       }
+
+      await colSet('adminUsers', cleanUsername, userDoc, 'adminUsers');
       return userDoc;
     },
 
     async getAdmin(username) {
       const cleanUsername = (username || '').trim().toLowerCase();
+      if (!cleanUsername) return null;
+
       if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'adminUsers' AND doc_id = $1", [cleanUsername]);
-        if (res.rows.length > 0) return res.rows[0].data;
-      } else {
-        if (memoryStore.adminUsers[cleanUsername]) return memoryStore.adminUsers[cleanUsername];
+        const r = await pgPool.query('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE username = $1', [cleanUsername]);
+        if (r.rows.length > 0) {
+          const row = r.rows[0];
+          return { id: row.id, username: row.username, passwordHash: row.password_hash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
+        }
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE username = ?', [cleanUsername]);
+        if (rows && rows.length > 0) {
+          const row = rows[0];
+          return { id: row.id, username: row.username, passwordHash: row.password_hash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
+        }
+      } else if (dbDriver === 'sqlite' && sqliteDb) {
+        const row = sqliteDb.prepare('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE username = ?').get(cleanUsername);
+        if (row) {
+          return { id: row.id, username: row.username, passwordHash: row.password_hash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
+        }
       }
 
-      // Check environment fallback
+      const fallbackDoc = await colGet('adminUsers', cleanUsername, 'adminUsers');
+      if (fallbackDoc) return fallbackDoc;
+
+      // Environment fallback
       const envUsername = (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase();
       if (cleanUsername === envUsername) {
         if (process.env.ADMIN_PASSWORD_HASH) {
           return { username: envUsername, passwordHash: process.env.ADMIN_PASSWORD_HASH };
         }
-        if (process.env.ADMIN_PASSWORD) {
+        if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD !== 'change_this_master_password_immediately') {
           const bcrypt = require('bcryptjs');
           return { username: envUsername, passwordHash: bcrypt.hashSync(process.env.ADMIN_PASSWORD, 12) };
         }
       }
 
       return null;
+    },
+
+    async updateAdmin(currentUsername, { newUsername = null, newPasswordHash = null } = {}) {
+      const oldClean = (currentUsername || '').trim().toLowerCase();
+      const targetClean = (newUsername || oldClean).trim().toLowerCase();
+      const existing = await this.getAdmin(oldClean);
+      if (!existing) throw new Error('Admin user not found.');
+
+      const passwordHash = newPasswordHash || existing.passwordHash;
+      const now = Date.now();
+
+      if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('UPDATE admin_users SET username = $1, password_hash = $2, updated_at = $3 WHERE username = $4', [targetClean, passwordHash, now, oldClean]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('UPDATE admin_users SET username = ?, password_hash = ?, updated_at = ? WHERE username = ?', [targetClean, passwordHash, now, oldClean]);
+      } else if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('UPDATE admin_users SET username = ?, password_hash = ?, updated_at = ? WHERE username = ?').run(targetClean, passwordHash, now, oldClean);
+      }
+
+      if (targetClean !== oldClean) {
+        await colDelete('adminUsers', oldClean, 'adminUsers');
+      }
+      const updatedDoc = { ...existing, username: targetClean, passwordHash, updatedAt: now };
+      await colSet('adminUsers', targetClean, updatedDoc, 'adminUsers');
+      return updatedDoc;
+    },
+
+    async updateLastLogin(username) {
+      const clean = (username || '').trim().toLowerCase();
+      const now = Date.now();
+      try {
+        if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query('UPDATE admin_users SET last_login = $1 WHERE username = $2', [now, clean]);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query('UPDATE admin_users SET last_login = ? WHERE username = ?', [now, clean]);
+        } else if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare('UPDATE admin_users SET last_login = ? WHERE username = ?').run(now, clean);
+        }
+        const doc = await colGet('adminUsers', clean, 'adminUsers');
+        if (doc) await colSet('adminUsers', clean, { ...doc, lastLogin: now }, 'adminUsers');
+      } catch {}
     }
   },
 
   // 20. Managed Discord Bots (Multi-Bot Engine)
   managedBots: {
     async list() {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'managedBots'");
-        return res.rows.map(r => r.data);
-      }
-      return Object.values(memoryStore.managedBots || {});
+      return colList('managedBots', null, 'managedBots');
     },
 
     async get(botId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'managedBots' AND doc_id = $1", [botId]);
-        if (res.rows.length > 0) return res.rows[0].data;
-      } else {
-        if (memoryStore.managedBots[botId]) return memoryStore.managedBots[botId];
-      }
-      return null;
+      return colGet('managedBots', botId, 'managedBots');
     },
 
     async save(botId, data) {
       const existing = (await this.get(botId)) || {};
       const entry = { ...existing, ...data, id: botId, updatedAt: Date.now() };
-
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('managedBots', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $2, updated_at = NOW()
-        `, [botId, entry]);
-      } else {
-        memoryStore.managedBots[botId] = entry;
-        saveLocalStore();
-      }
-      return entry;
+      return colSet('managedBots', botId, entry, 'managedBots');
     },
 
     async updateStatus(botId, status) {
@@ -1977,13 +2576,7 @@ const db = {
     },
 
     async delete(botId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'managedBots' AND doc_id = $1", [botId]);
-      } else {
-        delete memoryStore.managedBots[botId];
-        saveLocalStore();
-      }
-      return true;
+      return colDelete('managedBots', botId, 'managedBots');
     }
   },
 
@@ -2007,15 +2600,19 @@ const db = {
           economy: true,
           tempVoice: true,
           community: true,
-          automation: true
+          automation: true,
+          staff: true,
+          probation: true
         }
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'commandsConfig' AND doc_id = $1", [guildId]);
-        if (res.rows.length > 0) return { ...def, ...res.rows[0].data };
-      } else {
-        if (memoryStore.commandsConfig[guildId]) return { ...def, ...memoryStore.commandsConfig[guildId] };
+      const stored = await colGet('commandsConfig', guildId, 'commandsConfig');
+      if (stored) {
+        return {
+          ...def,
+          ...stored,
+          modules: { ...def.modules, ...(stored.modules || {}) }
+        };
       }
       return def;
     },
@@ -2023,18 +2620,7 @@ const db = {
     async set(guildId, data) {
       const current = await this.get(guildId);
       const entry = { ...current, ...data, guildId, updatedAt: Date.now() };
-
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('commandsConfig', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $2, updated_at = NOW()
-        `, [guildId, entry]);
-      } else {
-        memoryStore.commandsConfig[guildId] = entry;
-        saveLocalStore();
-      }
-      return entry;
+      return colSet('commandsConfig', guildId, entry, 'commandsConfig');
     },
 
     async update(guildId, partial) {
@@ -2088,16 +2674,10 @@ const db = {
     }
   },
 
-  // 22. Discord OAuth2 Config (Account Linking)
+  // 22. Discord OAuth2 Config (Account Linking + Optional Discord Login)
   oauthConfig: {
     async get() {
-      let data = null;
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'oauthConfig' AND doc_id = 'global'");
-        if (res.rows.length > 0) data = res.rows[0].data;
-      } else {
-        data = memoryStore.oauthConfig || null;
-      }
+      const data = await colGet('oauthConfig', 'global', 'oauthConfig');
 
       const storedClientId = data?.clientId || '';
       const storedSecretEncrypted = data?.clientSecret || '';
@@ -2111,23 +2691,25 @@ const db = {
         }
       }
 
-      // Check env fallbacks
       const clientId = storedClientId || process.env.CLIENT_ID || '';
       const clientSecret = decryptedSecret || process.env.CLIENT_SECRET || '';
       const redirectUri = data?.redirectUri || process.env.CALLBACK_URL || '';
 
       return {
         clientId,
-        clientSecret, // internal use only (token exchange)
+        clientSecret,
         hasSecret: !!clientSecret,
         redirectUri,
         botId: data?.botId || '',
+        linkedDiscordId: data?.linkedDiscordId || '',
+        linkedDiscordTag: data?.linkedDiscordTag || '',
         isConfigured: !!(clientId && clientSecret),
         updatedAt: data?.updatedAt || null
       };
     },
 
-    async set({ clientId, clientSecret, redirectUri, botId }) {
+    async set({ clientId, clientSecret, redirectUri, botId, linkedDiscordId, linkedDiscordTag }) {
+      const rawExisting = await colGet('oauthConfig', 'global', 'oauthConfig');
       const current = await this.get();
       const { encrypt } = require('./config');
 
@@ -2135,49 +2717,35 @@ const db = {
       if (clientSecret && clientSecret.trim()) {
         encryptedSecret = encrypt(clientSecret.trim());
       } else if (current.hasSecret && (!clientSecret || clientSecret === '••••••••')) {
-        // preserve existing secret
-        const raw = (dbDriver === 'postgres' && pgPool)
-          ? (await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'oauthConfig' AND doc_id = 'global'")).rows[0]?.data?.clientSecret
-          : memoryStore.oauthConfig?.clientSecret;
-        encryptedSecret = raw || '';
+        encryptedSecret = rawExisting?.clientSecret || '';
       }
 
       const sanitized = {
-        clientId: (clientId || '').trim(),
+        clientId: clientId !== undefined ? String(clientId).trim() : current.clientId,
         clientSecret: encryptedSecret,
-        redirectUri: (redirectUri || '').trim(),
-        botId: (botId || '').trim(),
+        redirectUri: redirectUri !== undefined ? String(redirectUri).trim() : current.redirectUri,
+        botId: botId !== undefined ? String(botId).trim() : current.botId,
+        linkedDiscordId: linkedDiscordId !== undefined ? String(linkedDiscordId).trim() : (rawExisting?.linkedDiscordId || ''),
+        linkedDiscordTag: linkedDiscordTag !== undefined ? String(linkedDiscordTag).trim() : (rawExisting?.linkedDiscordTag || ''),
         updatedAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('oauthConfig', 'global', $1, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $1, updated_at = NOW()
-        `, [sanitized]);
-      } else {
-        memoryStore.oauthConfig = sanitized;
-        saveLocalStore();
-      }
+      await colSet('oauthConfig', 'global', sanitized, 'oauthConfig');
 
       return {
         clientId: sanitized.clientId,
         hasSecret: !!sanitized.clientSecret,
         redirectUri: sanitized.redirectUri,
         botId: sanitized.botId,
+        linkedDiscordId: sanitized.linkedDiscordId,
+        linkedDiscordTag: sanitized.linkedDiscordTag,
         isConfigured: !!(sanitized.clientId && sanitized.clientSecret),
         updatedAt: sanitized.updatedAt
       };
     },
 
     async clear() {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'oauthConfig' AND doc_id = 'global'");
-      } else {
-        memoryStore.oauthConfig = null;
-        saveLocalStore();
-      }
+      await colDelete('oauthConfig', 'global', 'oauthConfig');
       return true;
     }
   },
@@ -2208,6 +2776,270 @@ const db = {
       saveLocalStore();
       logger.success('Database backup restored successfully', 'DATABASE');
       return { success: true, count: Object.keys(payload).length };
+    }
+  },
+
+  // 24. Essential Staff Management (Hierarchy, Roster, LOA, Shifts, Audit)
+  staffConfig: {
+    async get(guildId) {
+      const def = {
+        guildId,
+        enabled: true,
+        onLeaveRoleId: '',
+        logChannelId: '',
+        hierarchy: [
+          { id: 'trial_mod', name: 'Trial Mod', order: 1, roleId: '' },
+          { id: 'moderator', name: 'Moderator', order: 2, roleId: '' },
+          { id: 'admin', name: 'Admin', order: 3, roleId: '' }
+        ],
+        updatedAt: Date.now()
+      };
+      const existing = await colGet('staffConfig', guildId, 'staffConfig');
+      if (existing) {
+        return {
+          ...def,
+          ...existing,
+          hierarchy: Array.isArray(existing.hierarchy) && existing.hierarchy.length > 0
+            ? existing.hierarchy.sort((a, b) => (a.order || 0) - (b.order || 0))
+            : def.hierarchy
+        };
+      }
+      return def;
+    },
+
+    async set(guildId, data) {
+      const current = await this.get(guildId);
+      const updated = {
+        ...current,
+        ...data,
+        guildId,
+        updatedAt: Date.now()
+      };
+      return colSet('staffConfig', guildId, updated, 'staffConfig');
+    }
+  },
+
+  staffLeaves: {
+    async create(record) {
+      const id = record.id || `loa_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const entry = {
+        id,
+        guildId: record.guildId,
+        userId: record.userId,
+        userTag: record.userTag || 'Staff Member',
+        durationStr: record.durationStr || '1d',
+        durationMs: Number(record.durationMs) || 86400000,
+        reason: record.reason || 'Personal leave',
+        status: record.status || 'pending', // pending | approved | denied | expired | cancelled
+        requestedAt: record.requestedAt || Date.now(),
+        startsAt: record.startsAt || null,
+        expiresAt: record.expiresAt || null,
+        reviewedBy: record.reviewedBy || null,
+        reviewedByTag: record.reviewedByTag || null,
+        reviewedAt: record.reviewedAt || null,
+        roleAssigned: Boolean(record.roleAssigned),
+        roleRemoved: Boolean(record.roleRemoved)
+      };
+      return colSet('staffLeaves', id, entry, 'staffLeaves');
+    },
+
+    async get(id) {
+      return colGet('staffLeaves', id, 'staffLeaves');
+    },
+
+    async list(guildId, status = null) {
+      const items = await colList('staffLeaves', i => (!guildId || i.guildId === guildId) && (!status || i.status === status), 'staffLeaves');
+      return items.sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0));
+    },
+
+    async listAllActiveApproved() {
+      return colList('staffLeaves', i => i.status === 'approved' && !i.roleRemoved, 'staffLeaves');
+    },
+
+    async update(id, partial) {
+      const current = await this.get(id);
+      if (!current) return null;
+      return colSet('staffLeaves', id, { ...current, ...partial }, 'staffLeaves');
+    },
+
+    async delete(id) {
+      return colDelete('staffLeaves', id, 'staffLeaves');
+    }
+  },
+
+  staffShifts: {
+    async start(guildId, userId, userTag = 'Staff Member') {
+      const active = await this.getActive(guildId, userId);
+      if (active) return { alreadyActive: true, shift: active };
+      const id = `shift_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const entry = {
+        id,
+        guildId,
+        userId,
+        userTag,
+        status: 'active',
+        startedAt: Date.now(),
+        endedAt: null,
+        durationMs: 0
+      };
+      await colSet('staffShifts', id, entry, 'staffShifts');
+      return { alreadyActive: false, shift: entry };
+    },
+
+    async end(guildId, userId) {
+      const active = await this.getActive(guildId, userId);
+      if (!active) return null;
+      const endedAt = Date.now();
+      const durationMs = Math.max(1000, endedAt - (active.startedAt || endedAt));
+      const updated = {
+        ...active,
+        status: 'completed',
+        endedAt,
+        durationMs
+      };
+      return colSet('staffShifts', active.id, updated, 'staffShifts');
+    },
+
+    async getActive(guildId, userId) {
+      const items = await colList('staffShifts', s => s.guildId === guildId && s.userId === userId && s.status === 'active', 'staffShifts');
+      return items[0] || null;
+    },
+
+    async list(guildId, limit = 100) {
+      const items = await colList('staffShifts', s => s.guildId === guildId, 'staffShifts');
+      return items.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)).slice(0, limit);
+    }
+  },
+
+  staffActions: {
+    async log(record) {
+      const id = record.id || `sact_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const entry = {
+        id,
+        guildId: record.guildId,
+        actionType: record.actionType || 'ACTION',
+        actorId: record.actorId || '',
+        actorTag: record.actorTag || 'System',
+        targetId: record.targetId || '',
+        targetTag: record.targetTag || '',
+        details: record.details || '',
+        oldRole: record.oldRole || '',
+        newRole: record.newRole || '',
+        timestamp: record.timestamp || Date.now()
+      };
+      return colSet('staffActions', id, entry, 'staffActions');
+    },
+
+    async list(guildId, limit = 100) {
+      const items = await colList('staffActions', a => a.guildId === guildId, 'staffActions');
+      return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, limit);
+    }
+  },
+
+  // 25. Silent Probation Gate
+  probationConfig: {
+    async get(guildId) {
+      const def = {
+        guildId,
+        enabled: false,
+        messageThreshold: 5,
+        durationHours: 24,
+        holdLinks: true,
+        holdEveryone: true,
+        antiRaidBurst: true,
+        quarantineRoleId: '',
+        quarantineTimeoutMinutes: 60,
+        logChannelId: '',
+        updatedAt: Date.now()
+      };
+      const existing = await colGet('probationConfig', guildId, 'probationConfig');
+      return existing ? { ...def, ...existing } : def;
+    },
+
+    async set(guildId, data) {
+      const current = await this.get(guildId);
+      const updated = {
+        ...current,
+        ...data,
+        guildId,
+        messageThreshold: Math.max(1, parseInt(data.messageThreshold ?? current.messageThreshold, 10) || 5),
+        durationHours: Math.max(1, parseInt(data.durationHours ?? current.durationHours, 10) || 24),
+        quarantineTimeoutMinutes: Math.max(1, parseInt(data.quarantineTimeoutMinutes ?? current.quarantineTimeoutMinutes, 10) || 60),
+        updatedAt: Date.now()
+      };
+      return colSet('probationConfig', guildId, updated, 'probationConfig');
+    }
+  },
+
+  probationState: {
+    async get(guildId, userId) {
+      return colGet('probationState', `${guildId}_${userId}`, 'probationState');
+    },
+
+    async set(guildId, userId, data) {
+      const id = `${guildId}_${userId}`;
+      const existing = (await this.get(guildId, userId)) || {};
+      const entry = {
+        id,
+        guildId,
+        userId,
+        userTag: data.userTag || existing.userTag || 'Member',
+        joinedAt: data.joinedAt || existing.joinedAt || Date.now(),
+        expiresAt: data.expiresAt || existing.expiresAt || (Date.now() + 24 * 3600000),
+        messagesSent: data.messagesSent !== undefined ? data.messagesSent : (existing.messagesSent || 0),
+        graduated: data.graduated !== undefined ? Boolean(data.graduated) : Boolean(existing.graduated),
+        quarantined: data.quarantined !== undefined ? Boolean(data.quarantined) : Boolean(existing.quarantined),
+        quarantineReason: data.quarantineReason !== undefined ? data.quarantineReason : (existing.quarantineReason || ''),
+        recentChannels: Array.isArray(data.recentChannels) ? data.recentChannels : (existing.recentChannels || []),
+        updatedAt: Date.now()
+      };
+      return colSet('probationState', id, entry, 'probationState');
+    },
+
+    async listActive(guildId) {
+      const now = Date.now();
+      const items = await colList('probationState', s => s.guildId === guildId && !s.graduated && (s.expiresAt > now || s.quarantined), 'probationState');
+      return items.sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0));
+    }
+  },
+
+  probationQueue: {
+    async add(record) {
+      const id = record.id || `prob_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const entry = {
+        id,
+        guildId: record.guildId,
+        userId: record.userId,
+        userTag: record.userTag || 'Unknown User',
+        channelId: record.channelId || '',
+        channelName: record.channelName || 'unknown',
+        content: record.content || '',
+        triggerType: record.triggerType || 'external_link',
+        status: record.status || 'pending', // pending | approved | dismissed
+        createdAt: record.createdAt || Date.now(),
+        reviewedBy: record.reviewedBy || null,
+        reviewedAt: record.reviewedAt || null
+      };
+      return colSet('probationQueue', id, entry, 'probationQueue');
+    },
+
+    async get(id) {
+      return colGet('probationQueue', id, 'probationQueue');
+    },
+
+    async list(guildId, status = null) {
+      const items = await colList('probationQueue', q => q.guildId === guildId && (!status || q.status === status), 'probationQueue');
+      return items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+
+    async update(id, partial) {
+      const current = await this.get(id);
+      if (!current) return null;
+      return colSet('probationQueue', id, { ...current, ...partial }, 'probationQueue');
+    },
+
+    async delete(id) {
+      return colDelete('probationQueue', id, 'probationQueue');
     }
   }
 };

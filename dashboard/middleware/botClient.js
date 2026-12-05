@@ -319,7 +319,7 @@ async function publishTicketPanel(guildId, channelId, panelData, categories = []
 
   const colorInt = panelData.panelEmbed?.color ? parseInt(panelData.panelEmbed.color.replace('#', ''), 16) : 0x5865F2;
   const embed = new EmbedBuilder()
-    .setTitle(panelData.panelEmbed?.title || '🎫 Server Support Desk')
+    .setTitle(panelData.panelEmbed?.title || 'Server Support Desk')
     .setDescription(panelData.panelEmbed?.description || 'Select a department below to open a ticket.')
     .setColor(isNaN(colorInt) ? 0x5865F2 : colorInt)
     .setFooter({ text: panelData.panelEmbed?.footer || 'Tickets are handled privately with staff' })
@@ -391,7 +391,7 @@ async function publishApplicationPanel(guildId, channelId, form) {
   const colorInt = embedCfg.color ? parseInt(embedCfg.color.replace('#', ''), 16) : 0x5865F2;
 
   const embed = new EmbedBuilder()
-    .setTitle(embedCfg.title || `🛡️ ${form.name}`)
+    .setTitle(embedCfg.title || form.name)
     .setDescription(embedCfg.description || form.description || 'Click the button below to submit your application.')
     .setColor(isNaN(colorInt) ? 0x5865F2 : colorInt)
     .setFooter({ text: 'Applications are reviewed privately by server leadership' })
@@ -468,6 +468,7 @@ async function updateApplicationPanelMessage(guildId, channelId, messageId, form
 module.exports = {
   setInProcessClient,
   getInProcessClient: () => inProcessClient,
+  getClientForGuild,
   isBotInGuild,
   getBotGuilds,
   getGuildChannels,

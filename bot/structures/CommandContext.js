@@ -31,13 +31,19 @@ class CommandContext {
     this.replied = false;
     this.deferred = false;
 
-    // Check if first argument is a subcommand keyword
-    const possibleSub = this.args[0] ? this.args[0].toLowerCase() : null;
-    const isSubcommand = !this.isSlash && possibleSub && ['add', 'remove', 'list', 'clear', 'create', 'delete', 'set', 'view'].includes(possibleSub);
-    const argOffset = isSubcommand ? 1 : 0;
+    // Check if first argument is a subcommand group or subcommand keyword
+    const possibleGroup = this.args[0] ? this.args[0].toLowerCase() : null;
+    const isSubGroup = !this.isSlash && possibleGroup && ['leave', 'shift'].includes(possibleGroup) && this.args[1];
+    const possibleSub = isSubGroup ? (this.args[1] ? this.args[1].toLowerCase() : null) : possibleGroup;
+    const isSubcommand = !this.isSlash && possibleSub && ['add', 'remove', 'list', 'clear', 'create', 'delete', 'set', 'view', 'roster', 'request', 'start', 'end', 'promote', 'demote', 'warn'].includes(possibleSub);
+    const argOffset = isSubGroup ? 2 : (isSubcommand ? 1 : 0);
 
     // Full synchronous compatibility layer with ChatInputCommandInteraction options
     this.options = {
+      getSubcommandGroup: (required = false) => {
+        if (this.isSlash) return this.interaction.options.getSubcommandGroup(required);
+        return isSubGroup ? possibleGroup : null;
+      },
       getSubcommand: (required = false) => {
         if (this.isSlash) return this.interaction.options.getSubcommand(required);
         return possibleSub || (required ? 'add' : null);

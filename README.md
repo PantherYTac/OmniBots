@@ -32,6 +32,9 @@ OmniBots is an open-source, self-hostable Discord bot orchestration platform and
 - **Deep Command Customization**: Configure server prefixes, secondary prefixes, custom command aliases, channel whitelists/blacklists, role restrictions, per-command cooldowns, and trigger message auto-deletion.
 - **Universal Live Embed Builder**: Interactive Discord embed designer with real-time visual client preview and variable pills (`{user}`, `{server}`, `{members}`).
 - **Complete Module Suite**:
+  - **Welcome & Farewell DMs**: Server channel announcements and Direct Message greetings supporting plain text or custom embeds with quick-link buttons, `{user.name}`, `{user.tag}`, `{server.name}`, `{member.count}`, and silent Error `50007` tracking.
+  - **Essential Staff Management (`/modules/staff`)**: Ordered hierarchy role mapping (`Trial Mod`, `Moderator`, `Admin`), live Discord roster, Leave of Absence (LOA) approval queue with automatic `"On Leave"` role assignment & expiry removal, shift clock-in/out (`/staff shift start|end`), and `/staff promote|demote|warn`.
+  - **Silent Probation Gate (`/modules/probation`)**: Silently monitors newly joined members for their first `N` messages or `X` hours, holding external links and `@everyone` attempts in a moderator review queue and auto-quarantining rapid multi-channel spam without noisy CAPTCHAs.
   - **Moderation Engine**: `/ban`, `/unban`, `/tempban`, `/softban`, `/kick`, `/timeout`, `/untimeout`, `/warn`, `/warnings`, `/clearwarnings`, `/purge`, `/slowmode`, `/lock`, `/unlock`, `/nuke`.
   - **Auto-Moderation**: Anti-invites, anti-links, anti-spam, mention/emoji limits, banned word filter, auto-escalation rules, and sticky roles.
   - **Granular Logging**: Detailed channel logs for deleted/edited messages, member joins/leaves, role changes, and voice state transitions.
@@ -44,6 +47,8 @@ OmniBots is an open-source, self-hostable Discord bot orchestration platform and
   - **Community Engagement**: `/suggest`, `/giveaway`, `/starboard`, `/afk`, `/snipe`, `/counting`, `/birthday`, and confession box.
   - **AI and Automation**: Google Gemini AI assistant commands, scheduled announcements, RSS feeds, and autoresponders.
   - **Discord Verification and Legal**: Built-in public `/privacy` and `/terms` pages, admin legal editor, and `/delete-my-data` GDPR compliance.
+  - **SQLite, MySQL, PostgreSQL, MongoDB & Zero-Config Local Store**: Run out of the box locally or point `DATABASE_URL` to SQLite, MySQL, PostgreSQL, or MongoDB; supports both single-process (`RUN_DASHBOARD=true`, `RUN_BOT_WORKER=true`) and split Hostinger deployments.
+  - **OmniBots Premium Preview & Aim Setu**: Preview upcoming pro capabilities (Visual Card Studio, Staff Auto-Promotion Engine, Server Snapshots & 1-Click Rollback, Ticket-to-FAQ Auto-Deflector, and Server Health & 7-Day Invite Retention) or unlock them today via [Aim Setu](https://bot.aimsetu.com).
 
 ---
 

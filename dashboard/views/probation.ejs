@@ -1,0 +1,252 @@
+<%- include('partials/head', { title: `${guild.name} - Silent Probation Gate` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'probation', guild }) %>
+
+<%
+  const pendingQueue = queueItems.filter(q => q.status === 'pending');
+%>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+      <div>
+        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Silent Probation Gate</h1>
+        <p class="text-sm text-[#A1A1AA] mt-1">Zero-friction new member protection: silently hold links and mass mentions without noisy CAPTCHAs.</p>
+      </div>
+      <div class="flex items-center gap-2 font-mono text-xs tabular-nums">
+        <span class="badge"><%= activeProbation.length %> In Probation</span>
+        <span class="badge <%= pendingQueue.length > 0 ? 'text-[#F59E0B] border-[#F59E0B]/30' : '' %>"><%= pendingQueue.length %> Held Pending</span>
+      </div>
+    </div>
+
+    <!-- Probation Rules Form (Tracked by Floating Dirty-State Save Bar) -->
+    <form action="/api/guilds/<%= guild.id %>/probation/config" method="POST" class="ajax-save-form surface-card p-5 space-y-5">
+      <div class="flex items-center justify-between border-b border-[#27272A] pb-3">
+        <div>
+          <h2 class="text-sm font-semibold text-[#FAFAFA]">Probation Thresholds &amp; Filters</h2>
+          <p class="text-xs text-[#71717A]">Members graduate silently once both message threshold and safety checks pass.</p>
+        </div>
+        <label class="relative inline-flex items-center cursor-pointer">
+          <input type="checkbox" name="enabled" class="sr-only peer" <%= probationCfg.enabled ? 'checked' : '' %>>
+          <div class="w-10 h-5 bg-[#27272A] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[#FAFAFA] after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6366F1]"></div>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Clean Message Threshold (N)</label>
+          <input type="number" name="messageThreshold" value="<%= probationCfg.messageThreshold ?? 5 %>" min="1" max="100" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          <p class="text-[11px] text-[#71717A] mt-1">Messages required before silent graduation.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Probation Window Hours (X)</label>
+          <input type="number" name="durationHours" value="<%= probationCfg.durationHours ?? 24 %>" min="1" max="720" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          <p class="text-[11px] text-[#71717A] mt-1">Maximum hours after joining before expiry.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Quarantine Timeout (Minutes)</label>
+          <input type="number" name="quarantineTimeoutMinutes" value="<%= probationCfg.quarantineTimeoutMinutes ?? 60 %>" min="1" max="40320" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          <p class="text-[11px] text-[#71717A] mt-1">Fallback Discord timeout for raid spam bursts.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Quarantine Role (Optional)</label>
+          <select name="quarantineRoleId" class="w-full px-3 py-2 text-xs">
+            <option value="">Use Discord Timeout only</option>
+            <% roles.forEach(r => { %>
+              <option value="<%= r.id %>" <%= probationCfg.quarantineRoleId === r.id ? 'selected' : '' %>>@ <%= r.name %></option>
+            <% }); %>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Mod Review Queue Channel</label>
+          <select name="logChannelId" class="w-full px-3 py-2 text-xs">
+            <option value="">Dashboard queue only (no channel alert)</option>
+            <% channels.forEach(ch => { %>
+              <option value="<%= ch.id %>" <%= probationCfg.logChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[#27272A]">
+        <label class="flex items-start gap-2.5 p-3 rounded-md bg-[#09090B] border border-[#27272A] cursor-pointer">
+          <input type="checkbox" name="holdLinks" class="mt-0.5 accent-[#6366F1]" <%= probationCfg.holdLinks !== false ? 'checked' : '' %>>
+          <div>
+            <div class="text-xs font-medium text-[#FAFAFA]">Hold External Links</div>
+            <div class="text-[11px] text-[#71717A]">Routes URLs &amp; invites from probation users to mod review.</div>
+          </div>
+        </label>
+
+        <label class="flex items-start gap-2.5 p-3 rounded-md bg-[#09090B] border border-[#27272A] cursor-pointer">
+          <input type="checkbox" name="holdEveryone" class="mt-0.5 accent-[#6366F1]" <%= probationCfg.holdEveryone !== false ? 'checked' : '' %>>
+          <div>
+            <div class="text-xs font-medium text-[#FAFAFA]">Hold @everyone / @here</div>
+            <div class="text-[11px] text-[#71717A]">Silently suppresses mass mention attempts during probation.</div>
+          </div>
+        </label>
+
+        <label class="flex items-start gap-2.5 p-3 rounded-md bg-[#09090B] border border-[#27272A] cursor-pointer">
+          <input type="checkbox" name="antiRaidBurst" class="mt-0.5 accent-[#6366F1]" <%= probationCfg.antiRaidBurst !== false ? 'checked' : '' %>>
+          <div>
+            <div class="text-xs font-medium text-[#FAFAFA]">Auto-Quarantine Multi-Channel Spam</div>
+            <div class="text-[11px] text-[#71717A]">Quarantines rapid bursts across 3+ channels in 15s.</div>
+          </div>
+        </label>
+      </div>
+    </form>
+
+    <!-- Mod Review Queue Table -->
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[#FAFAFA]">Moderator Review Queue</h2>
+          <p class="text-xs text-[#71717A]">Held links, mass-mention attempts, and auto-quarantined accounts.</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= queueItems.length %> Records</span>
+      </div>
+
+      <% if (queueItems.length === 0) { %>
+        <div class="p-8 text-center text-xs text-[#71717A]">
+          Queue is clean. Held probation attempts will appear here for review.
+        </div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+                <th class="py-2.5 px-4 font-medium">User</th>
+                <th class="py-2.5 px-4 font-medium">Trigger</th>
+                <th class="py-2.5 px-4 font-medium">Held Content</th>
+                <th class="py-2.5 px-4 font-medium">Status</th>
+                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#27272A]">
+              <% queueItems.forEach(item => { %>
+                <tr class="hover:bg-[#18181B]/40">
+                  <td class="py-3 px-4 font-medium text-[#FAFAFA]">
+                    <div><%= item.userTag %></div>
+                    <div class="font-mono text-[10px] text-[#71717A]">#<%= item.channelName %></div>
+                  </td>
+                  <td class="py-3 px-4 font-mono text-[11px] text-[#A1A1AA]"><%= item.triggerType %></td>
+                  <td class="py-3 px-4 text-[#A1A1AA] max-w-md truncate font-mono"><%= item.content %></td>
+                  <td class="py-3 px-4">
+                    <% if (item.status === 'pending') { %>
+                      <span class="badge text-[#F59E0B] border-[#F59E0B]/30">Pending</span>
+                    <% } else if (item.status === 'approved') { %>
+                      <span class="badge text-[#10B981] border-[#10B981]/30">Approved &amp; Released</span>
+                    <% } else { %>
+                      <span class="badge text-[#71717A]">Dismissed</span>
+                    <% } %>
+                  </td>
+                  <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                    <% if (item.status === 'pending') { %>
+                      <button type="button" onclick="reviewProbation('<%= item.id %>', 'approved')" class="btn-primary text-[11px] py-1 px-2.5">Approve &amp; Release</button>
+                      <button type="button" onclick="reviewProbation('<%= item.id %>', 'dismissed')" class="btn-secondary text-[11px] py-1 px-2.5">Dismiss</button>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </section>
+
+    <!-- Active Probation Members -->
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-[#FAFAFA]">Currently Monitored New Members</h2>
+        <span class="badge font-mono tabular-nums"><%= activeProbation.length %> Active</span>
+      </div>
+
+      <% if (activeProbation.length === 0) { %>
+        <div class="p-8 text-center text-xs text-[#71717A]">No new members currently in silent probation.</div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+                <th class="py-2.5 px-4 font-medium">Member</th>
+                <th class="py-2.5 px-4 font-medium">Messages Progress</th>
+                <th class="py-2.5 px-4 font-medium">State</th>
+                <th class="py-2.5 px-4 font-medium text-right">Override</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#27272A] tabular-nums">
+              <% activeProbation.forEach(p => { %>
+                <tr class="hover:bg-[#18181B]/40">
+                  <td class="py-2.5 px-4 text-[#FAFAFA] font-medium">
+                    <%= p.userTag %> <span class="font-mono text-[10px] text-[#71717A]">(<%= p.userId %>)</span>
+                  </td>
+                  <td class="py-2.5 px-4 font-mono text-[#A1A1AA]">
+                    <%= p.messagesSent || 0 %> / <%= probationCfg.messageThreshold || 5 %>
+                  </td>
+                  <td class="py-2.5 px-4">
+                    <% if (p.quarantined) { %>
+                      <span class="badge text-[#EF4444] border-[#EF4444]/30">Quarantined</span>
+                    <% } else { %>
+                      <span class="badge text-[#A1A1AA]">Probation Active</span>
+                    <% } %>
+                  </td>
+                  <td class="py-2.5 px-4 text-right">
+                    <button type="button" onclick="graduateMember('<%= p.userId %>')" class="btn-secondary text-[11px] py-1 px-2.5">
+                      Graduate Now
+                    </button>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </section>
+
+  </div>
+</main>
+
+<script>
+  async function reviewProbation(queueId, decision) {
+    try {
+      const res = await fetch(`/api/guilds/<%= guild.id %>/probation/queue/${queueId}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision })
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(json.message, 'success');
+        setTimeout(() => window.location.reload(), 500);
+      } else {
+        showToast(json.error || 'Action failed.', 'error');
+      }
+    } catch {
+      showToast('Network error updating queue.', 'error');
+    }
+  }
+
+  async function graduateMember(userId) {
+    try {
+      const res = await fetch(`/api/guilds/<%= guild.id %>/probation/members/${userId}/graduate`, {
+        method: 'POST'
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(json.message, 'success');
+        setTimeout(() => window.location.reload(), 500);
+      }
+    } catch {
+      showToast('Network error graduating member.', 'error');
+    }
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

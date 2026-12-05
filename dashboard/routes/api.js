@@ -4,8 +4,9 @@
 
 const express = require('express');
 const router = express.Router();
-const { requireAdminAuth, canManageGuild } = require('../middleware/auth');
-const { db } = require('../../shared');
+const { requireAdminAuth, canManageGuild, verifyAdminCredentials } = require('../middleware/auth');
+const { db, setupState } = require('../../shared');
+const bcrypt = require('bcryptjs');
 const {
   publishReactionPanel,
   sendEmbedAnnouncement,
@@ -17,6 +18,8 @@ const {
 } = require('../middleware/botClient');
 const { applySettings } = require('../../bot/utils/presenceManager');
 const { botManager } = require('../../bot/BotManager');
+const { reviewLeaveRequest } = require('../../bot/utils/staffManager');
+const { releaseQuarantine } = require('../../bot/utils/probationGate');
 const logger = require('../../shared/utils/logger');
 
 // 1. General & Module Settings Save
@@ -69,28 +72,67 @@ router.post('/guilds/:guildId/automod', requireAdminAuth, canManageGuild, async 
   return res.json({ success: true, message: 'Auto-Moderation rules updated successfully!' });
 });
 
-// 3. Welcomer & Farewell Save
+// 3. Welcomer & Farewell Save (Channel + Direct Message Text/Embeds)
 router.post('/guilds/:guildId/welcomer', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
   const current = await db.guilds.get(guildId);
+  const parseBool = (v) => v === true || v === 'true' || v === 'on';
+
+  const buildButtons = (label1, url1, label2, url2) => {
+    const btns = [];
+    if (label1 && url1) btns.push({ label: String(label1).trim(), url: String(url1).trim() });
+    if (label2 && url2) btns.push({ label: String(label2).trim(), url: String(url2).trim() });
+    return btns;
+  };
 
   const welcome = {
     ...current.welcome,
-    enabled: Boolean(req.body.welcomeEnabled),
+    enabled: parseBool(req.body.welcomeEnabled),
     channelId: req.body.welcomeChannelId || '',
-    message: req.body.welcomeMessage || '',
-    sendCard: Boolean(req.body.welcomeSendCard)
+    message: req.body.welcomeMessage ?? current.welcome?.message ?? '',
+    sendCard: parseBool(req.body.welcomeSendCard),
+    dmEnabled: parseBool(req.body.welcomeDmEnabled),
+    dmType: req.body.welcomeDmType === 'embed' ? 'embed' : 'text',
+    dmText: req.body.welcomeDmText ?? current.welcome?.dmText ?? '',
+    dmEmbed: {
+      title: req.body.welcomeDmTitle ?? current.welcome?.dmEmbed?.title ?? '',
+      description: req.body.welcomeDmDescription ?? current.welcome?.dmEmbed?.description ?? '',
+      color: req.body.welcomeDmColor || current.welcome?.dmEmbed?.color || '#6366F1',
+      footer: req.body.welcomeDmFooter ?? current.welcome?.dmEmbed?.footer ?? '',
+      buttons: buildButtons(
+        req.body.welcomeDmBtn1Label,
+        req.body.welcomeDmBtn1Url,
+        req.body.welcomeDmBtn2Label,
+        req.body.welcomeDmBtn2Url
+      )
+    }
   };
 
   const farewell = {
     ...current.farewell,
-    enabled: Boolean(req.body.farewellEnabled),
+    enabled: parseBool(req.body.farewellEnabled),
     channelId: req.body.farewellChannelId || '',
-    message: req.body.farewellMessage || ''
+    message: req.body.farewellMessage ?? current.farewell?.message ?? '',
+    sendCard: parseBool(req.body.farewellSendCard),
+    dmEnabled: parseBool(req.body.farewellDmEnabled),
+    dmType: req.body.farewellDmType === 'embed' ? 'embed' : 'text',
+    dmText: req.body.farewellDmText ?? current.farewell?.dmText ?? '',
+    dmEmbed: {
+      title: req.body.farewellDmTitle ?? current.farewell?.dmEmbed?.title ?? '',
+      description: req.body.farewellDmDescription ?? current.farewell?.dmEmbed?.description ?? '',
+      color: req.body.farewellDmColor || current.farewell?.dmEmbed?.color || '#EF4444',
+      footer: req.body.farewellDmFooter ?? current.farewell?.dmEmbed?.footer ?? '',
+      buttons: buildButtons(
+        req.body.farewellDmBtn1Label,
+        req.body.farewellDmBtn1Url,
+        req.body.farewellDmBtn2Label,
+        req.body.farewellDmBtn2Url
+      )
+    }
   };
 
   await db.guilds.update(guildId, { welcome, farewell });
-  return res.json({ success: true, message: 'Welcomer settings updated successfully!' });
+  return res.json({ success: true, message: 'Welcome & Farewell channel and DM settings updated!' });
 });
 
 // 4. Leveling Settings Save
@@ -153,7 +195,7 @@ router.post('/guilds/:guildId/tickets/categories', requireAdminAuth, canManageGu
     const saved = await db.ticketCategories.save(catId, {
       guildId,
       name: name.trim(),
-      emoji: emoji || '🎫',
+      emoji: emoji || '',
       description: description || '',
       buttonColor: buttonColor || 'Primary',
       discordCategoryId: discordCategoryId || '',
@@ -194,7 +236,7 @@ router.post('/guilds/:guildId/tickets/panels', requireAdminAuth, canManageGuild,
       guildId,
       selectorStyle: selectorStyle || 'buttons',
       panelEmbed: {
-        title: title || '🎫 Server Support Desk',
+        title: title || 'Server Support Desk',
         description: description || 'Select a department below to open a ticket.',
         color: color || '#5865F2',
         bannerUrl: bannerUrl || '',
@@ -407,7 +449,7 @@ router.post('/bot/presence', requireAdminAuth, async (req, res) => {
     }
 
     if (!Array.isArray(activities) || activities.length === 0) {
-      activities = [{ type: 'CUSTOM', text: '⚡ Protecting {servers} servers with {users} users', url: '' }];
+      activities = [{ type: 'CUSTOM', text: 'Protecting {servers} servers with {users} users', url: '' }];
     }
 
     const payload = {
@@ -454,9 +496,9 @@ router.post('/guilds/:guildId/invites/settings', requireAdminAuth, canManageGuil
     const joinGradientEnd = req.body.joinGradientEnd || current.inviteTracking?.joinGradientEnd || '#131823';
 
     const joinEmbed = {
-      author: req.body.joinAuthor || current.inviteTracking?.joinEmbed?.author || 'New Member Arrived!',
+      author: req.body.joinAuthor || current.inviteTracking?.joinEmbed?.author || 'New Member Arrived',
       description: req.body.joinDescription || current.inviteTracking?.joinEmbed?.description ||
-        'Welcome {user} (**{user.tag}**) to **{server}**!\n\n📨 **Invited by:** {inviter} (**{inviter.tag}**)\n🏆 **Inviter Total:** **{inviter.invites}** invites (`{invite.code}`)\n👥 **Member Count:** #{member_count}',
+        'Welcome {user} (**{user.tag}**) to **{server}**.\n\n**Invited by:** {inviter} (**{inviter.tag}**)\n**Inviter Total:** **{inviter.invites}** invites (`{invite.code}`)\n**Member Count:** #{member_count}',
       color: joinAccentColor
     };
 
@@ -647,7 +689,7 @@ router.post('/guilds/:guildId/applications/forms', requireAdminAuth, canManageGu
       description: description || '',
       isOpen: isOpen !== false && isOpen !== 'false',
       panelEmbed: {
-        title: title || `🛡️ ${name.trim()}`,
+        title: title || name.trim(),
         description: description || 'Click below to submit your application.',
         color: color || '#5865F2',
         buttonText: buttonText || 'Apply Now',
@@ -663,7 +705,7 @@ router.post('/guilds/:guildId/applications/forms', requireAdminAuth, canManageGu
       acceptRoleIds: Array.isArray(acceptRoleIds) ? acceptRoleIds : (acceptRoleIds ? [acceptRoleIds] : []),
       removeRoleIds: Array.isArray(removeRoleIds) ? removeRoleIds : (removeRoleIds ? [removeRoleIds] : []),
       acceptDmEmbed: {
-        title: acceptDmTitle || '🎉 Application Accepted!',
+        title: acceptDmTitle || 'Application Accepted',
         description: acceptDmDesc || 'Congratulations! Your application has been accepted.',
         color: acceptDmColor || '#57F287'
       },
@@ -774,7 +816,7 @@ router.post('/guilds/:guildId/applications/submissions/:subId/status', requireAd
           const { EmbedBuilder } = require('discord.js');
           const dmCfg = form?.acceptDmEmbed || {};
           const dmEmbed = new EmbedBuilder()
-            .setTitle(dmCfg.title || '🎉 Application Accepted!')
+            .setTitle(dmCfg.title || 'Application Accepted')
             .setColor(dmCfg.color || '#57F287')
             .setDescription(`${dmCfg.description || 'Congratulations! Your application has been accepted.'}\n\n**Note from Staff:**\n> ${note || 'Welcome to the team!'}`)
             .setTimestamp();
@@ -963,7 +1005,7 @@ router.get('/oauth/config', requireAdminAuth, async (req, res) => {
         isConfigured: oauth.isConfigured,
         updatedAt: oauth.updatedAt
       },
-      availableBots: bots.map(b => ({ botId: b.botId, username: b.username, tag: b.tag })),
+      availableBots: bots.map(b => ({ botId: b.clientId || b.id, username: b.name || b.tag, tag: b.tag })),
       isLinked: !!(req.session.discordUser && req.session.discordUser.id),
       linkedAccount: req.session.discordUser ? {
         id: req.session.discordUser.id,
@@ -1049,6 +1091,257 @@ router.post('/database/import', requireAdminAuth, async (req, res) => {
   } catch (err) {
     logger.error('Failed to import database backup', err, 'BACKUP_API');
     return res.status(400).json({ success: false, error: err.message || 'Failed to import database backup.' });
+  }
+});
+
+// 20. Essential Staff Management API (Roster Hierarchy, LOA Queue, Manual Overrides)
+router.post('/guilds/:guildId/staff/config', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const parseBool = (v) => v === true || v === 'true' || v === 'on';
+
+    let hierarchy = [];
+    if (Array.isArray(req.body.hierarchy)) {
+      hierarchy = req.body.hierarchy;
+    } else if (typeof req.body.hierarchyJson === 'string') {
+      try {
+        hierarchy = JSON.parse(req.body.hierarchyJson);
+      } catch {}
+    } else {
+      // Handle array inputs tierName[], tierRoleId[], tierOrder[]
+      const names = Array.isArray(req.body['tierName']) ? req.body['tierName'] : (req.body['tierName'] ? [req.body['tierName']] : []);
+      const roleIds = Array.isArray(req.body['tierRoleId']) ? req.body['tierRoleId'] : (req.body['tierRoleId'] ? [req.body['tierRoleId']] : []);
+      const orders = Array.isArray(req.body['tierOrder']) ? req.body['tierOrder'] : (req.body['tierOrder'] ? [req.body['tierOrder']] : []);
+      for (let i = 0; i < names.length; i++) {
+        if (names[i] && String(names[i]).trim()) {
+          hierarchy.push({
+            id: `tier_${i + 1}`,
+            name: String(names[i]).trim(),
+            roleId: roleIds[i] ? String(roleIds[i]).trim() : '',
+            order: parseInt(orders[i], 10) || (i + 1)
+          });
+        }
+      }
+    }
+
+    const saved = await db.staffConfig.set(guildId, {
+      enabled: req.body.enabled !== undefined ? parseBool(req.body.enabled) : true,
+      onLeaveRoleId: req.body.onLeaveRoleId || '',
+      logChannelId: req.body.logChannelId || '',
+      ...(hierarchy.length > 0 ? { hierarchy } : {})
+    });
+
+    const guildSettings = await db.guilds.get(guildId);
+    await db.guilds.update(guildId, {
+      modules: { ...(guildSettings.modules || {}), staff: saved.enabled }
+    });
+
+    return res.json({ success: true, message: 'Staff hierarchy and LOA configuration saved!', config: saved });
+  } catch (err) {
+    logger.error('Failed to save staff config', err, 'STAFF_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed to save staff configuration.' });
+  }
+});
+
+router.post('/guilds/:guildId/staff/leaves/:leaveId/review', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, leaveId } = req.params;
+    const { decision } = req.body;
+    if (!['approved', 'denied'].includes(decision)) {
+      return res.status(400).json({ success: false, error: 'Decision must be approved or denied.' });
+    }
+
+    const client = getClientForGuild(guildId);
+    const guild = client?.guilds?.cache?.get(guildId) || null;
+    const result = await reviewLeaveRequest({
+      guild,
+      leaveId,
+      decision,
+      actorId: req.session?.user?.id || 'web_admin',
+      actorTag: req.session?.user?.username || 'Dashboard Admin'
+    });
+
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    return res.json({
+      success: true,
+      message: `Leave request ${decision}.`,
+      leave: result.leave
+    });
+  } catch (err) {
+    logger.error('Failed reviewing LOA', err, 'STAFF_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed to review leave request.' });
+  }
+});
+
+router.delete('/guilds/:guildId/staff/leaves/:leaveId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    await db.staffLeaves.delete(req.params.leaveId);
+    return res.json({ success: true, message: 'Leave record deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to delete leave record.' });
+  }
+});
+
+// 21. Silent Probation Gate API
+router.post('/guilds/:guildId/probation/config', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const parseBool = (v) => v === true || v === 'true' || v === 'on';
+
+    const saved = await db.probationConfig.set(guildId, {
+      enabled: parseBool(req.body.enabled),
+      messageThreshold: parseInt(req.body.messageThreshold, 10) || 5,
+      durationHours: parseInt(req.body.durationHours, 10) || 24,
+      holdLinks: parseBool(req.body.holdLinks),
+      holdEveryone: parseBool(req.body.holdEveryone),
+      antiRaidBurst: parseBool(req.body.antiRaidBurst),
+      quarantineRoleId: req.body.quarantineRoleId || '',
+      quarantineTimeoutMinutes: parseInt(req.body.quarantineTimeoutMinutes, 10) || 60,
+      logChannelId: req.body.logChannelId || ''
+    });
+
+    const guildSettings = await db.guilds.get(guildId);
+    await db.guilds.update(guildId, {
+      modules: { ...(guildSettings.modules || {}), probation: saved.enabled }
+    });
+
+    return res.json({ success: true, message: 'Silent Probation Gate rules saved!', config: saved });
+  } catch (err) {
+    logger.error('Failed to save probation config', err, 'PROBATION_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed to save probation configuration.' });
+  }
+});
+
+router.post('/guilds/:guildId/probation/queue/:queueId/review', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, queueId } = req.params;
+    const { decision } = req.body;
+    const item = await db.probationQueue.get(queueId);
+    if (!item) return res.status(404).json({ success: false, error: 'Queue entry not found.' });
+
+    const client = getClientForGuild(guildId);
+    const guild = client?.guilds?.cache?.get(guildId) || null;
+
+    if (decision === 'approved') {
+      if (guild) {
+        await releaseQuarantine(guild, item.userId, true);
+      } else {
+        await db.probationState.set(guildId, item.userId, { quarantined: false, graduated: true });
+      }
+    }
+
+    const updated = await db.probationQueue.update(queueId, {
+      status: decision === 'approved' ? 'approved' : 'dismissed',
+      reviewedBy: req.session?.user?.username || 'Dashboard Admin',
+      reviewedAt: Date.now()
+    });
+
+    return res.json({ success: true, message: `Item marked ${updated.status}.`, item: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed to review queue item.' });
+  }
+});
+
+router.post('/guilds/:guildId/probation/members/:userId/graduate', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, userId } = req.params;
+    const client = getClientForGuild(guildId);
+    const guild = client?.guilds?.cache?.get(guildId) || null;
+    if (guild) {
+      await releaseQuarantine(guild, userId, true);
+    } else {
+      await db.probationState.set(guildId, userId, { quarantined: false, graduated: true });
+    }
+    return res.json({ success: true, message: 'Member cleared and graduated from probation.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 22. Active Bot Switcher API
+router.post('/fleet/select-bot', requireAdminAuth, (req, res) => {
+  const { botId } = req.body || {};
+  if (botId) {
+    res.cookie('omnibots_active_bot', String(botId), { maxAge: 30 * 24 * 3600 * 1000, httpOnly: false, sameSite: 'lax' });
+  }
+  return res.json({ success: true, selectedBotId: botId || 'primary' });
+});
+
+// 23. Administrator Credentials & Panel Branding API (/dashboard/settings)
+router.post('/account/credentials', requireAdminAuth, async (req, res) => {
+  try {
+    const currentUsername = req.session?.username || req.session?.user?.username || 'admin';
+    const { currentPassword, newUsername, newPassword, confirmPassword } = req.body || {};
+
+    if (!currentPassword) {
+      return res.status(400).json({ success: false, error: 'Current password is required to save credential changes.' });
+    }
+
+    const valid = await verifyAdminCredentials(currentUsername, currentPassword);
+    if (!valid) {
+      return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
+    }
+
+    const cleanNewUsername = newUsername ? String(newUsername).trim() : currentUsername;
+    if (cleanNewUsername.length < 3 || !/^[a-zA-Z0-9_]{3,32}$/.test(cleanNewUsername)) {
+      return res.status(400).json({ success: false, error: 'New username must be 3-32 alphanumeric/underscore characters.' });
+    }
+
+    let newHash = null;
+    if (newPassword && String(newPassword).length > 0) {
+      if (String(newPassword).length < 8) {
+        return res.status(400).json({ success: false, error: 'New password must be at least 8 characters long.' });
+      }
+      if (Buffer.byteLength(String(newPassword), 'utf8') > 72) {
+        return res.status(400).json({ success: false, error: 'Password exceeds maximum 72-byte limit.' });
+      }
+      if (newPassword !== confirmPassword) {
+        return res.status(400).json({ success: false, error: 'New password and confirmation do not match.' });
+      }
+      newHash = await bcrypt.hash(String(newPassword), 12);
+    }
+
+    const updated = await db.admin.updateAdmin(currentUsername, {
+      newUsername: cleanNewUsername,
+      newPasswordHash: newHash
+    });
+
+    req.session.username = updated.username;
+    if (req.session.user) {
+      req.session.user.username = updated.username;
+      req.session.user.global_name = cleanNewUsername;
+    }
+
+    const meta = setupState.readSetupFile();
+    if (meta) {
+      setupState.writeSetupFile({ ...meta, createdBy: updated.username });
+    }
+
+    logger.success(`Admin credentials updated for "${updated.username}" via dashboard settings.`, 'SECURITY');
+    return res.json({ success: true, message: 'Administrator credentials updated successfully.', username: updated.username });
+  } catch (err) {
+    logger.error('Failed updating admin credentials', err, 'SETTINGS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed to update credentials.' });
+  }
+});
+
+router.post('/account/branding', requireAdminAuth, async (req, res) => {
+  try {
+    const cleanPanel = String(req.body?.panelName || 'OmniBots').trim() || 'OmniBots';
+    const existingSetup = setupState.readSetupFile() || {};
+    setupState.writeSetupFile({
+      ...existingSetup,
+      setupCompleted: true,
+      panelName: cleanPanel
+    });
+    const { updateConfig } = require('../../shared/config');
+    updateConfig({ APP_NAME: cleanPanel });
+
+    return res.json({ success: true, message: 'Panel branding updated.', panelName: cleanPanel });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving branding.' });
   }
 });
 

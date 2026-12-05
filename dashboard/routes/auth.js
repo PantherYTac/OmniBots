@@ -1,118 +1,42 @@
 /**
  * Authentication Routes
- * 1. Dedicated Master Admin Login Gate (/login) with brute-force rate limiter
+ * 1. Dedicated Admin Login Gate (/login) backed by admin_users table + rate limiter (10 attempts / 15 min)
  * 2. Session fixation protected authentication (req.session.regenerate)
  * 3. Secure session destruction (/logout)
- * 4. Post-authentication Discord OAuth2 linking (/auth/discord)
+ * 4. Optional Discord OAuth2 Linking & Linked Admin Login (/auth/discord, /auth/discord/login)
  */
 
 const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
-const bcrypt = require('bcryptjs');
-const { db } = require('../../shared');
-const { verifyAdminCredentials, requireAdminAuth } = require('../middleware/auth');
+const { db, setupState } = require('../../shared');
+const { verifyAdminCredentials, requireAdminAuth, isSetupComplete } = require('../middleware/auth');
 const logger = require('../../shared/utils/logger');
 
 const DISCORD_API_ENDPOINT = 'https://discord.com/api/v10';
 
-// 0. Zero-Env First-Run Setup Wizard Routes (/setup)
-router.get('/setup', async (req, res) => {
-  const hasAdmin = await db.admin.hasAdmin();
-  if (hasAdmin) {
-    return res.redirect('/login?notice=Master+admin+already+configured');
-  }
-
-  const error = req.query.error ? String(req.query.error) : null;
-  res.render('setup', { error });
-});
-
-router.post('/setup', async (req, res) => {
-  const hasAdmin = await db.admin.hasAdmin();
-  if (hasAdmin) {
-    return res.status(403).render('error', {
-      status: 403,
-      message: 'Setup has already been completed. Master administrator account exists.',
-      user: { username: 'Administrator' }
-    });
-  }
-
-  const username = (req.body.username || '').trim();
-  const password = req.body.password || '';
-  const confirmPassword = req.body.confirmPassword || '';
-
-  if (!username || !password || !confirmPassword) {
-    return res.status(400).render('setup', {
-      error: 'All fields are required.'
-    });
-  }
-
-  if (password.length < 8) {
-    return res.status(400).render('setup', {
-      error: 'Password must be at least 8 characters long.'
-    });
-  }
-
-  if (password !== confirmPassword) {
-    return res.status(400).render('setup', {
-      error: 'Passwords do not match. Please re-enter.'
-    });
-  }
-
-  if (Buffer.byteLength(password, 'utf8') > 72) {
-    return res.status(400).render('setup', {
-      error: 'Password exceeds maximum allowable security limit of 72 bytes.'
-    });
-  }
-
-  try {
-    const passwordHash = await bcrypt.hash(password, 12);
-    await db.admin.createAdmin(username, passwordHash);
-    logger.success(`Master administrator account created for user "${username}" during first-run setup.`, 'SETUP_WIZARD');
-
-    req.session.regenerate((err) => {
-      if (err) {
-        logger.error('Session regeneration error after setup', err, 'SETUP');
-        return res.redirect('/login?notice=Account+created+successfully.+Please+log+in.');
-      }
-
-      req.session.isAdmin = true;
-      req.session.username = username;
-      req.session.user = {
-        id: 'master_admin',
-        username: username,
-        global_name: 'Master Administrator'
-      };
-
-      return res.redirect('/dashboard/bots?notice=Welcome+to+OmniBots!+Add+your+first+bot+below.');
-    });
-  } catch (err) {
-    logger.error('Failed to create master admin during setup', err, 'SETUP_WIZARD');
-    return res.status(500).render('setup', {
-      error: 'Failed to save master admin account. Please try again.'
-    });
-  }
-});
-
-// Brute-force protection: Max 5 failed login attempts per 15 minutes per IP
+// Brute-force protection: Max 10 failed login attempts per 15 minutes per IP
 const loginRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5,
+  windowMs: 15 * 60 * 1000,
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  skipSuccessfulRequests: true, // Only count failed login attempts
-  handler: (req, res) => {
+  skipSuccessfulRequests: true,
+  handler: async (req, res) => {
     logger.warn(`Brute-force limit reached on /login from IP ${req.ip}`, 'SECURITY');
+    const oauth = await db.oauthConfig.get().catch(() => ({}));
     return res.status(429).render('login', {
-      error: 'Too many failed login attempts from this IP. Access locked for 15 minutes for your protection.'
+      error: 'Too many failed login attempts from this IP. Please wait 15 minutes and try again.',
+      notice: null,
+      oauthConfigured: Boolean(oauth.isConfigured),
+      discordLoginEnabled: Boolean(oauth.isConfigured && oauth.linkedDiscordId)
     });
   }
 });
 
-// 1. GET /login — Render Dark-Mode Admin Login Gate
+// 1. GET /login
 router.get('/login', async (req, res) => {
-  const hasAdmin = await db.admin.hasAdmin();
-  if (!hasAdmin) {
+  if (!(await isSetupComplete())) {
     return res.redirect('/setup');
   }
 
@@ -120,73 +44,78 @@ router.get('/login', async (req, res) => {
     return res.redirect('/dashboard');
   }
 
+  const oauth = await db.oauthConfig.get().catch(() => ({}));
   const notice = req.query.notice ? String(req.query.notice) : null;
   const error = req.query.error ? String(req.query.error) : null;
 
-  res.render('login', { error, notice });
+  return res.render('login', {
+    error,
+    notice,
+    oauthConfigured: Boolean(oauth.isConfigured),
+    discordLoginEnabled: Boolean(oauth.isConfigured && oauth.linkedDiscordId)
+  });
 });
 
-// 2. POST /login — Constant-Time Bcrypt Verification & Session Fixation Protection
+// 2. POST /login — Authenticate against admin_users table
 router.post('/login', loginRateLimiter, async (req, res) => {
+  const oauth = await db.oauthConfig.get().catch(() => ({}));
+  const renderErr = (status, error) => res.status(status).render('login', {
+    error,
+    notice: null,
+    oauthConfigured: Boolean(oauth.isConfigured),
+    discordLoginEnabled: Boolean(oauth.isConfigured && oauth.linkedDiscordId)
+  });
+
   const username = (req.body.username || '').trim();
   const password = req.body.password || '';
 
   if (!username || !password) {
-    return res.status(400).render('login', {
-      error: 'Both Master Username and Password are required.'
-    });
+    return renderErr(400, 'Both username and password are required.');
   }
 
-  // Safe input validation: block passwords over 72 bytes to avoid bcrypt truncation
   if (Buffer.byteLength(password, 'utf8') > 72) {
-    return res.status(400).render('login', {
-      error: 'Password exceeds maximum allowable security limit of 72 bytes.'
-    });
+    return renderErr(400, 'Password exceeds maximum allowable security limit of 72 bytes.');
   }
 
-  // Constant-time credential check (bcrypt.compare)
   const isValid = await verifyAdminCredentials(username, password);
-
   if (!isValid) {
-    logger.warn(`Failed master login attempt for username "${username}" from IP ${req.ip}`, 'SECURITY');
-    return res.status(401).render('login', {
-      error: 'Invalid master username or password. Check your .env configuration.'
-    });
+    logger.warn(`Failed login attempt for username "${username}" from IP ${req.ip}`, 'SECURITY');
+    return renderErr(401, 'Invalid username or password.');
   }
 
-  logger.success(`Master Admin successfully authenticated: "${username}" from IP ${req.ip}`, 'SECURITY');
+  await db.admin.updateLastLogin(username);
+  logger.success(`Admin authenticated: "${username}" from IP ${req.ip}`, 'SECURITY');
 
-  // Prevent Session Fixation: Regenerate session ID upon successful login
   const returnTo = req.session.returnTo || '/dashboard';
 
   req.session.regenerate((err) => {
     if (err) {
       logger.error('Failed to regenerate session ID', err, 'SECURITY');
-      return res.status(500).render('login', {
-        error: 'Session initialization error. Please try again.'
-      });
+      return renderErr(500, 'Session initialization error. Please try again.');
     }
 
     req.session.isAdmin = true;
-    req.session.username = username;
+    req.session.username = username.toLowerCase();
     req.session.user = {
       id: 'master_admin',
-      username: username,
-      global_name: 'Master Administrator'
+      username: username.toLowerCase(),
+      global_name: username
     };
 
     return res.redirect(returnTo);
   });
 });
 
-// 3. POST & GET /logout — Destroy Session and Clear Cookie
+// 3. POST & GET /logout
 const handleLogout = (req, res) => {
   if (req.session) {
-    req.session.destroy((err) => {
+    req.session.destroy(() => {
+      res.clearCookie('omnibots_admin_sid');
       res.clearCookie('connect.sid');
-      return res.redirect('/login?notice=Logged+out+successfully');
+      return res.redirect('/login?notice=Signed+out+successfully');
     });
   } else {
+    res.clearCookie('omnibots_admin_sid');
     res.clearCookie('connect.sid');
     return res.redirect('/login');
   }
@@ -195,7 +124,29 @@ const handleLogout = (req, res) => {
 router.post('/logout', handleLogout);
 router.get('/logout', handleLogout);
 
-// 4. Optional: Post-Login Discord OAuth2 Linking (Accessible ONLY after passing Master Login)
+// 4. Optional Discord OAuth2 Login (Only works if admin already linked their Discord account)
+router.get('/auth/discord/login', async (req, res) => {
+  try {
+    const oauth = await db.oauthConfig.get();
+    if (!oauth.isConfigured || !oauth.linkedDiscordId) {
+      return res.redirect('/login?error=' + encodeURIComponent('Discord OAuth login is not enabled until an administrator links their Discord account inside the dashboard.'));
+    }
+    const redirectUri = oauth.redirectUri || process.env.CALLBACK_URL || `${req.protocol}://${req.get('host')}/auth/discord/callback`;
+    const params = new URLSearchParams({
+      client_id: oauth.clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'identify guilds',
+      state: 'login'
+    });
+    return res.redirect(`https://discord.com/oauth2/authorize?${params.toString()}`);
+  } catch (err) {
+    logger.error('Error initiating Discord OAuth login', err, 'AUTH');
+    return res.redirect('/login?error=' + encodeURIComponent('Failed to initiate Discord OAuth login.'));
+  }
+});
+
+// 5. Post-Login Discord OAuth2 Linking
 router.get('/auth/discord', requireAdminAuth, async (req, res) => {
   try {
     const oauth = await db.oauthConfig.get();
@@ -211,6 +162,7 @@ router.get('/auth/discord', requireAdminAuth, async (req, res) => {
       redirect_uri: redirectUri,
       response_type: 'code',
       scope: 'identify guilds',
+      state: 'link',
       prompt: 'consent'
     });
 
@@ -221,10 +173,17 @@ router.get('/auth/discord', requireAdminAuth, async (req, res) => {
   }
 });
 
-router.get('/auth/discord/callback', requireAdminAuth, async (req, res) => {
+router.get('/auth/discord/callback', async (req, res) => {
   const code = req.query.code;
+  const flowState = String(req.query.state || 'link');
+  const isLoginFlow = flowState === 'login';
+
+  if (!isLoginFlow && (!req.session || req.session.isAdmin !== true)) {
+    return requireAdminAuth(req, res, () => {});
+  }
+
   if (!code) {
-    return res.redirect('/dashboard?error=no_code');
+    return res.redirect(isLoginFlow ? '/login?error=no_code' : '/dashboard?error=no_code');
   }
 
   try {
@@ -234,7 +193,9 @@ router.get('/auth/discord/callback', requireAdminAuth, async (req, res) => {
     const redirectUri = oauth.redirectUri || process.env.CALLBACK_URL || `${req.protocol}://${req.get('host')}/auth/discord/callback`;
 
     if (!clientId || !clientSecret) {
-      return res.redirect('/dashboard?setup_oauth=1&error=' + encodeURIComponent('Discord OAuth credentials not found. Please configure them in Settings.'));
+      return res.redirect(isLoginFlow
+        ? '/login?error=' + encodeURIComponent('Discord OAuth is not configured.')
+        : '/dashboard?setup_oauth=1&error=' + encodeURIComponent('Discord OAuth credentials not found.'));
     }
 
     const tokenResponse = await fetch(`${DISCORD_API_ENDPOINT}/oauth2/token`, {
@@ -253,10 +214,11 @@ router.get('/auth/discord/callback', requireAdminAuth, async (req, res) => {
     if (!tokenResponse.ok || !tokenData.access_token) {
       const errMsg = tokenData.error_description || tokenData.error || 'Failed to exchange authorization code';
       logger.error('OAuth token exchange failed', tokenData, 'AUTH');
-      return res.redirect('/dashboard?setup_oauth=1&error=' + encodeURIComponent(`OAuth Token Error: ${errMsg}`));
+      return res.redirect(isLoginFlow
+        ? '/login?error=' + encodeURIComponent(`OAuth Token Error: ${errMsg}`)
+        : '/dashboard?setup_oauth=1&error=' + encodeURIComponent(`OAuth Token Error: ${errMsg}`));
     }
 
-    // Fetch User Profile & Guilds
     const userRes = await fetch(`${DISCORD_API_ENDPOINT}/users/@me`, {
       headers: { Authorization: `Bearer ${tokenData.access_token}` }
     });
@@ -267,7 +229,31 @@ router.get('/auth/discord/callback', requireAdminAuth, async (req, res) => {
     });
     const guildsData = await guildsRes.json();
 
-    // Attach Discord identity to existing Master Admin session
+    if (isLoginFlow) {
+      if (!oauth.linkedDiscordId || discordUser.id !== oauth.linkedDiscordId) {
+        logger.warn(`Blocked Discord OAuth login from unlinked user ${discordUser.username} (${discordUser.id})`, 'SECURITY');
+        return res.redirect('/login?error=' + encodeURIComponent('This Discord account is not linked as a panel administrator.'));
+      }
+
+      const setupMeta = setupState.getPublicSetupMeta();
+      const adminUsername = setupMeta.createdBy || 'admin';
+      return req.session.regenerate((err) => {
+        if (err) return res.redirect('/login?error=session_error');
+        req.session.isAdmin = true;
+        req.session.username = adminUsername;
+        req.session.discordUser = discordUser;
+        req.session.guilds = Array.isArray(guildsData) ? guildsData : [];
+        req.session.user = {
+          id: discordUser.id,
+          username: adminUsername,
+          global_name: discordUser.global_name || discordUser.username,
+          avatar: discordUser.avatar
+        };
+        return res.redirect('/dashboard');
+      });
+    }
+
+    // Account Linking Flow
     req.session.discordUser = discordUser;
     req.session.guilds = Array.isArray(guildsData) ? guildsData : [];
     req.session.user = {
@@ -277,23 +263,29 @@ router.get('/auth/discord/callback', requireAdminAuth, async (req, res) => {
       avatar: discordUser.avatar
     };
 
+    await db.oauthConfig.set({
+      linkedDiscordId: discordUser.id,
+      linkedDiscordTag: discordUser.username
+    }).catch(() => {});
+
     logger.success(`Linked Discord user @${discordUser.username} (${discordUser.id}) to admin session`, 'AUTH');
     return res.redirect('/dashboard?notice=' + encodeURIComponent(`Discord account @${discordUser.username} linked successfully!`));
   } catch (err) {
-    logger.error('Error during Discord account linking callback', err, 'AUTH');
-    return res.redirect('/dashboard?error=discord_link_failed');
+    logger.error('Error during Discord OAuth callback', err, 'AUTH');
+    return res.redirect(isLoginFlow ? '/login?error=discord_login_failed' : '/dashboard?error=discord_link_failed');
   }
 });
 
-router.post('/auth/discord/unlink', requireAdminAuth, (req, res) => {
+router.post('/auth/discord/unlink', requireAdminAuth, async (req, res) => {
   const oldUsername = req.session.discordUser?.username || 'Discord user';
   delete req.session.discordUser;
   delete req.session.guilds;
   if (req.session.user) {
     delete req.session.user.avatar;
     delete req.session.user.global_name;
-    delete req.session.user.id;
+    req.session.user.id = 'master_admin';
   }
+  await db.oauthConfig.set({ linkedDiscordId: '', linkedDiscordTag: '' }).catch(() => {});
   logger.info(`Unlinked Discord user ${oldUsername} from admin session`, 'AUTH');
   return res.redirect('/dashboard?notice=' + encodeURIComponent('Discord account unlinked from dashboard.'));
 });

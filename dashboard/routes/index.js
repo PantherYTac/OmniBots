@@ -26,6 +26,28 @@ router.get('/servers', requireAdminAuth, (req, res) => {
   return res.redirect('/dashboard');
 });
 
+// /bots/new alias -> /dashboard/bots?add=1
+router.get('/bots/new', requireAdminAuth, (req, res) => {
+  return res.redirect('/dashboard/bots?add=1');
+});
+
+// Direct aliases for /modules/staff, /modules/probation, and /premium-preview/:feature
+router.get('/modules/staff', requireAdminAuth, (req, res) => {
+  const targetGuild = res.locals.fallbackGuildId;
+  if (targetGuild) return res.redirect(`/dashboard/${targetGuild}/modules/staff`);
+  return res.redirect('/dashboard?notice=' + encodeURIComponent('Select a server to open Staff Roster & LOA Management.'));
+});
+
+router.get('/modules/probation', requireAdminAuth, (req, res) => {
+  const targetGuild = res.locals.fallbackGuildId;
+  if (targetGuild) return res.redirect(`/dashboard/${targetGuild}/modules/probation`);
+  return res.redirect('/dashboard?notice=' + encodeURIComponent('Select a server to configure Silent Probation Gate.'));
+});
+
+router.get('/premium-preview/:feature', requireAdminAuth, (req, res) => {
+  return res.redirect(`/dashboard/premium-preview/${req.params.feature}`);
+});
+
 // Unauthenticated Healthcheck Endpoint
 router.get('/health', (req, res) => {
   res.json({

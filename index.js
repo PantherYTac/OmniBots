@@ -1,6 +1,7 @@
 /**
  * Unified Monorepo Runner & Hostinger Process Orchestrator
- * Supports single-container all-in-one deployment or independent worker modes
+ * Supports single-container all-in-one deployment (RUN_DASHBOARD=true, RUN_BOT_WORKER=true)
+ * or split worker deployments (RUN_DASHBOARD / RUN_BOT_WORKER or APP_MODE).
  */
 
 require('dotenv').config();
@@ -10,32 +11,37 @@ const { setInProcessClient } = require('./dashboard/middleware/botClient');
 const logger = require('./shared/utils/logger');
 
 const mode = (process.env.APP_MODE || 'all').toLowerCase();
+const runDashboard = process.env.RUN_DASHBOARD !== undefined
+  ? process.env.RUN_DASHBOARD.toLowerCase() !== 'false'
+  : (mode === 'all' || mode === 'dashboard');
+const runBotWorker = process.env.RUN_BOT_WORKER !== undefined
+  ? process.env.RUN_BOT_WORKER.toLowerCase() !== 'false'
+  : (mode === 'all' || mode === 'bot');
 
 (async () => {
-  logger.info(`Starting Application in [${mode.toUpperCase()}] mode...`, 'ORCHESTRATOR');
+  logger.info(
+    `Starting OmniBots [DASHBOARD=${runDashboard}, BOT_WORKER=${runBotWorker}]...`,
+    'ORCHESTRATOR'
+  );
 
   try {
-    if (mode === 'all') {
-      // 1. Start the Discord Bot Worker
-      const botClient = await startBot();
+    if (!runDashboard && !runBotWorker) {
+      logger.error('Both RUN_DASHBOARD and RUN_BOT_WORKER are disabled. Nothing to run.', null, 'ORCHESTRATOR');
+      process.exit(1);
+    }
 
-      // 2. Link in-process client to dashboard for high-speed IPC
+    if (runBotWorker) {
+      const botClient = await startBot();
       if (botClient) {
         setInProcessClient(botClient);
       }
-
-      // 3. Start the Express Web Dashboard
-      await startDashboard();
-
-      logger.success('All systems operational! Bot and Dashboard are running synchronously.', 'ORCHESTRATOR');
-    } else if (mode === 'dashboard') {
-      await startDashboard();
-    } else if (mode === 'bot') {
-      await startBot();
-    } else {
-      logger.error(`Unknown APP_MODE: "${mode}". Valid options are: all, dashboard, bot`, null, 'ORCHESTRATOR');
-      process.exit(1);
     }
+
+    if (runDashboard) {
+      await startDashboard({ skipBotInit: !runBotWorker });
+    }
+
+    logger.success('OmniBots orchestrator active and ready.', 'ORCHESTRATOR');
   } catch (err) {
     logger.error('Fatal crash during application startup', err, 'ORCHESTRATOR');
     process.exit(1);

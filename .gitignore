@@ -15,6 +15,9 @@ temp
 # Local runtime database files (ignored to prevent overwriting local state)
 data/config.json
 data/config.backup.json
+data/setup.json
+data/omnibots.db
+data/omnibots.sqlite
 data/store.json
 data/store.backup.json
 shared/data/store.json

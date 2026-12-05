@@ -8,6 +8,7 @@ const logger = require('../../shared/utils/logger');
 const { db } = require('../../shared');
 const { initPresenceManager } = require('../utils/presenceManager');
 const { initInvitesCache } = require('../utils/inviteTracker');
+const { processExpiredLeaves } = require('../utils/staffManager');
 
 module.exports = {
   name: 'ready',
@@ -21,6 +22,12 @@ module.exports = {
 
     // 2. Initialize Invite Tracking Cache
     await initInvitesCache(client);
+
+    // 2b. Staff Leave of Absence Expiry Checker (every 60 seconds)
+    processExpiredLeaves(client).catch(() => {});
+    setInterval(() => {
+      processExpiredLeaves(client).catch(() => {});
+    }, 60 * 1000);
 
     // 3. Voice XP Interval (every 60 seconds)
     setInterval(async () => {

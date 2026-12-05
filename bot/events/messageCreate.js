@@ -4,6 +4,7 @@
  */
 
 const { checkMessage } = require('../utils/autoModChecker');
+const { checkProbationMessage } = require('../utils/probationGate');
 const { handlePrefixCommand } = require('../handlers/commandRouter');
 const { afkStore } = require('../commands/community/afk');
 const { db } = require('../../shared');
@@ -52,6 +53,10 @@ module.exports = {
         }
       }
     }
+
+    // 0b. Run Silent Probation Gate Filter
+    const heldByProbation = await checkProbationMessage(message);
+    if (heldByProbation) return;
 
     // 1. Run Auto-Moderation Filter
     const wasViolated = await checkMessage(message);

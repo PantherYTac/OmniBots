@@ -4,23 +4,24 @@
  */
 
 const logger = require('../../shared/utils/logger');
-const { db } = require('../../shared');
+const { db, setupState } = require('../../shared');
 const { isBotInGuild } = require('./botClient');
 
 let bcrypt = null;
 try {
   bcrypt = require('bcryptjs');
 } catch {
-  // If bcryptjs is not yet installed in sandbox, lazy warning
+  // Lazy fallback if unavailable
 }
 
 let cachedAdminHash = null;
 let configuredAdminUser = 'admin';
 
 /**
- * Initialize and pre-hash admin credentials from .env at startup
+ * Initialize and pre-hash admin credentials from .env at startup,
+ * and auto-complete setup in /data/setup.json if explicit ENV admin credentials exist.
  */
-function initAdminCredentials() {
+async function initAdminCredentials() {
   if (!bcrypt) {
     try {
       bcrypt = require('bcryptjs');
@@ -31,21 +32,97 @@ function initAdminCredentials() {
 
   configuredAdminUser = (process.env.ADMIN_USERNAME || 'admin').trim();
 
-  // 1. Check for pre-computed bcrypt hash
   const envHash = (process.env.ADMIN_PASSWORD_HASH || '').trim();
+  const envPlaintext = process.env.ADMIN_PASSWORD;
+  const hasExplicitPlain = Boolean(envPlaintext && envPlaintext !== 'change_this_master_password_immediately');
+
   if (envHash) {
     cachedAdminHash = envHash;
     logger.success(`Master Admin authentication initialized for user "${configuredAdminUser}" using pre-planted bcrypt hash.`, 'SECURITY');
-    return;
-  }
-
-  // 2. Check for fallback plaintext password and auto-hash with SALT_ROUNDS = 12
-  const envPlaintext = process.env.ADMIN_PASSWORD;
-  if (envPlaintext && envPlaintext !== 'change_this_master_password_immediately' && bcrypt) {
+  } else if (hasExplicitPlain && bcrypt) {
     logger.warn('ADMIN_PASSWORD_HASH not found. Auto-hashing fallback ADMIN_PASSWORD with bcrypt (SALT_ROUNDS = 12)...', 'SECURITY');
     cachedAdminHash = bcrypt.hashSync(envPlaintext, 12);
-    return;
   }
+
+  // ENV Override auto-bootstrap into admin_users & /data/setup.json
+  if (setupState.hasEnvAdminOverride()) {
+    try {
+      const dbHasAdmin = await db.admin.hasAdmin({ includeEnv: false });
+      if (!dbHasAdmin && cachedAdminHash) {
+        await db.admin.createAdmin(configuredAdminUser, cachedAdminHash, setupState.getPanelName());
+      }
+      if (!setupState.readSetupFile()?.setupCompleted) {
+        setupState.markSetupCompleted({
+          username: configuredAdminUser,
+          panelName: setupState.getPanelName(),
+          databaseUrl: (process.env.DATABASE_URL || '').trim(),
+          driver: db.getDriver() === 'local' ? 'sqlite' : db.getDriver()
+        });
+        logger.success(`Auto-completed setup via ENV override for "${configuredAdminUser}".`, 'SETUP');
+      }
+    } catch (err) {
+      logger.warn(`Non-fatal ENV setup auto-bootstrap warning: ${err.message}`, 'SETUP');
+    }
+  }
+}
+
+/**
+ * Determine if first-time setup is complete
+ */
+async function isSetupComplete() {
+  if (setupState.isSetupCompletedSync()) return true;
+  try {
+    return await db.admin.hasAdmin({ includeEnv: true });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Global Bootstrap & Route Guard Middleware
+ * - While setupCompleted === false: redirects all web & API routes (except /setup and /api/setup/*) to /setup.
+ * - Once setupCompleted === true: permanently locks /setup and /api/setup/* (403 Forbidden).
+ */
+async function setupGuardMiddleware(req, res, next) {
+  const p = req.path || '/';
+
+  // Always allow lightweight healthcheck and static assets
+  if (
+    p === '/health' ||
+    p === '/favicon.svg' ||
+    p === '/favicon.ico' ||
+    p.startsWith('/css/') ||
+    p.startsWith('/js/') ||
+    p.startsWith('/images/')
+  ) {
+    return next();
+  }
+
+  const completed = await isSetupComplete();
+  const isSetupRoute = p === '/setup' || p.startsWith('/api/setup/');
+
+  if (!completed) {
+    if (isSetupRoute) return next();
+    // Redirect all web routes & non-setup API calls to /setup
+    return res.redirect('/setup');
+  }
+
+  // Permanently lock /setup and /api/setup/* once completed
+  if (isSetupRoute) {
+    if (p.startsWith('/api/')) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: First-time setup has already been completed and is permanently locked.'
+      });
+    }
+    return res.status(403).render('error', {
+      status: 403,
+      message: 'First-time setup is permanently locked because an administrator account already exists.',
+      user: req.session?.user || null
+    });
+  }
+
+  return next();
 }
 
 /**
@@ -172,6 +249,8 @@ async function canManageGuild(req, res, next) {
 
 module.exports = {
   initAdminCredentials,
+  isSetupComplete,
+  setupGuardMiddleware,
   verifyAdminCredentials,
   requireAdminAuth,
   canManageGuild

@@ -7,6 +7,7 @@ const { EmbedBuilder } = require('discord.js');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { trackMemberLeave } = require('../utils/inviteTracker');
+const { sendMemberGreetingDM } = require('../utils/dmHelper');
 
 module.exports = {
   name: 'guildMemberRemove',
@@ -67,21 +68,41 @@ module.exports = {
     }
 
     // 2b. Classic Farewell Message (if enabled on a separate channel or fallback)
-    if (guildSettings.farewell?.enabled && guildSettings.farewell?.channelId && guildSettings.farewell.channelId !== leaveChanId) {
+    if (guildSettings.modules?.farewell !== false && guildSettings.farewell?.enabled && guildSettings.farewell?.channelId && guildSettings.farewell.channelId !== leaveChanId) {
       try {
         const farewellChan = member.guild.channels.cache.get(guildSettings.farewell.channelId);
         if (farewellChan && farewellChan.isTextBased()) {
-          const rawText = guildSettings.farewell.message || '{user} has left the server. Goodbye! 👋';
+          const rawText = guildSettings.farewell.message || '{user.tag} has left **{server.name}**.';
           const text = rawText
+            .replace(/\{user\.name\}/g, member.user.username)
+            .replace(/\{user\.tag\}/g, member.user.tag)
             .replace(/\{user\}/g, `**${member.user.tag}**`)
+            .replace(/\{server\.name\}/g, member.guild.name)
             .replace(/\{server\}/g, member.guild.name)
+            .replace(/\{member\.count\}/g, member.guild.memberCount.toString())
             .replace(/\{member_count\}/g, member.guild.memberCount.toString());
 
-          await farewellChan.send({ content: text }).catch(() => {});
+          if (guildSettings.farewell.sendCard) {
+            const embed = new EmbedBuilder()
+              .setTitle(`Member Departed — ${member.guild.name}`)
+              .setDescription(text)
+              .setColor('#EF4444')
+              .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+              .setFooter({ text: `Remaining Members: ${member.guild.memberCount}` })
+              .setTimestamp();
+            await farewellChan.send({ embeds: [embed] }).catch(() => {});
+          } else {
+            await farewellChan.send({ content: text }).catch(() => {});
+          }
         }
       } catch (err) {
         logger.error('Failed to send farewell message', err, 'FAREWELL');
       }
+    }
+
+    // 2c. Farewell Direct Message (Plain Text or Custom Embed with silent 50007 trap)
+    if (guildSettings.modules?.farewell !== false) {
+      await sendMemberGreetingDM(member, guildSettings, 'farewell');
     }
 
     // 3. Audit Logging

@@ -1,136 +1,111 @@
-<%- include('partials/head', { title: `${guild.name} • Overview` }) %>
-<%- include('partials/navbar') %>
+<%- include('partials/head', { title: `${guild.name} - Overview` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'overview', guild }) %>
 
-<div class="flex-1 flex">
-  <%- include('partials/sidebar', { tab: 'overview', guild }) %>
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
 
-  <main class="flex-1 p-6 sm:p-10 space-y-8 overflow-y-auto max-w-7xl">
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-5 mb-6">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight"><%= guild.name %> Overview</h1>
-        <p class="text-slate-500 text-sm mt-1">Live metrics, server activity graphs, and audit history.</p>
+        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight"><%= guild.name %></h1>
+        <p class="text-sm text-[#A1A1AA] mt-1">Server telemetry, moderation activity, and chronological audit feed.</p>
       </div>
-      <div class="flex items-center gap-3">
-        <a href="/dashboard/<%= guild.id %>/general" class="bg-blurple hover:bg-blurple-hover text-white text-sm font-semibold px-4 py-2 rounded-xl transition flex items-center gap-2">
-          <i data-lucide="sliders" class="w-4 h-4"></i>
+      <div class="flex items-center gap-2">
+        <a href="/dashboard/<%= guild.id %>/general" class="btn-secondary text-xs">
+          <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
           <span>Configure Modules</span>
+        </a>
+        <a href="/dashboard/<%= guild.id %>/modules/staff" class="btn-primary text-xs">
+          <i data-lucide="users" class="w-3.5 h-3.5"></i>
+          <span>Staff Roster</span>
         </a>
       </div>
     </div>
 
-    <!-- 4 Real-time Summary Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-      <!-- Member Count -->
-      <div class="relative overflow-hidden bg-[#0D1117] border border-white/6 rounded-2xl p-5">
-        <div class="absolute left-0 inset-y-0 w-[3px] bg-gradient-to-b from-blurple to-indigo-600 rounded-r"></div>
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Members</span>
-          <div class="w-10 h-10 rounded-xl bg-blurple/10 border border-blurple/20 text-blurple flex items-center justify-center">
-            <i data-lucide="users" class="w-5 h-5"></i>
-          </div>
+    <!-- 4 Summary Metrics -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+      <div class="surface-card p-4 space-y-1">
+        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+          <span>Total Members</span>
+          <i data-lucide="users" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-3xl font-black text-white mt-3"><%= (guild.memberCount || 0).toLocaleString() %></div>
-        <div class="text-xs text-slate-400 mt-1 flex items-center gap-1">
-          <span class="text-emerald-400 font-semibold">● Live</span> connected server members
-        </div>
+        <div class="text-2xl font-semibold text-[#FAFAFA]"><%= (guild.memberCount || 0).toLocaleString() %></div>
+        <div class="text-[11px] text-[#71717A] font-mono">ID: <%= guild.id %></div>
       </div>
 
-      <!-- Active Tickets -->
-      <div class="relative overflow-hidden bg-[#0D1117] border border-white/6 rounded-2xl p-5">
-        <div class="absolute left-0 inset-y-0 w-[3px] bg-gradient-to-b from-emerald-500 to-emerald-700 rounded-r"></div>
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Active Tickets</span>
-          <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
-            <i data-lucide="ticket" class="w-5 h-5"></i>
-          </div>
+      <div class="surface-card p-4 space-y-1">
+        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+          <span>Open Tickets</span>
+          <i data-lucide="ticket" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-3xl font-black text-white mt-3"><%= openTicketsCount %></div>
-        <div class="text-xs text-slate-400 mt-1">
-          <a href="/dashboard/<%= guild.id %>/tickets" class="text-blurple hover:underline">View open tickets →</a>
-        </div>
+        <div class="text-2xl font-semibold text-[#10B981]"><%= openTicketsCount %></div>
+        <a href="/dashboard/<%= guild.id %>/tickets" class="text-[11px] text-[#6366F1] hover:underline inline-block">View ticket queue</a>
       </div>
 
-      <!-- Automod Triggers Today -->
-      <div class="relative overflow-hidden bg-[#0D1117] border border-white/6 rounded-2xl p-5">
-        <div class="absolute left-0 inset-y-0 w-[3px] bg-gradient-to-b from-red-500 to-red-700 rounded-r"></div>
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">AutoMod Filtered</span>
-          <div class="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center">
-            <i data-lucide="shield-alert" class="w-5 h-5"></i>
-          </div>
+      <div class="surface-card p-4 space-y-1">
+        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+          <span>AutoMod Triggers (24h)</span>
+          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-3xl font-black text-white mt-3"><%= automodTriggersToday %></div>
-        <div class="text-xs text-slate-400 mt-1">Blocked violations in last 24h</div>
+        <div class="text-2xl font-semibold text-[#FAFAFA]"><%= automodTriggersToday %></div>
+        <div class="text-[11px] text-[#71717A]">Blocked violations</div>
       </div>
 
-      <!-- Top Active User -->
-      <div class="relative overflow-hidden bg-[#0D1117] border border-white/6 rounded-2xl p-5">
-        <div class="absolute left-0 inset-y-0 w-[3px] bg-gradient-to-b from-amber-500 to-amber-700 rounded-r"></div>
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Top XP Leader</span>
-          <div class="w-10 h-10 rounded-xl bg-yellow-500/10 border border-yellow-500/20 text-yellow-400 flex items-center justify-center">
-            <i data-lucide="crown" class="w-5 h-5"></i>
-          </div>
+      <div class="surface-card p-4 space-y-1">
+        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+          <span>Top XP Leader</span>
+          <i data-lucide="award" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-xl font-bold text-white mt-3 truncate"><%= topUser ? topUser.name : 'No active users' %></div>
-        <div class="text-xs text-slate-400 mt-1">
-          <%= topUser ? `Level ${topUser.level} • ${topUser.xp.toLocaleString()} XP` : 'Waiting for chat' %>
+        <div class="text-base font-semibold text-[#FAFAFA] truncate pt-0.5"><%= topUser ? topUser.name : 'No active users' %></div>
+        <div class="text-[11px] text-[#A1A1AA] font-mono">
+          <%= topUser ? `Lv.${topUser.level} · ${topUser.xp.toLocaleString()} XP` : 'Waiting for messages' %>
         </div>
       </div>
     </div>
 
-    <!-- Chart.js 7-Day Activity Analytics -->
-    <div class="rounded-2xl bg-[#0D1117] border border-white/5 p-6 space-y-4">
+    <!-- 7-Day Activity Analytics -->
+    <div class="surface-card p-5 space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-sm font-semibold text-white">Server Activity (Last 7 Days)</h2>
-          <p class="text-xs text-slate-500">Real-time message traffic and member XP progression.</p>
+          <h2 class="text-sm font-semibold text-[#FAFAFA]">Server Activity (7 Days)</h2>
+          <p class="text-xs text-[#71717A]">Message volume and earned XP distribution.</p>
         </div>
-        <span class="text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-          Live Tracking
-        </span>
+        <span class="badge font-mono text-[10px]">LIVE</span>
       </div>
-
-      <div class="h-72 w-full">
+      <div class="h-64 w-full">
         <canvas id="activityChart"></canvas>
       </div>
     </div>
 
-    <!-- Recent Audit Logs Table -->
-    <div class="rounded-2xl bg-[#0D1117] border border-white/5 overflow-hidden">
-      <div class="flex items-center justify-between border-b border-white/5 px-6 py-4">
+    <!-- Audit Logs -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
         <div>
-          <h2 class="text-sm font-semibold text-white">Recent Server Audit Events</h2>
-          <p class="text-xs text-slate-500">Chronological log of moderation actions, member joins, and automod events.</p>
+          <h2 class="text-sm font-semibold text-[#FAFAFA]">Recent Audit Events</h2>
+          <p class="text-xs text-[#71717A]">Moderation events, joins, and AutoMod detections.</p>
         </div>
-        <span class="text-[11px] font-semibold text-slate-400 bg-white/5 border border-white/6 px-2.5 py-0.5 rounded-full"><%= recentLogs.length %> Events</span>
+        <span class="badge font-mono tabular-nums"><%= recentLogs.length %> Events</span>
       </div>
 
       <% if (recentLogs.length === 0) { %>
-        <div class="text-center py-10 text-slate-500 text-sm px-6">
-          No audit logs recorded for this server yet.
-        </div>
+        <div class="p-8 text-center text-xs text-[#71717A]">No audit events recorded yet.</div>
       <% } else { %>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
+          <table class="w-full text-left text-xs">
             <thead>
-              <tr class="text-xs text-slate-500 border-b border-white/5">
-                <th class="py-2.5 px-5">Event</th>
-                <th class="py-2.5 px-5">Description</th>
-                <th class="py-2.5 px-5">Timestamp</th>
+              <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+                <th class="py-2.5 px-4 font-medium">Event</th>
+                <th class="py-2.5 px-4 font-medium">Details</th>
+                <th class="py-2.5 px-4 font-medium text-right">Timestamp</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody class="divide-y divide-[#27272A]">
               <% recentLogs.forEach(log => { %>
-                <tr class="hover:bg-white/[0.02] transition border-b border-white/4 last:border-0">
-                  <td class="py-3 px-5">
-                    <span class="text-[11px] font-semibold font-mono px-2.5 py-0.5 rounded-full bg-blurple/10 text-blurple border border-blurple/20">
-                      <%= log.type %>
-                    </span>
-                  </td>
-                  <td class="py-3 px-5 text-slate-300 font-medium"><%= log.description %></td>
-                  <td class="py-3 px-5 text-slate-500 text-xs whitespace-nowrap">
+                <tr class="hover:bg-[#18181B]/40">
+                  <td class="py-2.5 px-4 font-mono text-[11px] text-[#FAFAFA]"><%= log.type %></td>
+                  <td class="py-2.5 px-4 text-[#A1A1AA]"><%= log.description %></td>
+                  <td class="py-2.5 px-4 text-right font-mono text-[11px] text-[#71717A] tabular-nums whitespace-nowrap">
                     <%= new Date(log.timestamp).toLocaleString() %>
                   </td>
                 </tr>
@@ -140,8 +115,9 @@
         </div>
       <% } %>
     </div>
-  </main>
-</div>
+
+  </div>
+</main>
 
 <script src="/js/charts.js"></script>
 <script>
@@ -153,4 +129,4 @@
   });
 </script>
 
-<%- include('partials/footer') %>
+<%- include('partials/footer', { showSidebar: true }) %>

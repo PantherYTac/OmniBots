@@ -322,6 +322,8 @@ class BotManager {
         status: meta ? meta.status : (b.status || 'stopped'),
         hasIntentError: meta ? meta.hasIntentError : false,
         intentErrorMessage: meta ? meta.intentErrorMessage : null,
+        startedAt: meta ? meta.startedAt : (b.updatedAt || Date.now()),
+        ping: liveClient?.ws?.ping >= 0 ? Math.round(liveClient.ws.ping) : null,
         guildsCount: liveClient ? liveClient.guilds.cache.size : (b.guildsCount || 0),
         usersCount: liveClient ? liveClient.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0) : (b.usersCount || 0)
       };

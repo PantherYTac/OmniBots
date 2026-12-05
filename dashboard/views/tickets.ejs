@@ -1,12 +1,12 @@
 <%- include('partials/head', { title: `${guild.name} • Support Ticket Studio` }) %>
-<%- include('partials/navbar') %>
+<%- include('partials/navbar', { showSidebar: true }) %>
 
-<div class="flex-1 flex">
-  <%- include('partials/sidebar', { tab: 'tickets', guild }) %>
+<%- include('partials/sidebar', { tab: 'tickets', guild }) %>
 
-  <main class="flex-1 p-6 sm:p-10 space-y-8 overflow-y-auto max-w-6xl">
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
     <!-- Header Banner -->
-    <div class="border-b border-[#1E2538] pb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div class="border-b border-[#27272A] pb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
         <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-3">
           <i data-lucide="ticket" class="w-8 h-8 text-blurple"></i>
@@ -16,11 +16,11 @@
       </div>
 
       <div class="flex items-center gap-3">
-        <button type="button" id="open-new-cat-btn" class="px-4 py-2 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold shadow-md shadow-blurple/20 flex items-center gap-2 transition">
+        <button type="button" id="open-new-cat-btn" class="px-4 py-2 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold  flex items-center gap-2 transition">
           <i data-lucide="plus-circle" class="w-4 h-4"></i>
           <span>New Category</span>
         </button>
-        <button type="button" id="open-new-panel-btn" class="px-4 py-2 rounded-xl bg-[#1E2538] hover:bg-[#283248] text-white text-xs font-bold border border-[#2B354C] flex items-center gap-2 transition">
+        <button type="button" id="open-new-panel-btn" class="px-4 py-2 rounded-xl bg-[#18181B] hover:bg-[#283248] text-white text-xs font-bold border border-[#27272A] flex items-center gap-2 transition">
           <i data-lucide="layout" class="w-4 h-4 text-cyan-accent"></i>
           <span>Design Panel</span>
         </button>
@@ -29,8 +29,8 @@
 
     <% const tickets = settings.tickets || {}; %>
     <!-- 1. System Defaults Form -->
-    <form action="/api/guilds/<%= guild.id %>/tickets" method="POST" class="ajax-save-form glass-card p-6 space-y-6">
-      <div class="flex items-center justify-between border-b border-[#1E2538] pb-4">
+    <form action="/api/guilds/<%= guild.id %>/tickets" method="POST" class="ajax-save-form surface-card p-6 space-y-6">
+      <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center gap-2">
             <i data-lucide="settings" class="w-5 h-5 text-blurple"></i>
@@ -38,7 +38,7 @@
           </h2>
           <p class="text-xs text-slate-400">Fallback support role and transcript log channel across all categories.</p>
         </div>
-        <button type="submit" class="bg-blurple hover:bg-blurple-hover text-white text-xs font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 shadow-md shadow-blurple/20">
+        <button type="submit" class="bg-blurple hover:bg-blurple-hover text-white text-xs font-bold px-4 py-2 rounded-xl transition flex items-center gap-1.5 ">
           <i data-lucide="save" class="w-3.5 h-3.5"></i>
           <span>Save System Settings</span>
         </button>
@@ -47,7 +47,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Default Support Staff Role</label>
-          <select name="supportRoleId" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-blurple text-sm">
+          <select name="supportRoleId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-blurple text-sm">
             <option value="">No role (Admins only)</option>
             <% roles.forEach(r => { %>
               <option value="<%= r.id %>" <%= tickets.supportRoleId === r.id ? 'selected' : '' %>>@<%= r.name %></option>
@@ -57,7 +57,7 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Default Category (Discord)</label>
-          <select name="categoryId" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-blurple text-sm">
+          <select name="categoryId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-blurple text-sm">
             <option value="">Root Server Level (No Category)</option>
             <% categories.forEach(cat => { %>
               <option value="<%= cat.id %>" <%= tickets.categoryId === cat.id ? 'selected' : '' %>><%= cat.name %></option>
@@ -67,7 +67,7 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">HTML Transcript Log Channel</label>
-          <select name="logChannelId" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-blurple text-sm">
+          <select name="logChannelId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-blurple text-sm">
             <option value="">No channel</option>
             <% channels.forEach(ch => { %>
               <option value="<%= ch.id %>" <%= tickets.logChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
@@ -78,8 +78,8 @@
     </form>
 
     <!-- 2. Department Categories Studio -->
-    <div class="glass-card p-6 space-y-6">
-      <div class="flex items-center justify-between border-b border-[#1E2538] pb-4">
+    <div class="surface-card p-6 space-y-6">
+      <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center gap-2">
             <i data-lucide="layers" class="w-5 h-5 text-cyan-accent"></i>
@@ -92,11 +92,11 @@
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         <% ticketCategories.forEach(cat => { %>
-          <div class="p-5 rounded-2xl bg-[#0B0E14] border border-[#1E2538] hover:border-[#2B354C] transition flex flex-col justify-between space-y-4">
+          <div class="p-5 rounded-2xl bg-[#09090B] border border-[#27272A] hover:border-[#27272A] transition flex flex-col justify-between space-y-4">
             <div class="space-y-3">
               <div class="flex items-start justify-between gap-2">
                 <div class="flex items-center gap-2.5">
-                  <span class="text-2xl"><%= cat.emoji || '🎫' %></span>
+                  <span class="w-7 h-7 rounded bg-[#18181B] border border-[#27272A] flex items-center justify-center text-[#A1A1AA]"><i data-lucide="ticket" class="w-4 h-4"></i></span>
                   <div>
                     <h3 class="text-white font-bold text-sm"><%= cat.name %></h3>
                     <span class="text-[11px] font-mono text-slate-500"><%= cat.id %></span>
@@ -117,15 +117,15 @@
 
               <p class="text-xs text-slate-400 line-clamp-2"><%= cat.description || 'No description provided.' %></p>
 
-              <div class="text-[11px] space-y-1 text-slate-500 border-t border-[#1E2538] pt-2">
+              <div class="text-[11px] space-y-1 text-slate-500 border-t border-[#27272A] pt-2">
                 <div>Naming: <span class="font-mono text-slate-300"><%= cat.channelNamePattern || 'ticket-{category}-{username}' %></span></div>
                 <div>Questions: <span class="font-bold text-cyan-accent"><%= (cat.modalQuestions || []).length %> pre-open</span></div>
                 <div>Max Open: <span class="font-bold text-white"><%= cat.maxOpenPerUser || 1 %></span></div>
               </div>
             </div>
 
-            <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#1E2538]">
-              <button type="button" class="edit-cat-btn px-3 py-1.5 rounded-lg bg-[#131823] hover:bg-[#1E2538] text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5" data-cat='<%- JSON.stringify(cat).replace(/\x27/g, "&apos;") %>'>
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#27272A]">
+              <button type="button" class="edit-cat-btn px-3 py-1.5 rounded-lg bg-[#111113] hover:bg-[#18181B] text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5" data-cat='<%- JSON.stringify(cat).replace(/\x27/g, "&apos;") %>'>
                 <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                 <span>Edit</span>
               </button>
@@ -140,8 +140,8 @@
     </div>
 
     <!-- 3. Ticket Panels & Live Publisher Studio -->
-    <div class="glass-card p-6 space-y-6">
-      <div class="flex items-center justify-between border-b border-[#1E2538] pb-4">
+    <div class="surface-card p-6 space-y-6">
+      <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center gap-2">
             <i data-lucide="layout" class="w-5 h-5 text-blurple"></i>
@@ -159,7 +159,7 @@
       <% } else { %>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <% ticketPanels.forEach(panel => { %>
-            <div class="p-5 rounded-2xl bg-[#0B0E14] border border-[#1E2538] space-y-4 flex flex-col justify-between">
+            <div class="p-5 rounded-2xl bg-[#09090B] border border-[#27272A] space-y-4 flex flex-col justify-between">
               <div class="space-y-3">
                 <div class="flex items-center justify-between">
                   <h3 class="text-white font-bold text-sm"><%= panel.panelEmbed?.title || 'Support Desk' %></h3>
@@ -181,7 +181,7 @@
                 <% } %>
               </div>
 
-              <div class="flex items-center justify-between pt-3 border-t border-[#1E2538] gap-2">
+              <div class="flex items-center justify-between pt-3 border-t border-[#27272A] gap-2">
                 <button type="button" class="publish-panel-btn px-3 py-1.5 rounded-lg bg-blurple hover:bg-blurple-hover text-white text-xs font-bold transition flex items-center gap-1.5" data-id="<%= panel.id %>">
                   <i data-lucide="send" class="w-3.5 h-3.5"></i>
                   <span>Publish to Discord</span>
@@ -199,8 +199,8 @@
     </div>
 
     <!-- 4. Saved Support Tickets & HTML Transcripts Table -->
-    <div class="glass-card p-6 space-y-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#1E2538] pb-4">
+    <div class="surface-card p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#27272A] pb-4">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center gap-2">
             <i data-lucide="archive" class="w-5 h-5 text-cyan-accent"></i>
@@ -209,7 +209,7 @@
           <p class="text-xs text-slate-400">View real-time status and read saved HTML conversation transcripts in your browser.</p>
         </div>
         <div class="flex items-center gap-3">
-          <input type="text" id="ticket-search-input" placeholder="Search by User or Ticket ID..." class="bg-[#0B0E14] border border-[#1E2538] rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blurple w-56">
+          <input type="text" id="ticket-search-input" placeholder="Search by User or Ticket ID..." class="bg-[#09090B] border border-[#27272A] rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blurple w-56">
         </div>
       </div>
 
@@ -221,7 +221,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-left text-sm" id="tickets-table">
             <thead>
-              <tr class="text-xs text-slate-400 border-b border-[#1E2538]">
+              <tr class="text-xs text-slate-400 border-b border-[#27272A]">
                 <th class="py-3 px-4">Ticket ID</th>
                 <th class="py-3 px-4">Opener</th>
                 <th class="py-3 px-4">Department</th>
@@ -271,13 +271,13 @@
         </div>
       <% } %>
     </div>
-  </main>
-</div>
+    </div>
+</main>
 
 <!-- MODAL: ADD / EDIT TICKET CATEGORY -->
-<div id="cat-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-  <div class="glass-card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
-    <div class="flex items-center justify-between border-b border-[#1E2538] pb-4">
+<div id="cat-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
+    <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
       <h3 class="text-lg font-bold text-white flex items-center gap-2" id="cat-modal-title">
         <i data-lucide="folder-plus" class="w-5 h-5 text-blurple"></i>
         <span>Configure Support Category</span>
@@ -291,23 +291,23 @@
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div class="sm:col-span-1">
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Emoji</label>
-          <input type="text" id="cat-emoji" name="emoji" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="🎫" value="🎫">
+          <input type="text" id="cat-emoji" name="emoji" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="tag" value="">
         </div>
         <div class="sm:col-span-3">
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Department Name</label>
-          <input type="text" id="cat-name" name="name" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="General Support" required>
+          <input type="text" id="cat-name" name="name" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="General Support" required>
         </div>
       </div>
 
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Description</label>
-        <textarea id="cat-desc" name="description" rows="2" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="Help with general server questions and assistance"></textarea>
+        <textarea id="cat-desc" name="description" rows="2" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="Help with general server questions and assistance"></textarea>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Button Color Style</label>
-          <select id="cat-button-color" name="buttonColor" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm">
+          <select id="cat-button-color" name="buttonColor" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
             <option value="Primary">Blurple (Primary)</option>
             <option value="Success">Green (Success)</option>
             <option value="Secondary">Gray (Secondary)</option>
@@ -316,7 +316,7 @@
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Discord Category</label>
-          <select id="cat-discord-cat" name="discordCategoryId" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm">
+          <select id="cat-discord-cat" name="discordCategoryId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
             <option value="">Default Category</option>
             <% categories.forEach(cat => { %>
               <option value="<%= cat.id %>"><%= cat.name %></option>
@@ -325,18 +325,18 @@
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Max Open per User</label>
-          <input type="number" id="cat-max-open" name="maxOpenPerUser" min="1" max="5" value="1" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm">
+          <input type="number" id="cat-max-open" name="maxOpenPerUser" min="1" max="5" value="1" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
         </div>
       </div>
 
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Channel Name Pattern</label>
-        <input type="text" id="cat-pattern" name="channelNamePattern" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" value="ticket-{category}-{username}-{count}">
+        <input type="text" id="cat-pattern" name="channelNamePattern" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" value="ticket-{category}-{username}-{count}">
         <span class="text-[11px] text-slate-500">Variables: {category}, {username}, {count}</span>
       </div>
 
       <!-- Pre-Ticket Questions Builder -->
-      <div class="border-t border-[#1E2538] pt-4 space-y-3">
+      <div class="border-t border-[#27272A] pt-4 space-y-3">
         <div class="flex items-center justify-between">
           <label class="text-xs font-semibold text-white uppercase tracking-wider">Pre-Open Questions (Discord Modal, Max 5)</label>
           <button type="button" id="add-q-btn" class="text-xs text-blurple hover:underline font-bold flex items-center gap-1">
@@ -346,18 +346,18 @@
         <div id="questions-container" class="space-y-3"></div>
       </div>
 
-      <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#1E2538]">
-        <button type="button" id="cancel-cat-btn" class="px-4 py-2 rounded-xl bg-[#131823] hover:bg-[#1E2538] text-white text-xs font-semibold">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold shadow-md shadow-blurple/20">Save Category</button>
+      <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#27272A]">
+        <button type="button" id="cancel-cat-btn" class="px-4 py-2 rounded-xl bg-[#111113] hover:bg-[#18181B] text-white text-xs font-semibold">Cancel</button>
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold ">Save Category</button>
       </div>
     </form>
   </div>
 </div>
 
 <!-- MODAL: DESIGN / PUBLISH TICKET PANEL -->
-<div id="panel-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-  <div class="glass-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
-    <div class="flex items-center justify-between border-b border-[#1E2538] pb-4">
+<div id="panel-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
+    <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
       <h3 class="text-lg font-bold text-white flex items-center gap-2">
         <i data-lucide="layout" class="w-5 h-5 text-cyan-accent"></i>
         <span>Design Support Ticket Panel</span>
@@ -368,53 +368,53 @@
     <form id="panel-form" class="space-y-4">
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Panel Title</label>
-        <input type="text" id="panel-title" name="title" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" value="🎫 Server Support Desk" required>
+        <input type="text" id="panel-title" name="title" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" value="Server Support Desk" required>
       </div>
 
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Instructions / Description</label>
-        <textarea id="panel-desc" name="description" rows="3" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" required>Need assistance, have questions, or need to report an incident?
+        <textarea id="panel-desc" name="description" rows="3" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" required>Need assistance, have questions, or need to report an incident?
 Click a department below to open a private ticket with our support staff.</textarea>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Selector Style</label>
-          <select id="panel-selector" name="selectorStyle" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm">
+          <select id="panel-selector" name="selectorStyle" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
             <option value="buttons">Interactive Buttons (up to 5)</option>
             <option value="dropdown">Dropdown Select Menu (up to 25)</option>
           </select>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Embed Accent Color</label>
-          <input type="color" id="panel-color" name="color" value="#5865F2" class="w-full h-10 bg-[#0B0E14] border border-[#1E2538] rounded-xl p-1 cursor-pointer">
+          <input type="color" id="panel-color" name="color" value="#5865F2" class="w-full h-10 bg-[#09090B] border border-[#27272A] rounded-xl p-1 cursor-pointer">
         </div>
       </div>
 
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Categories to Include</label>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-2 bg-[#0B0E14] rounded-xl border border-[#1E2538]">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-2 bg-[#09090B] rounded-xl border border-[#27272A]">
           <% ticketCategories.forEach(cat => { %>
-            <label class="flex items-center gap-2 text-xs text-slate-300 p-1.5 hover:bg-[#131823] rounded-lg cursor-pointer">
+            <label class="flex items-center gap-2 text-xs text-slate-300 p-1.5 hover:bg-[#111113] rounded-lg cursor-pointer">
               <input type="checkbox" name="categoryIds" value="<%= cat.id %>" checked class="rounded border-slate-700 text-blurple focus:ring-0">
-              <span><%= cat.emoji || '🎫' %> <%= cat.name %></span>
+              <span><%= cat.name %></span>
             </label>
           <% }); %>
         </div>
       </div>
 
-      <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#1E2538]">
-        <button type="button" id="cancel-panel-btn" class="px-4 py-2 rounded-xl bg-[#131823] hover:bg-[#1E2538] text-white text-xs font-semibold">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold shadow-md shadow-blurple/20">Save Panel</button>
+      <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#27272A]">
+        <button type="button" id="cancel-panel-btn" class="px-4 py-2 rounded-xl bg-[#111113] hover:bg-[#18181B] text-white text-xs font-semibold">Cancel</button>
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold ">Save Panel</button>
       </div>
     </form>
   </div>
 </div>
 
 <!-- MODAL: PUBLISH PANEL TO DISCORD CHANNEL -->
-<div id="publish-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-  <div class="glass-card w-full max-w-md p-6 space-y-5">
-    <div class="flex items-center justify-between border-b border-[#1E2538] pb-4">
+<div id="publish-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-md p-6 space-y-5">
+    <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
       <h3 class="text-lg font-bold text-white flex items-center gap-2">
         <i data-lucide="send" class="w-5 h-5 text-blurple"></i>
         <span>Publish Panel to Discord</span>
@@ -427,7 +427,7 @@ Click a department below to open a private ticket with our support staff.</texta
 
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Select Target Channel</label>
-        <select id="publish-channel" name="channelId" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-xl px-4 py-2.5 text-white text-sm" required>
+        <select id="publish-channel" name="channelId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" required>
           <% channels.forEach(ch => { %>
             <option value="<%= ch.id %>"># <%= ch.name %></option>
           <% }); %>
@@ -435,9 +435,9 @@ Click a department below to open a private ticket with our support staff.</texta
         <p class="text-[11px] text-slate-500 mt-1">The bot will send the interactive ticket embed and buttons into this channel.</p>
       </div>
 
-      <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#1E2538]">
-        <button type="button" id="cancel-publish-btn" class="px-4 py-2 rounded-xl bg-[#131823] text-white text-xs font-semibold">Cancel</button>
-        <button type="submit" id="confirm-publish-btn" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold shadow-md shadow-blurple/20 flex items-center gap-1.5">
+      <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#27272A]">
+        <button type="button" id="cancel-publish-btn" class="px-4 py-2 rounded-xl bg-[#111113] text-white text-xs font-semibold">Cancel</button>
+        <button type="submit" id="confirm-publish-btn" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold  flex items-center gap-1.5">
           <i data-lucide="send" class="w-3.5 h-3.5"></i>
           <span>Publish Now</span>
         </button>
@@ -457,15 +457,15 @@ document.addEventListener('DOMContentLoaded', () => {
     container.innerHTML = '';
     questionsList.forEach((q, idx) => {
       const div = document.createElement('div');
-      div.className = 'p-3 rounded-xl bg-[#131823] border border-[#1E2538] space-y-2';
+      div.className = 'p-3 rounded-xl bg-[#111113] border border-[#27272A] space-y-2';
       div.innerHTML = `
         <div class="flex items-center justify-between">
           <span class="text-xs font-bold text-slate-300">Question ${idx + 1}</span>
           <button type="button" class="text-red-400 hover:text-red-300 text-xs font-semibold" onclick="removeQuestion(${idx})">Remove</button>
         </div>
-        <input type="text" class="w-full bg-[#0B0E14] border border-[#1E2538] rounded-lg px-3 py-1.5 text-xs text-white" placeholder="Question prompt (e.g. What is your issue?)" value="${q.label || ''}" onchange="updateQuestionLabel(${idx}, this.value)">
+        <input type="text" class="w-full bg-[#09090B] border border-[#27272A] rounded-lg px-3 py-1.5 text-xs text-white" placeholder="Question prompt (e.g. What is your issue?)" value="${q.label || ''}" onchange="updateQuestionLabel(${idx}, this.value)">
         <div class="flex items-center gap-3">
-          <select class="bg-[#0B0E14] border border-[#1E2538] rounded-lg px-2 py-1 text-xs text-white" onchange="updateQuestionStyle(${idx}, this.value)">
+          <select class="bg-[#09090B] border border-[#27272A] rounded-lg px-2 py-1 text-xs text-white" onchange="updateQuestionStyle(${idx}, this.value)">
             <option value="paragraph" ${q.style === 'paragraph' ? 'selected' : ''}>Paragraph (Multi-line)</option>
             <option value="short" ${q.style === 'short' ? 'selected' : ''}>Short (Single-line)</option>
           </select>
@@ -501,7 +501,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function showCatModal(cat = null) {
     document.getElementById('cat-id').value = cat ? cat.id : '';
-    document.getElementById('cat-emoji').value = cat ? cat.emoji : '🎫';
+    document.getElementById('cat-emoji').value = cat ? (cat.emoji || '') : '';
     document.getElementById('cat-name').value = cat ? cat.name : '';
     document.getElementById('cat-desc').value = cat ? (cat.description || '') : '';
     document.getElementById('cat-button-color').value = cat ? (cat.buttonColor || 'Primary') : 'Primary';
@@ -693,4 +693,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
-<%- include('partials/footer') %>
+<%- include('partials/footer', { showSidebar: true }) %>

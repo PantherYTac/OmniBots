@@ -1,0 +1,127 @@
+/**
+ * Welcome & Farewell Direct Message (DM) Helper
+ * Supports Plain Text and Custom Embeds with up to 2 quick-link buttons.
+ * Silently traps Discord API Error 50007 (closed DMs) and increments dm_blocked_count.
+ */
+
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { db } = require('../../shared');
+const logger = require('../../shared/utils/logger');
+
+/**
+ * Format template variables consistently across Welcome and Farewell DMs
+ */
+function formatGreetingPlaceholders(template, member) {
+  if (!template || typeof template !== 'string') return '';
+  const username = member?.user?.username || 'Member';
+  const tag = member?.user?.tag || username;
+  const serverName = member?.guild?.name || 'this server';
+  const memberCount = member?.guild?.memberCount != null ? String(member.guild.memberCount) : '0';
+
+  return template
+    .replace(/\{user\.name\}/g, username)
+    .replace(/\{user\.tag\}/g, tag)
+    .replace(/\{user\}/g, username)
+    .replace(/\{server\.name\}/g, serverName)
+    .replace(/\{server\}/g, serverName)
+    .replace(/\{member\.count\}/g, memberCount)
+    .replace(/\{member_count\}/g, memberCount);
+}
+
+/**
+ * Build DM message payload (text or custom embed + optional quick-link buttons)
+ */
+function buildGreetingDmPayload(cfg, member) {
+  if (!cfg || !cfg.dmEnabled) return null;
+
+  const dmType = cfg.dmType === 'embed' ? 'embed' : 'text';
+  if (dmType === 'text') {
+    const content = formatGreetingPlaceholders(cfg.dmText || 'Welcome {user.name} to {server.name}.', member).trim();
+    if (!content) return null;
+    return { content };
+  }
+
+  const embedCfg = cfg.dmEmbed || {};
+  const title = formatGreetingPlaceholders(embedCfg.title || 'Welcome to {server.name}', member).trim();
+  const description = formatGreetingPlaceholders(embedCfg.description || 'Glad to have you here, {user.name}.', member).trim();
+  const footerText = formatGreetingPlaceholders(embedCfg.footer || '', member).trim();
+
+  let colorInt = 0x6366F1;
+  if (embedCfg.color && typeof embedCfg.color === 'string') {
+    const parsed = parseInt(embedCfg.color.replace('#', ''), 16);
+    if (!Number.isNaN(parsed)) colorInt = parsed;
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor(colorInt)
+    .setTimestamp();
+
+  if (title) embed.setTitle(title.slice(0, 256));
+  if (description) embed.setDescription(description.slice(0, 4096));
+  if (footerText) embed.setFooter({ text: footerText.slice(0, 2048) });
+  if (member?.guild?.iconURL) {
+    const icon = member.guild.iconURL({ size: 128 });
+    if (icon) embed.setThumbnail(icon);
+  }
+
+  const payload = { embeds: [embed] };
+
+  // Up to 2 quick-link buttons
+  const rawButtons = Array.isArray(embedCfg.buttons) ? embedCfg.buttons : [];
+  const validButtons = rawButtons
+    .filter(b => b && b.label && b.url && /^https?:\/\//i.test(String(b.url).trim()))
+    .slice(0, 2)
+    .map(b =>
+      new ButtonBuilder()
+        .setStyle(ButtonStyle.Link)
+        .setLabel(String(b.label).trim().slice(0, 80))
+        .setURL(String(b.url).trim())
+    );
+
+  if (validButtons.length > 0) {
+    payload.components = [new ActionRowBuilder().addComponents(validButtons)];
+  }
+
+  return payload;
+}
+
+/**
+ * Send Welcome or Farewell DM safely.
+ * Silently ignores Discord API Error 50007 and tracks dm_blocked_count.
+ */
+async function sendMemberGreetingDM(member, guildSettings, kind = 'welcome') {
+  try {
+    if (!member || !member.user || member.user.bot || !guildSettings) {
+      return { sent: false, skipped: true };
+    }
+
+    const section = kind === 'farewell' ? guildSettings.farewell : guildSettings.welcome;
+    if (!section || !section.dmEnabled) {
+      return { sent: false, skipped: true };
+    }
+
+    const payload = buildGreetingDmPayload(section, member);
+    if (!payload) {
+      return { sent: false, skipped: true };
+    }
+
+    await member.send(payload);
+    return { sent: true, blocked: false };
+  } catch (err) {
+    // Discord API error 50007: Cannot send messages to this user (closed DMs)
+    if (err && (err.code === 50007 || err.status === 403 || String(err.message || '').includes('50007'))) {
+      if (member?.guild?.id) {
+        await db.guilds.incrementDmBlocked(member.guild.id, kind).catch(() => {});
+      }
+      return { sent: false, blocked: true, code: 50007 };
+    }
+    logger.warn(`Unexpected non-fatal DM delivery error for user ${member?.id}: ${err?.message || 'unknown'}`, 'DM_GREETING');
+    return { sent: false, blocked: false, error: err?.message };
+  }
+}
+
+module.exports = {
+  formatGreetingPlaceholders,
+  buildGreetingDmPayload,
+  sendMemberGreetingDM
+};

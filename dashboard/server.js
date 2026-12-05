@@ -19,10 +19,10 @@ const session = require('express-session');
 const cookieParser = require('cookie-parser');
 const cors = require('cors');
 
-const { db } = require('../shared');
+const { db, setupState } = require('../shared');
 const config = require('../shared/config');
 const logger = require('../shared/utils/logger');
-const { initAdminCredentials } = require('./middleware/auth');
+const { initAdminCredentials, setupGuardMiddleware } = require('./middleware/auth');
 const DatabaseSessionStore = require('./middleware/sessionStore');
 
 // Express App Initialization
@@ -72,17 +72,51 @@ app.use(session({
   }
 }));
 
-// Global Template Locals
-app.use((req, res, next) => {
+// Global Template Locals (including Fleet Bots & Guilds for Sidebar Switchers + Panel Name)
+app.use(async (req, res, next) => {
   res.locals.user = req.session?.user || null;
   res.locals.isAdmin = req.session?.isAdmin === true;
   res.locals.currentPath = req.path;
+  res.locals.panelName = setupState.getPanelName();
+  res.locals.aimSetuUrl = 'https://bot.aimsetu.com';
+  res.locals.fleetBots = [];
+  res.locals.fleetGuilds = [];
+  res.locals.selectedBotId = req.query.bot || req.cookies?.omnibots_active_bot || 'primary';
+  res.locals.selectedBot = null;
+  res.locals.fallbackGuildId = '';
+
+  if (req.path === '/health' || req.path.startsWith('/css/') || req.path.startsWith('/js/') || req.path.startsWith('/images/')) {
+    return next();
+  }
+
+  try {
+    if (req.session?.isAdmin === true) {
+      const { botManager } = require('../bot/BotManager');
+      const { getBotGuilds } = require('./middleware/botClient');
+      const bots = await botManager.listBots().catch(() => []);
+      res.locals.fleetBots = bots;
+      res.locals.selectedBot = bots.find(b => b.id === res.locals.selectedBotId) || bots[0] || null;
+      if (res.locals.selectedBot) {
+        res.locals.selectedBotId = res.locals.selectedBot.id;
+      }
+
+      const guilds = await getBotGuilds().catch(() => []);
+      res.locals.fleetGuilds = guilds;
+      if (guilds.length > 0) {
+        res.locals.fallbackGuildId = guilds[0].id;
+      }
+    }
+  } catch {}
   next();
 });
 
+// Global Setup Guard Middleware (redirects to /setup until setupCompleted === true; locks /setup after)
+app.use(setupGuardMiddleware);
+
 // Mount Routes
+app.use('/', require('./routes/setup'));     // /setup, /api/setup/*
 app.use('/', require('./routes/auth'));      // /login, /logout, /auth/discord
-app.use('/', require('./routes/index'));     // /, /servers, /health, /leaderboard, /transcript
+app.use('/', require('./routes/index'));     // /, /servers, /health, /leaderboard, /transcript, /premium-preview/*
 app.use('/dashboard', require('./routes/servers'));
 app.use('/dashboard', require('./routes/manage'));
 app.use('/api', require('./routes/api'));
@@ -116,34 +150,42 @@ process.on('uncaughtException', (err) => {
 });
 
 // Server Starter
-async function startDashboard() {
+async function startDashboard(options = {}) {
   try {
     const PORT = parseInt(process.env.PORT, 10) || 3000;
     const HOST = '0.0.0.0'; // Essential for Hostinger reverse proxy routing
+    const shouldRunBotWorker =
+      !options.skipBotInit &&
+      process.env.RUN_BOT_WORKER !== 'false' &&
+      (process.env.APP_MODE || '').toLowerCase() !== 'dashboard';
 
     // 1. Start Express HTTP Server FIRST so the website is immediately accessible
     const server = app.listen(PORT, HOST, () => {
       logger.success(`OmniBots Web Dashboard online and listening on ${HOST}:${PORT}`, 'HOSTINGER_DASHBOARD');
       logger.info(`Master Admin Login Gate active at http://${HOST}:${PORT}/login`, 'HOSTINGER_DASHBOARD');
-      logger.info(`Hostinger Entrypoint: dashboard/server.js ready`, 'HOSTINGER_DASHBOARD');
+      logger.info(`Hostinger Entrypoint: dashboard/server.js ready (worker=${shouldRunBotWorker})`, 'HOSTINGER_DASHBOARD');
     });
 
     // 2. Initialize Database & Bot Fleet asynchronously in the background
     (async () => {
       try {
         await db.init();
-        initAdminCredentials();
+        await initAdminCredentials();
         logger.success('Shared database and Master Admin initialized.', 'STARTUP');
       } catch (dbErr) {
         logger.error('Non-fatal error during database initialization:', dbErr, 'STARTUP');
       }
 
-      try {
-        const { botManager } = require('../bot/BotManager');
-        await botManager.init();
-        logger.success('BotManager fleet initialization completed.', 'STARTUP');
-      } catch (botErr) {
-        logger.error('Non-fatal error during BotManager fleet initialization:', botErr, 'STARTUP');
+      if (shouldRunBotWorker) {
+        try {
+          const { botManager } = require('../bot/BotManager');
+          await botManager.init();
+          logger.success('BotManager fleet initialization completed.', 'STARTUP');
+        } catch (botErr) {
+          logger.error('Non-fatal error during BotManager fleet initialization:', botErr, 'STARTUP');
+        }
+      } else {
+        logger.info('Running in Dashboard-Only mode (RUN_BOT_WORKER=false); skipping in-process bot gateway startup.', 'STARTUP');
       }
     })();
 
@@ -156,7 +198,13 @@ async function startDashboard() {
 
 // Auto-start if executed directly (e.g. node dashboard/server.js)
 if (require.main === module) {
-  startDashboard();
+  const runDash = process.env.RUN_DASHBOARD !== 'false';
+  if (runDash) {
+    startDashboard();
+  } else {
+    const { startBot } = require('../bot/index');
+    startBot();
+  }
 }
 
 module.exports = { app, startDashboard };
