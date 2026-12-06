@@ -10,23 +10,25 @@
   function navClass(tabName) {
     const active = currentTab === tabName;
     return active
-      ? 'flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium bg-[#10B981]/12 text-[#FAFAFA] border border-[#10B981]/30 transition-colors'
-      : 'flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#171A21] border border-transparent transition-colors';
+      ? 'flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium theme-nav-active transition-colors'
+      : 'flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium theme-nav-item transition-colors';
   }
+  const sidebarBrandTitle = (typeof panelName !== 'undefined' && panelName) ? panelName : 'OmniBots';
+  const sidebarLogoUrl = (typeof customLogoUrl !== 'undefined' && customLogoUrl) ? customLogoUrl : '/images/logo.svg';
 %>
 
 <!-- Mobile Drawer Backdrop -->
 <div id="sidebar-backdrop" onclick="closeSidebarDrawer()" class="fixed inset-0 bg-black/70 z-40 hidden lg:hidden"></div>
 
 <!-- Fixed Left Sidebar (240px Desktop, Slide-over Drawer Mobile) -->
-<aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-60 bg-[#101217] border-r border-white/[0.08] flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-150 ease-out">
+<aside id="app-sidebar" class="fixed inset-y-0 left-0 z-50 w-60 theme-sidebar flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-150 ease-out">
 
   <!-- Brand Header -->
-  <div class="h-12 px-4 border-b border-white/[0.08] flex items-center justify-between flex-shrink-0">
+  <div class="h-12 px-4 border-b border-[var(--border-subtle)] flex items-center justify-between flex-shrink-0">
     <a href="/dashboard/bots" class="flex items-center gap-2 min-w-0">
-      <img src="/images/logo.svg" alt="OmniBots" class="h-6 w-auto flex-shrink-0">
-      <% if (typeof panelName !== 'undefined' && panelName && panelName !== 'OmniBots') { %>
-        <span class="text-xs font-semibold tracking-tight text-[#FAFAFA] truncate"><%= panelName %></span>
+      <img src="<%= sidebarLogoUrl %>" alt="<%= sidebarBrandTitle %>" class="h-6 w-auto rounded flex-shrink-0">
+      <% if (sidebarBrandTitle !== 'OmniBots' || sidebarLogoUrl !== '/images/logo.svg') { %>
+        <span class="text-xs font-semibold tracking-tight text-[var(--text-primary)] truncate"><%= sidebarBrandTitle %></span>
       <% } %>
     </a>
     <button type="button" onclick="closeSidebarDrawer()" class="lg:hidden p-1 rounded text-[#71717A] hover:text-[#FAFAFA]" aria-label="Close sidebar">
@@ -128,7 +130,7 @@
       <a href="/dashboard/settings" class="<%= navClass('settings') %>">
         <span class="flex items-center gap-2">
           <i data-lucide="settings" class="w-4 h-4 flex-shrink-0"></i>
-          <span>Account &amp; Settings</span>
+          <span>Settings</span>
         </span>
       </a>
     </div>

@@ -2750,6 +2750,17 @@ const db = {
     }
   },
 
+  // 22.1 Persistent Instance Configuration (Branding, Theme, Accent, Discord Meta)
+  instanceConfig: {
+    async get() {
+      return colGet('instanceConfig', 'global', 'instanceConfig');
+    },
+    async set(doc) {
+      await colSet('instanceConfig', 'global', doc, 'instanceConfig');
+      return doc;
+    }
+  },
+
   // 23. Database Backup & Migration Utility
   backup: {
     async exportData() {

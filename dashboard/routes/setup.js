@@ -1,5 +1,5 @@
 /**
- * First-Time Setup Wizard Routes (/setup, /api/setup/test-db, /api/setup/complete)
+ * First-Time Setup Wizard Routes (/setup, /api/setup/validate-token, /api/setup/test-db, /api/setup/complete)
  * Locked permanently by setupGuardMiddleware once setupCompleted === true.
  */
 
@@ -7,7 +7,9 @@ const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
-const { db, setupState } = require('../../shared');
+const { REST, Routes } = require('discord.js');
+const { db, setupState, instanceSettings } = require('../../shared');
+const { encrypt } = require('../../shared/config');
 const { isSetupComplete } = require('../middleware/auth');
 const logger = require('../../shared/utils/logger');
 
@@ -37,7 +39,8 @@ router.get('/setup', async (req, res) => {
 
   return res.render('setup', {
     error: req.query.error ? String(req.query.error) : null,
-    defaultSqlitePath: setupState.getDefaultSqlitePath()
+    defaultSqlitePath: setupState.getDefaultSqlitePath(),
+    themeConfig: instanceSettings.getThemeViewContext()
   });
 });
 
@@ -48,6 +51,46 @@ router.get('/api/setup/status', async (req, res) => {
     setupCompleted: completed,
     driver: db.getDriver()
   });
+});
+
+// Validate Discord Bot Token live before saving
+router.post('/api/setup/validate-token', async (req, res) => {
+  if (await isSetupComplete()) {
+    return res.status(403).json({
+      success: false,
+      error: 'Setup is already completed and locked.'
+    });
+  }
+
+  try {
+    const token = String(req.body?.token || '').trim();
+    if (!token) {
+      return res.status(400).json({ success: false, error: 'Please enter a Discord bot token to validate.' });
+    }
+
+    const rest = new REST({ version: '10' }).setToken(token);
+    const selfUser = await rest.get(Routes.user());
+    const avatarUrl = selfUser.avatar
+      ? `https://cdn.discordapp.com/avatars/${selfUser.id}/${selfUser.avatar}.png?size=128`
+      : 'https://cdn.discordapp.com/embed/avatars/0.png';
+
+    return res.json({
+      success: true,
+      bot: {
+        id: selfUser.id,
+        username: selfUser.username,
+        tag: selfUser.discriminator && selfUser.discriminator !== '0'
+          ? `${selfUser.username}#${selfUser.discriminator}`
+          : selfUser.username,
+        avatar: avatarUrl
+      }
+    });
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      error: err.message || 'Discord rejected this bot token.'
+    });
+  }
 });
 
 // Test External or Local SQLite Database Connection
@@ -103,7 +146,7 @@ router.post('/api/setup/test-db', async (req, res) => {
   }
 });
 
-// Complete First-Time Setup (Create Admin Account, Initialize Tables, Lock /setup, Auto-Sign In)
+// Complete First-Time Setup (Credentials + DB + Theme + Admin Account)
 router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
   if (await isSetupComplete()) {
     return res.status(403).json({
@@ -117,9 +160,20 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
     const confirmPassword = String(body.confirmPassword || '');
-    const panelName = String(body.panelName || 'OmniBots').trim() || 'OmniBots';
+    const botDisplayName = String(body.botDisplayName || body.panelName || 'OmniBots').trim() || 'OmniBots';
+    const panelName = String(body.panelName || botDisplayName || 'OmniBots').trim() || 'OmniBots';
 
-    // 1. Validate Admin Credentials
+    // Step 1 optional Discord credentials
+    const botToken = String(body.botToken || '').trim();
+    let clientId = String(body.clientId || '').trim();
+    const clientSecret = String(body.clientSecret || '').trim();
+
+    // Step 3 Appearance settings
+    const themeMode = ['dark', 'light', 'system'].includes(body.themeMode) ? body.themeMode : 'dark';
+    const accentColor = instanceSettings.normalizeHexColor(body.accentColor || '#6366F1');
+    const accentPreset = String(body.accentPreset || 'indigo').toLowerCase();
+
+    // Validate Admin Credentials
     if (!username || username.length < 3) {
       return res.status(400).json({ success: false, error: 'Admin username must be at least 3 characters long.' });
     }
@@ -136,7 +190,24 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Passwords do not match.' });
     }
 
-    // 2. Database Configuration (Local SQLite vs External MySQL / PostgreSQL)
+    // Optional live validation when botToken was supplied
+    let validatedSelf = null;
+    if (botToken) {
+      try {
+        const rest = new REST({ version: '10' }).setToken(botToken);
+        validatedSelf = await rest.get(Routes.user());
+        if (!clientId && validatedSelf?.id) {
+          clientId = validatedSelf.id;
+        }
+      } catch (tokErr) {
+        return res.status(400).json({
+          success: false,
+          error: `Discord bot token validation failed: ${tokErr.message}`
+        });
+      }
+    }
+
+    // Configure & Initialize Storage Engine
     const dbChoice = body.dbChoice === 'external' ? 'external' : 'sqlite';
     const effectiveDriver = dbChoice === 'sqlite' ? 'sqlite' : String(body.driver || 'mysql').toLowerCase();
 
@@ -145,7 +216,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       const extPassword = body.dbPassword !== undefined ? body.dbPassword : '';
       const testRes = await db.testConnection({
         driver: effectiveDriver,
-        connectionMode: body.connectionMode || 'uri',
+        connectionMode: body.connectionMode || 'fields',
         connectionUri: body.connectionUri || '',
         host: body.host || '',
         port: body.port || '',
@@ -163,7 +234,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
 
       databaseUrl = setupState.buildDatabaseUrl({
         driver: effectiveDriver,
-        connectionMode: body.connectionMode || 'uri',
+        connectionMode: body.connectionMode || 'fields',
         connectionUri: body.connectionUri || '',
         host: body.host || '',
         port: body.port || '',
@@ -172,18 +243,81 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
         password: extPassword
       });
 
-      // Reconfigure active DB connection and create all SQL tables cleanly
       await db.reconfigureAndInit(databaseUrl);
     } else {
       databaseUrl = `sqlite:${setupState.getDefaultSqlitePath()}`;
       await db.reconfigureAndInit(databaseUrl);
     }
 
-    // 3. Hash Password (bcrypt cost factor 12) & Insert into admin_users
+    // Hash Admin Password & Insert into admin_users
     const passwordHash = await bcrypt.hash(password, 12);
     await db.admin.createAdmin(username, passwordHash, panelName);
 
-    // 4. Mark setupCompleted = true in /data/setup.json
+    // Save OAuth2 credentials if supplied
+    if (clientId || clientSecret) {
+      await db.oauthConfig.set({
+        clientId,
+        clientSecret,
+        redirectUri: '',
+        botId: validatedSelf?.id || ''
+      });
+    }
+
+    // Register Bot if token was provided & validated
+    let primaryBotId = '';
+    if (botToken && validatedSelf) {
+      primaryBotId = `bot_${validatedSelf.id}`;
+      await db.managedBots.save(primaryBotId, {
+        id: primaryBotId,
+        clientId: validatedSelf.id,
+        name: botDisplayName || validatedSelf.username,
+        tag: validatedSelf.discriminator && validatedSelf.discriminator !== '0'
+          ? `${validatedSelf.username}#${validatedSelf.discriminator}`
+          : validatedSelf.username,
+        avatar: validatedSelf.avatar
+          ? `https://cdn.discordapp.com/avatars/${validatedSelf.id}/${validatedSelf.avatar}.png`
+          : null,
+        tokenEncrypted: encrypt(botToken),
+        status: 'starting',
+        enabled: true,
+        createdAt: Date.now()
+      });
+
+      // Boot Discord gateway non-blocking
+      const { botManager } = require('../../bot/BotManager');
+      botManager.startBotFromToken(primaryBotId, botToken, botDisplayName || validatedSelf.username).catch(() => {});
+    }
+
+    // Persist instance configuration (config/instance.json + .env + DB mirror)
+    const savedInst = instanceSettings.saveInstanceSettings({
+      branding: {
+        botDisplayName,
+        dashboardTitle: panelName,
+        logoUrl: validatedSelf?.avatar
+          ? `https://cdn.discordapp.com/avatars/${validatedSelf.id}/${validatedSelf.avatar}.png?size=128`
+          : ''
+      },
+      theme: {
+        mode: themeMode,
+        accentPreset,
+        accentColor
+      },
+      discord: {
+        clientId,
+        clientSecret: clientSecret || undefined,
+        primaryBotId
+      }
+    });
+
+    await db.instanceConfig.set(savedInst).catch(() => {});
+
+    instanceSettings.updateDotEnv({
+      ...(botToken ? { DISCORD_TOKEN: botToken } : {}),
+      ...(clientId ? { CLIENT_ID: clientId } : {}),
+      ...(clientSecret ? { CLIENT_SECRET: clientSecret } : {})
+    });
+
+    // Lock /setup
     setupState.markSetupCompleted({
       username,
       panelName,
@@ -191,9 +325,9 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       driver: effectiveDriver
     });
 
-    logger.success(`First-time setup completed by "${username}" (driver=${db.getDriver()}, panel="${panelName}").`, 'SETUP');
+    logger.success(`First-time setup completed by "${username}" (driver=${db.getDriver()}, theme=${themeMode}/${accentColor}).`, 'SETUP');
 
-    // 5. Auto-sign newly created admin into an authenticated session
+    // Auto-sign newly created admin into session
     req.session.regenerate((err) => {
       if (err) {
         logger.error('Session regeneration warning after setup', err, 'SETUP');
@@ -228,7 +362,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
   }
 });
 
-// Fallback standard form submission for non-JS POST /setup
+// Fallback standard form submission
 router.post('/setup', setupRateLimiter, (req, res, next) => {
   req.url = '/api/setup/complete';
   next();

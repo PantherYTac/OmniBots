@@ -1,0 +1,190 @@
+/* ==========================================================================
+   OmniBots Dynamic Theme Engine (/css/theme.css)
+   Supports Appearance Modes: Dark (#090A0F), Light (#FAFAFC), System
+   Supports Dynamic Accent Presets + Custom Hex Computation
+   ========================================================================== */
+
+:root,
+html[data-theme="dark"] {
+  --bg-canvas: #090A0F;
+  --bg-surface: #11131A;
+  --bg-elevated: #181B24;
+  --bg-glass: rgba(9, 10, 15, 0.78);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --surface-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --text-primary: #FAFAFC;
+  --text-secondary: #A1A1B2;
+  --text-muted: #717182;
+
+  /* Default Accent (Indigo, overridden dynamically by <head> script & Theme Switcher) */
+  --accent: #6366F1;
+  --accent-hover: #797CF5;
+  --accent-soft: rgba(99, 102, 241, 0.14);
+  --accent-ring: rgba(99, 102, 241, 0.38);
+  --accent-contrast: #FFFFFF;
+
+  --accent-primary: var(--accent);
+  --accent-primary-hover: var(--accent-hover);
+  --accent-success: #10B981;
+  --accent-warning: #F59E0B;
+  --accent-danger: #EF4444;
+
+  --grid-line: rgba(255, 255, 255, 0.03);
+}
+
+html[data-theme="light"] {
+  --bg-canvas: #FAFAFC;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F1F3F7;
+  --bg-glass: rgba(250, 250, 252, 0.86);
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --border-hairline: rgba(15, 23, 42, 0.09);
+  --surface-bevel: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+
+  --grid-line: rgba(15, 23, 42, 0.045);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas) !important;
+  color: var(--text-primary) !important;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+/* Glassmorphic Sticky Top Header */
+.glass-header {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+/* Architectural 32px Grid + Dynamic Accent Radial Glow */
+.bg-infra-grid {
+  background-color: var(--bg-canvas);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.ambient-accent,
+.ambient-emerald {
+  background-image: radial-gradient(
+    ellipse 68% 46% at 50% 0%,
+    var(--accent-soft),
+    transparent 80%
+  );
+}
+
+/* Surface Architecture */
+.surface-card,
+.glass-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--surface-bevel);
+  border-radius: 10px;
+}
+
+.surface-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--surface-bevel);
+  border-radius: 8px;
+}
+
+.surface-card-hover:hover,
+.glass-card-hover:hover {
+  border-color: var(--border-strong);
+}
+
+/* Theme-Aware Sidebar & Text Utilities */
+.theme-sidebar {
+  background-color: var(--bg-surface);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.theme-nav-active {
+  background-color: var(--accent-soft);
+  color: var(--text-primary);
+  border: 1px solid var(--accent-ring);
+}
+
+.theme-nav-item {
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+}
+.theme-nav-item:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-elevated);
+}
+
+/* Light Mode Adaptive Compatibility Layer for Secondary Module Templates */
+html[data-theme="light"] .bg-\[\#08090C\],
+html[data-theme="light"] .bg-\[\#09090B\],
+html[data-theme="light"] .bg-\[\#090A0F\] {
+  background-color: var(--bg-canvas) !important;
+}
+
+html[data-theme="light"] .bg-\[\#101217\],
+html[data-theme="light"] .bg-\[\#111113\],
+html[data-theme="light"] .bg-\[\#11131A\],
+html[data-theme="light"] .bg-\[\#09090B\]\/95,
+html[data-theme="light"] .bg-\[\#08090C\]\/95,
+html[data-theme="light"] .bg-\[\#08090C\]\/70 {
+  background-color: var(--bg-surface) !important;
+}
+
+html[data-theme="light"] .bg-\[\#171A21\],
+html[data-theme="light"] .bg-\[\#18181B\],
+html[data-theme="light"] .bg-\[\#181B24\],
+html[data-theme="light"] .bg-\[\#171A21\]\/60,
+html[data-theme="light"] .bg-\[\#18181B\]\/50 {
+  background-color: var(--bg-elevated) !important;
+}
+
+html[data-theme="light"] .text-\[\#FAFAFA\],
+html[data-theme="light"] .text-\[\#FAFAFC\],
+html[data-theme="light"] .text-\[\#E4E4E7\],
+html[data-theme="light"] .text-\[\#D4D4D8\] {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="light"] .text-white:not(.btn-primary):not(.preserve-white) {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="light"] .text-\[\#A1A1AA\],
+html[data-theme="light"] .text-\[\#A1A1B2\],
+html[data-theme="light"] .text-slate-300,
+html[data-theme="light"] .text-slate-400 {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme="light"] .text-\[\#71717A\],
+html[data-theme="light"] .text-\[\#717182\],
+html[data-theme="light"] .text-slate-500 {
+  color: var(--text-muted) !important;
+}
+
+html[data-theme="light"] .border-\[\#27272A\],
+html[data-theme="light"] .border-white\/\[0\.08\],
+html[data-theme="light"] .border-white\/\[0\.06\],
+html[data-theme="light"] .border-white\/\[0\.1\],
+html[data-theme="light"] .divide-\[\#27272A\] > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .divide-white\/\[0\.06\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-subtle) !important;
+}
+
+html[data-theme="light"] .aimsetu-callout {
+  background: linear-gradient(135deg, var(--accent-soft) 0%, #FFFFFF 55%, rgba(99, 102, 241, 0.08) 100%);
+  border: 1px solid var(--accent-ring);
+}

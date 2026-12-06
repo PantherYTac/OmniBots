@@ -5,7 +5,11 @@
 const express = require('express');
 const router = express.Router();
 const { requireAdminAuth, canManageGuild, verifyAdminCredentials } = require('../middleware/auth');
-const { db, setupState } = require('../../shared');
+const fs = require('fs');
+const path = require('path');
+const { REST, Routes } = require('discord.js');
+const { db, setupState, instanceSettings } = require('../../shared');
+const { encrypt, decrypt } = require('../../shared/config');
 const bcrypt = require('bcryptjs');
 const {
   publishReactionPanel,
@@ -1355,12 +1359,297 @@ router.post('/account/branding', requireAdminAuth, async (req, res) => {
       setupCompleted: true,
       panelName: cleanPanel
     });
-    const { updateConfig } = require('../../shared/config');
-    updateConfig({ APP_NAME: cleanPanel });
+    const saved = instanceSettings.saveInstanceSettings({
+      branding: { dashboardTitle: cleanPanel }
+    });
+    await db.instanceConfig.set(saved).catch(() => {});
 
     return res.json({ success: true, message: 'Panel branding updated.', panelName: cleanPanel });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || 'Failed saving branding.' });
+  }
+});
+
+// 24. Full Instance Settings APIs (/dashboard/settings)
+router.post('/settings/general', requireAdminAuth, async (req, res) => {
+  try {
+    const botDisplayName = String(req.body?.botDisplayName || 'OmniBots').trim() || 'OmniBots';
+    const dashboardTitle = String(req.body?.dashboardTitle || req.body?.panelName || 'OmniBots').trim() || 'OmniBots';
+    const logoUrl = String(req.body?.logoUrl || '').trim();
+
+    if (logoUrl && !/^(https?:\/\/|\/images\/)/i.test(logoUrl)) {
+      return res.status(400).json({ success: false, error: 'Custom Logo URL must begin with http://, https://, or /images/.' });
+    }
+
+    const saved = instanceSettings.saveInstanceSettings({
+      branding: { botDisplayName, dashboardTitle, logoUrl }
+    });
+    await db.instanceConfig.set(saved).catch(() => {});
+
+    const existingSetup = setupState.readSetupFile();
+    if (existingSetup) {
+      setupState.writeSetupFile({ ...existingSetup, panelName: dashboardTitle });
+    }
+
+    // Update primary bot display name if present
+    try {
+      const bots = await db.managedBots.list();
+      const targetBot = bots.find(b => b.id === 'primary') || bots[0];
+      if (targetBot) {
+        await db.managedBots.save(targetBot.id, { name: botDisplayName });
+      }
+    } catch {}
+
+    return res.json({
+      success: true,
+      message: 'General branding settings saved.',
+      branding: saved.branding
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving general settings.' });
+  }
+});
+
+router.post('/settings/theme', requireAdminAuth, async (req, res) => {
+  try {
+    const mode = ['dark', 'light', 'system'].includes(req.body?.mode) ? req.body.mode : 'dark';
+    const accentPreset = req.body?.accentPreset ? String(req.body.accentPreset).toLowerCase() : undefined;
+    const accentColor = req.body?.accentColor ? instanceSettings.normalizeHexColor(req.body.accentColor) : undefined;
+
+    const saved = instanceSettings.saveInstanceSettings({
+      theme: { mode, accentPreset, accentColor }
+    });
+    await db.instanceConfig.set(saved).catch(() => {});
+
+    return res.json({
+      success: true,
+      message: 'Appearance and theme preferences saved.',
+      theme: saved.theme,
+      palette: instanceSettings.computeAccentPalette(saved.theme.accentColor)
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving theme settings.' });
+  }
+});
+
+router.post('/settings/discord', requireAdminAuth, async (req, res) => {
+  try {
+    const botToken = String(req.body?.botToken || '').trim();
+    let clientId = String(req.body?.clientId || '').trim();
+    const clientSecret = String(req.body?.clientSecret || '').trim();
+    const callbackUrl = String(req.body?.callbackUrl || '').trim();
+    const hotReload = req.body?.hotReload === true || req.body?.hotReload === 'true';
+
+    // Determine effective token if hot-reloading without re-typing token
+    const bots = await db.managedBots.list().catch(() => []);
+    const primaryBot = bots.find(b => b.id === 'primary') || bots[0] || null;
+    const existingToken = primaryBot?.tokenEncrypted ? (decrypt(primaryBot.tokenEncrypted) || '') : (process.env.DISCORD_TOKEN || '');
+    const tokenToVerify = botToken || (hotReload ? existingToken : '');
+
+    let verifiedUser = null;
+    if (tokenToVerify) {
+      try {
+        const rest = new REST({ version: '10' }).setToken(tokenToVerify);
+        verifiedUser = await rest.get(Routes.user());
+        if (!clientId && verifiedUser?.id) {
+          clientId = verifiedUser.id;
+        }
+      } catch (err) {
+        return res.status(400).json({
+          success: false,
+          error: `Discord API token verification failed: ${err.message}`
+        });
+      }
+    } else if (hotReload) {
+      return res.status(400).json({
+        success: false,
+        error: 'No Discord Bot Token found to verify or hot-reload. Enter a Bot Token first.'
+      });
+    }
+
+    const currentOAuth = await db.oauthConfig.get().catch(() => ({}));
+    const effectiveClientId = clientId || currentOAuth.clientId || '';
+    const effectiveCallback = callbackUrl !== undefined ? callbackUrl : (currentOAuth.redirectUri || '');
+
+    if (effectiveClientId || clientSecret || effectiveCallback) {
+      await db.oauthConfig.set({
+        clientId: effectiveClientId,
+        clientSecret: clientSecret || undefined,
+        redirectUri: effectiveCallback,
+        botId: verifiedUser?.id || currentOAuth.botId || ''
+      });
+    }
+
+    const instCur = instanceSettings.getInstanceSettings();
+    let targetBotId = primaryBot?.id || (verifiedUser ? `bot_${verifiedUser.id}` : instCur.discord.primaryBotId);
+
+    if (tokenToVerify && verifiedUser) {
+      const displayName = instCur.branding.botDisplayName || verifiedUser.username;
+      await db.managedBots.save(targetBotId, {
+        id: targetBotId,
+        clientId: verifiedUser.id,
+        name: displayName,
+        tag: verifiedUser.discriminator && verifiedUser.discriminator !== '0'
+          ? `${verifiedUser.username}#${verifiedUser.discriminator}`
+          : verifiedUser.username,
+        avatar: verifiedUser.avatar
+          ? `https://cdn.discordapp.com/avatars/${verifiedUser.id}/${verifiedUser.avatar}.png`
+          : null,
+        tokenEncrypted: encrypt(tokenToVerify),
+        enabled: true
+      });
+    }
+
+    const saved = instanceSettings.saveInstanceSettings({
+      discord: {
+        clientId: effectiveClientId,
+        ...(clientSecret ? { clientSecret } : {}),
+        callbackUrl: effectiveCallback,
+        primaryBotId: targetBotId
+      }
+    });
+    await db.instanceConfig.set(saved).catch(() => {});
+
+    instanceSettings.updateDotEnv({
+      ...(tokenToVerify ? { DISCORD_TOKEN: tokenToVerify } : {}),
+      ...(effectiveClientId ? { CLIENT_ID: effectiveClientId } : {}),
+      ...(clientSecret ? { CLIENT_SECRET: clientSecret } : {}),
+      ...(effectiveCallback ? { CALLBACK_URL: effectiveCallback } : {})
+    });
+
+    let reloadState = 'saved';
+    if (hotReload && tokenToVerify) {
+      try {
+        await botManager.stopBot(targetBotId);
+        const startRes = await botManager.startBotFromToken(targetBotId, tokenToVerify, instCur.branding.botDisplayName || verifiedUser?.username || 'OmniBots');
+        reloadState = startRes?.status || 'online';
+      } catch (reErr) {
+        return res.status(500).json({
+          success: false,
+          error: `Token verified & saved, but bot client restart failed: ${reErr.message}`
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: hotReload
+        ? `Verified as ${verifiedUser?.username || 'Bot'} and hot-reloaded Discord connection cleanly.`
+        : 'Discord Bot & OAuth2 credentials saved cleanly.',
+      reloadState,
+      maskedBotToken: instanceSettings.maskSecretValue(tokenToVerify || existingToken),
+      verifiedBot: verifiedUser ? { id: verifiedUser.id, username: verifiedUser.username } : null
+    });
+  } catch (err) {
+    logger.error('Failed saving Discord settings', err, 'SETTINGS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving Discord credentials.' });
+  }
+});
+
+router.post('/settings/database/test', requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = await db.testConnection({
+      driver: body.driver || 'sqlite',
+      connectionMode: body.connectionMode || 'fields',
+      connectionUri: body.connectionUri || '',
+      host: body.host || '',
+      port: body.port || '',
+      database: body.database || '',
+      user: body.user || '',
+      password: body.dbPassword !== undefined ? body.dbPassword : (body.password || ''),
+      sqlitePath: body.sqlitePath || ''
+    });
+
+    if (result.ok) {
+      return res.json({ success: true, driver: result.driver, message: result.message || 'Connection verified.' });
+    }
+    return res.status(400).json({ success: false, error: result.error || 'Database connection failed.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Error testing database connection.' });
+  }
+});
+
+router.post('/settings/database', requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const driver = String(body.driver || 'sqlite').toLowerCase();
+    const sqlitePath = String(body.sqlitePath || '').trim() || setupState.getDefaultSqlitePath();
+
+    const testRes = await db.testConnection({
+      driver,
+      connectionMode: body.connectionMode || 'fields',
+      connectionUri: body.connectionUri || '',
+      host: body.host || '',
+      port: body.port || '',
+      database: body.database || '',
+      user: body.user || '',
+      password: body.dbPassword !== undefined ? body.dbPassword : (body.password || ''),
+      sqlitePath
+    });
+
+    if (!testRes.ok) {
+      return res.status(400).json({ success: false, error: `Connection check failed: ${testRes.error}` });
+    }
+
+    const dbUrl = driver === 'sqlite'
+      ? `sqlite:${sqlitePath}`
+      : setupState.buildDatabaseUrl({
+          driver,
+          connectionMode: body.connectionMode || 'fields',
+          connectionUri: body.connectionUri || '',
+          host: body.host || '',
+          port: body.port || '',
+          database: body.database || '',
+          user: body.user || '',
+          password: body.dbPassword !== undefined ? body.dbPassword : (body.password || '')
+        });
+
+    await db.reconfigureAndInit(dbUrl);
+
+    const existingSetup = setupState.readSetupFile() || { setupCompleted: true, panelName: setupState.getPanelName() };
+    setupState.writeSetupFile({
+      ...existingSetup,
+      setupCompleted: true,
+      database: {
+        driver,
+        sqlitePath: driver === 'sqlite' ? sqlitePath : null,
+        urlEncrypted: encrypt(dbUrl)
+      }
+    });
+
+    if (!process.env.DATA_DIR) {
+      instanceSettings.updateDotEnv({ DATABASE_URL: dbUrl });
+    }
+
+    return res.json({
+      success: true,
+      message: `Storage engine updated and connected (${driver.toUpperCase()}).`,
+      driver: db.getDriver(),
+      maskedUrl: setupState.maskDatabaseUrl(dbUrl)
+    });
+  } catch (err) {
+    logger.error('Failed updating database settings', err, 'SETTINGS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating database settings.' });
+  }
+});
+
+router.get('/database/export-sqlite', requireAdminAuth, async (req, res) => {
+  try {
+    const sqliteFile = setupState.getPublicSetupMeta()?.database?.sqlitePath || setupState.getDefaultSqlitePath();
+    if (sqliteFile && fs.existsSync(sqliteFile)) {
+      const dateStr = new Date().toISOString().split('T')[0];
+      res.setHeader('Content-Type', 'application/x-sqlite3');
+      res.setHeader('Content-Disposition', `attachment; filename="omnibots-sqlite-${dateStr}.db"`);
+      return res.send(fs.readFileSync(sqliteFile));
+    }
+    const backup = await db.backup.exportData();
+    const dateStr = new Date().toISOString().split('T')[0];
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="omnibots-backup-${dateStr}.json"`);
+    return res.send(JSON.stringify(backup, null, 2));
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed exporting SQLite backup.' });
   }
 });
 

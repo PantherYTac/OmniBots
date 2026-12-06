@@ -19,7 +19,7 @@ const session = require('express-session');
 const cookieParser = require('cookie-parser');
 const cors = require('cors');
 
-const { db, setupState } = require('../shared');
+const { db, setupState, instanceSettings } = require('../shared');
 const config = require('../shared/config');
 const logger = require('../shared/utils/logger');
 const { initAdminCredentials, setupGuardMiddleware } = require('./middleware/auth');
@@ -72,12 +72,17 @@ app.use(session({
   }
 }));
 
-// Global Template Locals (including Fleet Bots & Guilds for Sidebar Switchers + Panel Name)
+// Global Template Locals (including Fleet Bots & Guilds, Panel Branding & Dynamic Theme Engine)
 app.use(async (req, res, next) => {
+  const inst = instanceSettings.getInstanceSettings();
+  const themeCtx = instanceSettings.getThemeViewContext();
   res.locals.user = req.session?.user || null;
   res.locals.isAdmin = req.session?.isAdmin === true;
   res.locals.currentPath = req.path;
-  res.locals.panelName = setupState.getPanelName();
+  res.locals.panelName = inst.branding.dashboardTitle || setupState.getPanelName();
+  res.locals.botDisplayName = inst.branding.botDisplayName || 'OmniBots';
+  res.locals.customLogoUrl = inst.branding.logoUrl || '';
+  res.locals.themeConfig = themeCtx;
   res.locals.aimSetuUrl = 'https://bot.aimsetu.com';
   res.locals.fleetBots = [];
   res.locals.fleetGuilds = [];

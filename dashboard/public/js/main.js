@@ -34,7 +34,7 @@ function showToast(message, type = 'success') {
   iconEl.className = `w-4 h-4 flex-shrink-0 ${iconColor}`;
 
   const textEl = document.createElement('span');
-  textEl.className = 'text-[#FAFAFA]';
+  textEl.className = 'text-[var(--text-primary)]';
   textEl.textContent = message;
 
   toast.appendChild(iconEl);
@@ -260,4 +260,67 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+
+  syncQuickThemeUI();
+  document.addEventListener('click', (e) => {
+    const root = document.getElementById('quick-theme-root');
+    const pop = document.getElementById('quick-theme-popover');
+    if (root && pop && !root.contains(e.target)) {
+      pop.classList.add('hidden');
+    }
+  });
 });
+
+function syncQuickThemeUI() {
+  if (!window.OmniTheme) return;
+  const { mode, accent } = window.OmniTheme.getCurrent();
+  document.querySelectorAll('[data-quick-mode]').forEach(btn => {
+    const active = btn.getAttribute('data-quick-mode') === mode;
+    btn.className = active
+      ? 'px-2 py-1 rounded text-[11px] font-semibold flex items-center justify-center gap-1 bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)]'
+      : 'px-2 py-1 rounded text-[11px] font-medium flex items-center justify-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent';
+  });
+  document.querySelectorAll('[data-quick-accent]').forEach(btn => {
+    const hex = btn.getAttribute('data-quick-accent').toUpperCase();
+    const active = hex === accent.toUpperCase();
+    btn.style.borderColor = active ? 'var(--text-primary)' : 'transparent';
+    btn.style.boxShadow = active ? '0 0 0 2px var(--accent-soft)' : 'none';
+  });
+}
+
+function toggleQuickThemePopover(e) {
+  if (e) e.stopPropagation();
+  const pop = document.getElementById('quick-theme-popover');
+  if (!pop) return;
+  pop.classList.toggle('hidden');
+  syncQuickThemeUI();
+  refreshIcons();
+}
+
+async function persistThemeToServer(mode, accentPreset, accentColor) {
+  try {
+    await fetch('/api/settings/theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode, accentPreset, accentColor })
+    });
+  } catch {}
+}
+
+function setQuickThemeMode(mode) {
+  if (!window.OmniTheme) return;
+  const { accent } = window.OmniTheme.getCurrent();
+  const res = window.OmniTheme.apply(mode, accent, true);
+  syncQuickThemeUI();
+  document.dispatchEvent(new CustomEvent('omnitheme:changed', { detail: { mode, accent: res.palette.hex } }));
+  persistThemeToServer(mode, undefined, res.palette.hex);
+}
+
+function setQuickAccent(preset, hex) {
+  if (!window.OmniTheme) return;
+  const { mode } = window.OmniTheme.getCurrent();
+  const res = window.OmniTheme.apply(mode, hex, true);
+  syncQuickThemeUI();
+  document.dispatchEvent(new CustomEvent('omnitheme:changed', { detail: { mode, accentPreset: preset, accent: res.palette.hex } }));
+  persistThemeToServer(mode, preset, res.palette.hex);
+}

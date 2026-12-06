@@ -1,12 +1,141 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<%
+  const srvTheme = typeof themeConfig !== 'undefined' && themeConfig ? themeConfig : {
+    mode: 'dark',
+    accentPreset: 'indigo',
+    accentColor: '#6366F1',
+    palette: {
+      hex: '#6366F1',
+      hover: '#797CF5',
+      soft: 'rgba(99, 102, 241, 0.14)',
+      ring: 'rgba(99, 102, 241, 0.38)',
+      contrast: '#FFFFFF'
+    }
+  };
+  const brandTitle = typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots';
+%>
+<html lang="en" data-theme="<%= srvTheme.mode === 'light' ? 'light' : 'dark' %>" class="<%= srvTheme.mode === 'light' ? '' : 'dark' %>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= typeof title !== 'undefined' ? `${title} - OmniBots` : 'OmniBots - Multi-Bot Discord Control Plane' %></title>
+  <title><%= typeof title !== 'undefined' ? `${title} - ${brandTitle}` : `${brandTitle} - Multi-Bot Discord Control Plane` %></title>
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="alternate icon" href="/favicon.ico">
+
+  <!-- Anti-Flash Synchronous Theme & Dynamic Accent Bootstrap -->
+  <script>
+    (function () {
+      var SERVER_MODE = <%- JSON.stringify(srvTheme.mode || 'dark') %>;
+      var SERVER_ACCENT = <%- JSON.stringify(srvTheme.accentColor || '#6366F1') %>;
+      var PRESETS = {
+        indigo: '#6366F1',
+        emerald: '#10B981',
+        violet: '#8B5CF6',
+        cyan: '#06B6D4',
+        amber: '#F59E0B',
+        rose: '#F43F5E'
+      };
+
+      function normHex(h) {
+        if (!h || typeof h !== 'string') return '#6366F1';
+        var s = h.trim();
+        if (s[0] !== '#') s = '#' + s;
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) s = '#' + s[1]+s[1]+s[2]+s[2]+s[3]+s[3];
+        return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : '#6366F1';
+      }
+
+      function computePalette(hexInput) {
+        var hex = normHex(hexInput);
+        var num = parseInt(hex.slice(1), 16);
+        var r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+        var yiq = (r * 299 + g * 587 + b * 114) / 1000;
+        var contrast = yiq >= 150 ? '#07130E' : '#FFFFFF';
+        var adj = function (c) { return Math.max(0, Math.min(255, Math.round(c + 22))); };
+        var hover = '#' + [adj(r), adj(g), adj(b)].map(function (v) { return v.toString(16).padStart(2, '0'); }).join('').toUpperCase();
+        return {
+          hex: hex,
+          hover: hover,
+          soft: 'rgba(' + r + ', ' + g + ', ' + b + ', 0.14)',
+          ring: 'rgba(' + r + ', ' + g + ', ' + b + ', 0.38)',
+          contrast: contrast
+        };
+      }
+
+      function resolveMode(modePref) {
+        if (modePref === 'light' || modePref === 'dark') return modePref;
+        try {
+          return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        } catch (e) {
+          return 'dark';
+        }
+      }
+
+      function applyTheme(modePref, accentInput) {
+        var resolved = resolveMode(modePref || 'dark');
+        var pal = computePalette(accentInput || SERVER_ACCENT);
+        var root = document.documentElement;
+        root.setAttribute('data-theme', resolved);
+        root.setAttribute('data-theme-pref', modePref || 'dark');
+        if (resolved === 'dark') root.classList.add('dark');
+        else root.classList.remove('dark');
+        root.style.setProperty('--accent', pal.hex);
+        root.style.setProperty('--accent-hover', pal.hover);
+        root.style.setProperty('--accent-soft', pal.soft);
+        root.style.setProperty('--accent-ring', pal.ring);
+        root.style.setProperty('--accent-contrast', pal.contrast);
+        root.style.setProperty('--accent-primary', pal.hex);
+        root.style.setProperty('--accent-primary-hover', pal.hover);
+        return { modePref: modePref, resolved: resolved, palette: pal };
+      }
+
+      var storedMode = null;
+      var storedAccent = null;
+      try {
+        storedMode = localStorage.getItem('omnibots_theme_mode');
+        storedAccent = localStorage.getItem('omnibots_accent_hex');
+      } catch (e) {}
+
+      var initialMode = storedMode || SERVER_MODE || 'dark';
+      var initialAccent = storedAccent || SERVER_ACCENT || '#6366F1';
+      applyTheme(initialMode, initialAccent);
+
+      window.OmniTheme = {
+        PRESETS: PRESETS,
+        normHex: normHex,
+        computePalette: computePalette,
+        resolveMode: resolveMode,
+        apply: function (modePref, accentHex, persistLocal) {
+          var res = applyTheme(modePref, accentHex);
+          if (persistLocal !== false) {
+            try {
+              localStorage.setItem('omnibots_theme_mode', modePref);
+              localStorage.setItem('omnibots_accent_hex', res.palette.hex);
+            } catch (e) {}
+          }
+          return res;
+        },
+        getCurrent: function () {
+          var mode = 'dark';
+          var accent = SERVER_ACCENT;
+          try {
+            mode = localStorage.getItem('omnibots_theme_mode') || document.documentElement.getAttribute('data-theme-pref') || SERVER_MODE;
+            accent = localStorage.getItem('omnibots_accent_hex') || SERVER_ACCENT;
+          } catch (e) {}
+          return { mode: mode, accent: normHex(accent) };
+        }
+      };
+
+      if (window.matchMedia) {
+        try {
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+            var cur = window.OmniTheme.getCurrent();
+            if (cur.mode === 'system') applyTheme('system', cur.accent);
+          });
+        } catch (e) {}
+      }
+    })();
+  </script>
 
   <!-- Typography: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,17 +154,17 @@
             mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
           },
           colors: {
-            canvas: '#08090C',
-            surface: '#101217',
-            elevated: '#171A21',
-            hairline: 'rgba(255, 255, 255, 0.08)',
+            canvas: 'var(--bg-canvas)',
+            surface: 'var(--bg-surface)',
+            elevated: 'var(--bg-elevated)',
+            hairline: 'var(--border-subtle)',
             accent: {
-              DEFAULT: '#10B981',
-              hover: '#34D399'
+              DEFAULT: 'var(--accent)',
+              hover: 'var(--accent-hover)'
             },
             blurple: {
-              DEFAULT: '#10B981',
-              hover: '#34D399'
+              DEFAULT: 'var(--accent)',
+              hover: 'var(--accent-hover)'
             },
             emerald: {
               DEFAULT: '#10B981'
@@ -52,7 +181,8 @@
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-  <!-- Developer Infrastructure Console Design System -->
+  <!-- Dynamic Theme Tokens + Component Architecture -->
+  <link rel="stylesheet" href="/css/theme.css">
   <link rel="stylesheet" href="/css/custom.css">
 </head>
-<body class="bg-[#08090C] text-[#FAFAFA] min-h-screen flex flex-col antialiased">
+<body class="min-h-screen flex flex-col antialiased">

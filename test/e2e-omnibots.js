@@ -101,13 +101,21 @@ async function runIsolatedSetupTests() {
     assert.strictEqual(r.headers.location, '/setup', `${guarded} redirect target must be /setup`);
   }
 
-  // 3. Setup page renders cleanly & regression checks (no password key collision, wrapped SQLite path)
+  // 3. Setup page renders cleanly (3-step wizard, theme/accent preview, regression checks)
   const setupGet = await dispatchHttp(app, 'GET', '/setup');
   assert.strictEqual(setupGet.status, 200, 'GET /setup must return 200 when uninitialized');
   assert(setupGet.text.includes('Initialize Control Plane'), 'Setup page must render wizard heading');
-  assert(setupGet.text.includes('Local SQLite'), 'Setup page must offer Local SQLite option');
+  assert(setupGet.text.includes('Validate Token') && setupGet.text.includes('Test Connection'), 'Setup page must include token & DB tests');
+  assert(setupGet.text.includes('Dashboard Appearance'), 'Setup page must include Appearance & Accent picker');
   assert(setupGet.text.includes('dbPassword:'), 'collectDbPayload must use dbPassword so it never overwrites admin password');
   assert(setupGet.text.includes('break-all') && setupGet.text.includes('min-w-0 flex-1'), 'SQLite path box must wrap cleanly inside container');
+
+  // 3b. Empty bot token check on /api/setup/validate-token
+  const badValTok = await dispatchHttp(app, 'POST', '/api/setup/validate-token', {
+    body: { token: '' }
+  });
+  assert.strictEqual(badValTok.status, 400);
+  assert.strictEqual(badValTok.json.success, false);
 
   // 4. Test DB endpoint (SQLite passes, bogus postgres fails cleanly)
   const testSqlite = await dispatchHttp(app, 'POST', '/api/setup/test-db', {
@@ -129,9 +137,15 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(badSetup.status, 400);
   assert.strictEqual(badSetup.json.success, false);
 
-  // 6. Complete setup with Local SQLite + Admin user
+  // 6. Complete setup with Local SQLite + Theme/Accent + Admin user
+  const { instanceSettings } = require('../shared');
   const okSetup = await dispatchHttp(app, 'POST', '/api/setup/complete', {
     body: {
+      botDisplayName: 'SentinelBot',
+      clientId: '998877665544332211',
+      themeMode: 'light',
+      accentPreset: 'violet',
+      accentColor: '#8B5CF6',
       username: 'rootadmin',
       password: 'StrongPassword#2026',
       confirmPassword: 'StrongPassword#2026',
@@ -142,6 +156,13 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(okSetup.status, 200, `Expected 200 from setup/complete, got ${okSetup.status}: ${okSetup.text}`);
   assert.strictEqual(okSetup.json.success, true);
   assert.strictEqual(okSetup.json.redirectUrl, '/dashboard/bots?welcome=1');
+
+  const persistedInst = instanceSettings.getInstanceSettings();
+  assert.strictEqual(persistedInst.branding.botDisplayName, 'SentinelBot');
+  assert.strictEqual(persistedInst.branding.dashboardTitle, 'ObsidianFleet');
+  assert.strictEqual(persistedInst.theme.mode, 'light');
+  assert.strictEqual(persistedInst.theme.accentColor, '#8B5CF6');
+  assert.strictEqual(persistedInst.discord.clientId, '998877665544332211');
 
   const setCookies = okSetup.headers['set-cookie'] || [];
   const sessionCookie = (Array.isArray(setCookies) ? setCookies : [setCookies])
@@ -169,15 +190,56 @@ async function runIsolatedSetupTests() {
   });
   assert.strictEqual(settingsRes.status, 200, `GET /dashboard/settings expected 200, got ${settingsRes.status}`);
   assert(settingsRes.text.includes('ObsidianFleet'), 'Settings page must show configured panelName');
-  assert(settingsRes.text.includes('rootadmin'), 'Settings page must show admin username');
+  assert(settingsRes.text.includes('SentinelBot'), 'Settings page must show configured Bot Display Name');
+  assert(settingsRes.text.includes('Verify &amp; Hot-Reload Bot'), 'Settings page must include hot-reload button');
+  assert(settingsRes.text.includes('Download DB Backup'), 'Settings page must include DB backup export button');
 
-  // 9. Update branding + credentials
-  const brandRes = await dispatchHttp(app, 'POST', '/api/account/branding', {
+  // 9. Update general branding, theme/accent, Discord OAuth2, DB test & SQLite export + credentials
+  const genRes = await dispatchHttp(app, 'POST', '/api/settings/general', {
     headers: { cookie: sessionCookie },
-    body: { panelName: 'OmniBots Pro' }
+    body: {
+      botDisplayName: 'OmniPrime',
+      dashboardTitle: 'OmniBots Pro',
+      logoUrl: 'https://cdn.discordapp.com/embed/avatars/1.png'
+    }
   });
-  assert.strictEqual(brandRes.status, 200);
+  assert.strictEqual(genRes.status, 200);
+  assert.strictEqual(genRes.json.branding.botDisplayName, 'OmniPrime');
   assert.strictEqual(setupState.getPanelName(), 'OmniBots Pro');
+
+  const themeRes = await dispatchHttp(app, 'POST', '/api/settings/theme', {
+    headers: { cookie: sessionCookie },
+    body: { mode: 'system', accentPreset: 'custom', accentColor: '#EC4899' }
+  });
+  assert.strictEqual(themeRes.status, 200);
+  assert.strictEqual(themeRes.json.theme.mode, 'system');
+  assert.strictEqual(themeRes.json.theme.accentColor, '#EC4899');
+  assert(themeRes.json.palette.soft.includes('236, 72, 153'));
+
+  const discordSaveRes = await dispatchHttp(app, 'POST', '/api/settings/discord', {
+    headers: { cookie: sessionCookie },
+    body: {
+      clientId: '112233445566778899',
+      clientSecret: 'super_secret_oauth_value',
+      callbackUrl: 'https://bot.example.com/auth/discord/callback',
+      hotReload: false
+    }
+  });
+  assert.strictEqual(discordSaveRes.status, 200);
+  assert.strictEqual(discordSaveRes.json.success, true);
+
+  const dbTestRes = await dispatchHttp(app, 'POST', '/api/settings/database/test', {
+    headers: { cookie: sessionCookie },
+    body: { driver: 'sqlite', sqlitePath: path.join(process.env.DATA_DIR, 'omnibots.db') }
+  });
+  assert.strictEqual(dbTestRes.status, 200);
+  assert.strictEqual(dbTestRes.json.success, true);
+
+  const sqliteExportRes = await dispatchHttp(app, 'GET', '/api/database/export-sqlite', {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(sqliteExportRes.status, 200);
+  assert(sqliteExportRes.headers['content-type'].includes('sqlite3'), 'SQLite backup endpoint must stream SQLite file');
 
   const credsRes = await dispatchHttp(app, 'POST', '/api/account/credentials', {
     headers: { cookie: sessionCookie },
@@ -770,16 +832,16 @@ async function runTests() {
   assert(qItems.length >= 2, 'Probation review queue must record held attempt and multi-channel quarantine');
   console.log('Silent Probation Gate: PASSED');
 
-  // 13. Infrastructure Console Design Tokens, Zero-Emoji Enforcement & Aim Setu Previews
-  console.log('\n[13/14] Verifying Infrastructure Console Tokens, Zero-Emoji Rule & Aim Setu Previews...');
+  // 13. Dynamic Theme Engine (/css/theme.css), Zero-Emoji Enforcement & Aim Setu Previews
+  console.log('\n[13/14] Verifying Theme Engine Tokens (/css/theme.css), Zero-Emoji Rule & Aim Setu Previews...');
+  const themeCss = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'public', 'css', 'theme.css'), 'utf8');
   const customCss = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'public', 'css', 'custom.css'), 'utf8');
-  assert(customCss.includes('--bg-canvas: #08090C'), 'Design system must define --bg-canvas: #08090C');
-  assert(customCss.includes('--bg-surface: #101217'), 'Design system must define --bg-surface: #101217');
-  assert(customCss.includes('--bg-elevated: #171A21'), 'Design system must define --bg-elevated: #171A21');
-  assert(customCss.includes('rgba(255, 255, 255, 0.08)'), 'Design system must define 1px translucent hairline border');
-  assert(customCss.includes('--accent-primary: #10B981'), 'Design system must define Emerald-Teal signature accent #10B981');
-  assert(customCss.includes('.bg-infra-grid') && customCss.includes('.ambient-emerald'), 'Design system must define architectural grid and emerald ambient lighting');
-  assert(customCss.includes('.status-ring-online') && customCss.includes('.aimsetu-callout'), 'Design system must define animated status ring and Aim Setu callout card');
+  assert(themeCss.includes('--bg-canvas: #090A0F'), 'Theme engine must define Obsidian dark --bg-canvas: #090A0F');
+  assert(themeCss.includes('--bg-canvas: #FAFAFC'), 'Theme engine must define Crisp light --bg-canvas: #FAFAFC');
+  assert(themeCss.includes('--bg-surface:') && themeCss.includes('--bg-elevated:'), 'Theme engine must define surface & elevated tokens');
+  assert(themeCss.includes('--border-subtle:') && themeCss.includes('--accent-soft:'), 'Theme engine must define subtle border & accent-soft tokens');
+  assert(themeCss.includes('html[data-theme="light"]'), 'Theme engine must support Light theme overrides');
+  assert(customCss.includes('.status-ring-online') && customCss.includes('.aimsetu-callout'), 'Component CSS must define animated status ring and Aim Setu callout card');
 
   const { PREMIUM_PREVIEW_LIST } = require('../shared/utils/premiumPreviews');
   assert.strictEqual(PREMIUM_PREVIEW_LIST.length, 5, 'Must define all 5 locked Premium Preview modules');

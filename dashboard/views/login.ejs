@@ -1,33 +1,78 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<%
+  const srvTheme = typeof themeConfig !== 'undefined' && themeConfig ? themeConfig : { mode: 'dark', accentColor: '#6366F1' };
+  const brandTitle = typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots';
+  const brandLogo = typeof customLogoUrl !== 'undefined' && customLogoUrl ? customLogoUrl : '/images/logo.svg';
+%>
+<html lang="en" data-theme="<%= srvTheme.mode === 'light' ? 'light' : 'dark' %>" class="<%= srvTheme.mode === 'light' ? '' : 'dark' %>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign In - <%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %></title>
+  <title>Sign In - <%= brandTitle %></title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script>
+    (function () {
+      var SERVER_MODE = <%- JSON.stringify(srvTheme.mode || 'dark') %>;
+      var SERVER_ACCENT = <%- JSON.stringify(srvTheme.accentColor || '#6366F1') %>;
+      function normHex(h) {
+        if (!h || typeof h !== 'string') return '#6366F1';
+        var s = h.trim();
+        if (s[0] !== '#') s = '#' + s;
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) s = '#' + s[1]+s[1]+s[2]+s[2]+s[3]+s[3];
+        return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toUpperCase() : '#6366F1';
+      }
+      function apply(modePref, accentInput) {
+        var resolved = (modePref === 'light' || modePref === 'dark') ? modePref
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        var hex = normHex(accentInput);
+        var num = parseInt(hex.slice(1), 16);
+        var r = (num >> 16) & 255, g = (num >> 8) & 255, b = num & 255;
+        var yiq = (r * 299 + g * 587 + b * 114) / 1000;
+        var contrast = yiq >= 150 ? '#07130E' : '#FFFFFF';
+        var adj = function (c) { return Math.max(0, Math.min(255, Math.round(c + 22))); };
+        var hover = '#' + [adj(r), adj(g), adj(b)].map(function (v) { return v.toString(16).padStart(2, '0'); }).join('').toUpperCase();
+        var root = document.documentElement;
+        root.setAttribute('data-theme', resolved);
+        if (resolved === 'dark') root.classList.add('dark'); else root.classList.remove('dark');
+        root.style.setProperty('--accent', hex);
+        root.style.setProperty('--accent-hover', hover);
+        root.style.setProperty('--accent-soft', 'rgba(' + r + ',' + g + ',' + b + ',0.14)');
+        root.style.setProperty('--accent-ring', 'rgba(' + r + ',' + g + ',' + b + ',0.38)');
+        root.style.setProperty('--accent-contrast', contrast);
+        root.style.setProperty('--accent-primary', hex);
+        root.style.setProperty('--accent-primary-hover', hover);
+      }
+      try {
+        apply(localStorage.getItem('omnibots_theme_mode') || SERVER_MODE, localStorage.getItem('omnibots_accent_hex') || SERVER_ACCENT);
+      } catch (e) {
+        apply(SERVER_MODE, SERVER_ACCENT);
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/css/theme.css">
   <link rel="stylesheet" href="/css/custom.css">
 </head>
-<body class="bg-infra-grid text-[#FAFAFA] min-h-screen relative flex flex-col items-center justify-center p-4 antialiased overflow-hidden">
-  <div class="pointer-events-none fixed inset-0 ambient-emerald"></div>
+<body class="bg-infra-grid min-h-screen relative flex flex-col items-center justify-center p-4 antialiased overflow-hidden">
+  <div class="pointer-events-none fixed inset-0 ambient-accent"></div>
 
-  <main class="relative z-10 w-full max-w-[500px] space-y-6">
+  <main class="relative z-10 w-full max-w-[460px] space-y-6">
     <!-- Brand -->
     <div class="text-center space-y-3">
-      <div class="w-11 h-11 rounded-lg bg-[#101217] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center justify-center mx-auto">
-        <img src="/images/logo.svg" alt="<%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %>" class="h-6 w-auto">
+      <div class="w-11 h-11 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center mx-auto overflow-hidden">
+        <img src="<%= brandLogo %>" alt="<%= brandTitle %>" class="h-6 w-auto">
       </div>
       <div>
-        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#10B981]/10 border border-[#10B981]/25 text-[10px] font-mono text-[#34D399] uppercase tracking-wider mb-2">
-          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[10px] font-mono text-[var(--accent)] uppercase tracking-wider mb-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
           <span>Control Plane Online</span>
         </div>
-        <h1 class="text-xl font-semibold tracking-tight text-[#FAFAFA]">Sign in to <%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %></h1>
-        <p class="text-xs text-[#A1A1AA] mt-1">Self-hosted multi-bot Discord developer console</p>
+        <h1 class="text-xl font-semibold tracking-tight text-[var(--text-primary)]">Sign in to <%= brandTitle %></h1>
+        <p class="text-xs text-[var(--text-secondary)] mt-1">Self-hosted multi-bot Discord developer console</p>
       </div>
     </div>
 
@@ -41,7 +86,7 @@
       <% } %>
 
       <% if (typeof notice !== 'undefined' && notice) { %>
-        <div class="p-3 rounded-md bg-[#10B981]/10 border border-[#10B981]/30 text-[#34D399] text-xs font-medium flex items-center gap-2">
+        <div class="p-3 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[var(--accent)] text-xs font-medium flex items-center gap-2">
           <i data-lucide="info" class="w-4 h-4 flex-shrink-0"></i>
           <span><%= notice %></span>
         </div>
@@ -49,9 +94,9 @@
 
       <form action="/login" method="POST" class="space-y-4">
         <div>
-          <label class="block text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] mb-1.5">Username</label>
+          <label class="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">Username</label>
           <div class="relative">
-            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#71717A]">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--text-muted)]">
               <i data-lucide="user" class="w-4 h-4"></i>
             </span>
             <input
@@ -61,15 +106,15 @@
               autofocus
               autocomplete="username"
               placeholder="admin"
-              class="w-full bg-[#171A21] border border-white/[0.08] rounded-md py-2 pl-9 pr-3 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] outline-none font-mono"
+              class="w-full py-2 pl-9 pr-3 text-sm font-mono"
             >
           </div>
         </div>
 
         <div>
-          <label class="block text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] mb-1.5">Password</label>
+          <label class="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)] mb-1.5">Password</label>
           <div class="relative">
-            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#71717A]">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--text-muted)]">
               <i data-lucide="lock" class="w-4 h-4"></i>
             </span>
             <input
@@ -79,13 +124,13 @@
               required
               autocomplete="current-password"
               placeholder="Enter master password"
-              class="w-full bg-[#171A21] border border-white/[0.08] rounded-md py-2 pl-9 pr-9 text-sm text-[#FAFAFA] placeholder-[#71717A] focus:border-[#10B981] outline-none font-mono"
+              class="w-full py-2 pl-9 pr-9 text-sm font-mono"
             >
             <button
               type="button"
               id="toggle_password_btn"
               title="Toggle password visibility"
-              class="absolute inset-y-0 right-0 pr-3 flex items-center text-[#71717A] hover:text-[#FAFAFA]"
+              class="absolute inset-y-0 right-0 pr-3 flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <i data-lucide="eye" class="w-4 h-4"></i>
             </button>
@@ -101,12 +146,12 @@
       <% if (typeof discordLoginEnabled !== 'undefined' && discordLoginEnabled) { %>
       <div class="relative pt-1">
         <div class="flex items-center gap-3 my-2">
-          <div class="flex-1 h-px bg-white/[0.08]"></div>
-          <span class="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">or</span>
-          <div class="flex-1 h-px bg-white/[0.08]"></div>
+          <div class="flex-1 h-px bg-[var(--border-subtle)]"></div>
+          <span class="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">or</span>
+          <div class="flex-1 h-px bg-[var(--border-subtle)]"></div>
         </div>
         <a href="/auth/discord/login" class="w-full btn-secondary py-2 text-xs font-medium flex items-center justify-center gap-2">
-          <i data-lucide="log-in" class="w-3.5 h-3.5 text-[#10B981]"></i>
+          <i data-lucide="log-in" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
           <span>Sign in with Linked Discord</span>
         </a>
       </div>
@@ -115,16 +160,16 @@
 
     <!-- Footer Links -->
     <div class="text-center space-y-2">
-      <div class="flex items-center justify-center gap-1.5 text-[11px] text-[#71717A]">
+      <div class="flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-muted)]">
         <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#10B981]"></i>
         <span>bcrypt + AES-256-GCM Encrypted Token Vault</span>
       </div>
-      <div class="flex items-center justify-center gap-4 text-[11px] text-[#71717A]">
-        <a href="/privacy" class="hover:text-[#A1A1AA] transition-colors">Privacy</a>
+      <div class="flex items-center justify-center gap-4 text-[11px] text-[var(--text-muted)]">
+        <a href="/privacy" class="hover:text-[var(--text-secondary)] transition-colors">Privacy</a>
         <span>&middot;</span>
-        <a href="/terms" class="hover:text-[#A1A1AA] transition-colors">Terms</a>
+        <a href="/terms" class="hover:text-[var(--text-secondary)] transition-colors">Terms</a>
         <span>&middot;</span>
-        <a href="https://bot.aimsetu.com" target="_blank" rel="noopener noreferrer" class="hover:text-[#FAFAFA] inline-flex items-center gap-1 transition-colors">
+        <a href="https://bot.aimsetu.com" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--text-primary)] inline-flex items-center gap-1 transition-colors">
           <span>Aim Setu</span>
           <i data-lucide="external-link" class="w-2.5 h-2.5"></i>
         </a>

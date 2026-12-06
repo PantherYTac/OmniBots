@@ -7,12 +7,14 @@ if (typeof BigInt !== 'undefined' && !BigInt.prototype.toJSON) {
 
 const db = require('./database');
 const setupState = require('./setupState');
+const instanceSettings = require('./instanceSettings');
 const logger = require('./utils/logger');
 const helpers = require('./utils/helpers');
 
 module.exports = {
   db,
   setupState,
+  instanceSettings,
   logger,
   helpers
 };

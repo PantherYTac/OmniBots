@@ -1,106 +1,349 @@
-<%- include('partials/head', { title: 'Account & System Settings' }) %>
+<%- include('partials/head', { title: 'Instance Settings' }) %>
 <%- include('partials/navbar', { showSidebar: true }) %>
 <%- include('partials/sidebar', { tab: 'settings', guild: null }) %>
 
+<%
+  const inst = typeof instanceInfo !== 'undefined' && instanceInfo ? instanceInfo : {
+    branding: { botDisplayName: 'OmniBots', dashboardTitle: 'OmniBots', logoUrl: '' },
+    theme: { mode: 'dark', accentPreset: 'indigo', accentColor: '#6366F1' },
+    discord: { clientId: '', hasSecret: false, maskedSecret: '', callbackUrl: '', hasBotToken: false, maskedBotToken: '' }
+  };
+  const cbUrl = inst.discord.callbackUrl || (typeof defaultCallback !== 'undefined' ? defaultCallback : '');
+  const curDriver = typeof activeDriver !== 'undefined' ? activeDriver : 'sqlite';
+%>
+
 <main class="lg:pl-60 flex-1">
-  <div class="max-w-4xl mx-auto p-6 sm:p-8 space-y-6">
+  <div class="max-w-5xl mx-auto p-6 sm:p-8 space-y-6">
+
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
       <div>
-        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[#10B981] mb-1">
-          <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
-          <span>Control Plane Settings</span>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] mb-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+          <span>Control Plane Configuration</span>
         </div>
-        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Account &amp; System Settings</h1>
-        <p class="text-sm text-[#A1A1AA] mt-1">Manage administrator credentials, branding, and database diagnostics.</p>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Instance Settings</h1>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">View and update branding, appearance, Discord credentials, storage engine, and admin security.</p>
       </div>
-      <span class="badge badge-success self-start sm:self-auto">
-        <i data-lucide="lock" class="w-3 h-3"></i>
-        <span>Setup Locked</span>
-      </span>
-    </div>
-
-    <!-- Section 1: Active Persistence & Setup Diagnostics -->
-    <section class="surface-card p-5 space-y-4">
-      <div class="flex items-start justify-between gap-4 border-b border-[#27272A] pb-3.5">
-        <div>
-          <h2 class="text-sm font-semibold tracking-tight text-[#FAFAFA] flex items-center gap-2">
-            <i data-lucide="database" class="w-4 h-4 text-[#6366F1]"></i>
-            <span>Database Engine &amp; Setup State</span>
-          </h2>
-          <p class="text-xs text-[#71717A] mt-0.5">Read-only diagnostics for your active persistence engine and wizard lock.</p>
-        </div>
-        <span class="badge badge-accent font-mono uppercase"><%= typeof activeDriver !== 'undefined' ? activeDriver : 'sqlite' %></span>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        <div class="p-3 rounded-md bg-[#18181B] border border-[#27272A]">
-          <div class="text-[11px] text-[#71717A] mb-1">Active Driver</div>
-          <div class="font-mono font-medium text-[#FAFAFA] uppercase"><%= typeof activeDriver !== 'undefined' ? activeDriver : 'sqlite' %></div>
-        </div>
-        <div class="p-3 rounded-md bg-[#18181B] border border-[#27272A]">
-          <div class="text-[11px] text-[#71717A] mb-1">Admin Account</div>
-          <div class="font-mono font-medium text-[#FAFAFA]"><%= adminAccount && adminAccount.username ? adminAccount.username : (user ? user.username : 'admin') %></div>
-        </div>
-        <div class="p-3 rounded-md bg-[#18181B] border border-[#27272A]">
-          <div class="text-[11px] text-[#71717A] mb-1">Last Login</div>
-          <div class="font-mono text-[#A1A1AA]">
-            <%= adminAccount && adminAccount.lastLogin ? new Date(adminAccount.lastLogin).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'Current session' %>
-          </div>
-        </div>
-      </div>
-
-      <div class="p-3 rounded-md bg-[#18181B] border border-[#27272A] flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="text-[11px] text-[#71717A]">Connection Target</div>
-          <div class="text-xs font-mono text-[#A1A1AA] truncate mt-0.5">
-            <%= setupMeta && setupMeta.maskedDatabaseUrl ? setupMeta.maskedDatabaseUrl : './data/omnibots.db' %>
-          </div>
-        </div>
-        <span class="badge badge-neutral font-mono flex-shrink-0">
-          <%= setupMeta && setupMeta.setupCompleted ? '/setup locked (403)' : 'pending' %>
+      <div class="flex items-center gap-2 self-start sm:self-auto">
+        <span class="badge badge-success font-mono uppercase">
+          <i data-lucide="database" class="w-3 h-3"></i>
+          <span><%= curDriver %></span>
+        </span>
+        <span class="badge font-mono">
+          <i data-lucide="lock" class="w-3 h-3 text-[#10B981]"></i>
+          <span>Setup Locked</span>
         </span>
       </div>
-    </section>
+    </div>
 
-    <!-- Section 2: Panel Branding -->
-    <section class="surface-card p-5 space-y-4">
-      <div class="border-b border-[#27272A] pb-3.5">
-        <h2 class="text-sm font-semibold tracking-tight text-[#FAFAFA] flex items-center gap-2">
-          <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[#6366F1]"></i>
-          <span>Instance Branding</span>
+    <!-- Clean Category Navigation Tabs -->
+    <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]" role="tablist">
+      <button type="button" onclick="activateSettingsTab('general')" data-stab="general" class="stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+        <span>General &amp; Branding</span>
+      </button>
+      <button type="button" onclick="activateSettingsTab('appearance')" data-stab="appearance" class="stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="palette" class="w-3.5 h-3.5"></i>
+        <span>Appearance &amp; Theme</span>
+      </button>
+      <button type="button" onclick="activateSettingsTab('discord')" data-stab="discord" class="stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+        <span>Discord &amp; OAuth2</span>
+      </button>
+      <button type="button" onclick="activateSettingsTab('database')" data-stab="database" class="stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="database" class="w-3.5 h-3.5"></i>
+        <span>Database &amp; Backups</span>
+      </button>
+      <button type="button" onclick="activateSettingsTab('security')" data-stab="security" class="stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+        <span>Admin Security</span>
+      </button>
+    </div>
+
+    <!-- ==========================================================
+         TAB 1: GENERAL & BRANDING
+         ========================================================== -->
+    <section id="settings-panel-general" class="settings-panel surface-card p-6 space-y-5">
+      <div class="border-b border-[var(--border-subtle)] pb-3.5">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[var(--accent)]"></i>
+          <span>General &amp; Branding</span>
         </h2>
-        <p class="text-xs text-[#71717A] mt-0.5">Customize the display title shown on the sidebar and login screen.</p>
+        <p class="text-xs text-[var(--text-muted)] mt-0.5">Customize your bot display name, dashboard title, and custom logo across login and navigation chrome.</p>
       </div>
 
-      <form id="branding-form" class="flex flex-col sm:flex-row sm:items-end gap-3">
-        <div class="flex-1">
-          <label for="branding-panel-name" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Panel Name</label>
-          <input
-            type="text"
-            id="branding-panel-name"
-            name="panelName"
-            maxlength="40"
-            value="<%= typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots' %>"
-            required
-            class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] focus:border-[#6366F1] focus:outline-none"
-          >
+      <form id="general-branding-form" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="gen-bot-name" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Bot Display Name</label>
+            <input type="text" id="gen-bot-name" value="<%= inst.branding.botDisplayName %>" maxlength="40" required class="w-full px-3 py-2 text-xs">
+          </div>
+          <div>
+            <label for="gen-dashboard-title" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Dashboard Title</label>
+            <input type="text" id="gen-dashboard-title" value="<%= inst.branding.dashboardTitle %>" maxlength="40" required class="w-full px-3 py-2 text-xs">
+          </div>
         </div>
-        <button type="submit" id="save-branding-btn" class="btn-primary px-4 py-2 text-xs">
-          <i data-lucide="check" class="w-3.5 h-3.5"></i>
-          <span>Update Branding</span>
-        </button>
+
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 items-center">
+          <div class="sm:col-span-3">
+            <label for="gen-logo-url" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Custom Logo / Avatar URL</label>
+            <input type="url" id="gen-logo-url" value="<%= inst.branding.logoUrl %>" placeholder="https://cdn.discordapp.com/avatars/... (leave blank for default SVG)" class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+          <div class="flex items-center gap-3 pt-4 sm:pt-5">
+            <div class="w-10 h-10 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden flex-shrink-0">
+              <img id="gen-logo-preview" src="<%= inst.branding.logoUrl || '/images/logo.svg' %>" alt="Logo preview" class="w-7 h-7 object-contain rounded">
+            </div>
+            <span class="text-[11px] text-[var(--text-muted)]">Live icon</span>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+          <button type="submit" class="btn-primary text-xs px-4 py-2">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Save Branding</span>
+          </button>
+        </div>
       </form>
     </section>
 
-    <!-- Section 3: Administrator Credentials -->
-    <section class="surface-card p-5 space-y-4">
-      <div class="border-b border-[#27272A] pb-3.5">
-        <h2 class="text-sm font-semibold tracking-tight text-[#FAFAFA] flex items-center gap-2">
-          <i data-lucide="key-round" class="w-4 h-4 text-[#6366F1]"></i>
-          <span>Administrator Credentials</span>
+    <!-- ==========================================================
+         TAB 2: APPEARANCE & THEME ENGINE
+         ========================================================== -->
+    <section id="settings-panel-appearance" class="settings-panel hidden surface-card p-6 space-y-5">
+      <div class="border-b border-[var(--border-subtle)] pb-3.5">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <i data-lucide="palette" class="w-4 h-4 text-[var(--accent)]"></i>
+          <span>Appearance &amp; Accent Theme</span>
         </h2>
-        <p class="text-xs text-[#71717A] mt-0.5">Update your administrator username or master password (stored with bcrypt cost 12).</p>
+        <p class="text-xs text-[var(--text-muted)] mt-0.5">Preview Light, Dark, or OS-synced modes and custom accent hues in real time.</p>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-2">Appearance Mode</label>
+          <div class="grid grid-cols-3 gap-2 max-w-md">
+            <button type="button" data-settings-mode="dark" onclick="previewSettingsTheme('dark')" class="px-3 py-2 rounded-md text-xs font-medium border flex items-center justify-center gap-2">
+              <i data-lucide="moon" class="w-3.5 h-3.5"></i>
+              <span>Dark</span>
+            </button>
+            <button type="button" data-settings-mode="light" onclick="previewSettingsTheme('light')" class="px-3 py-2 rounded-md text-xs font-medium border flex items-center justify-center gap-2">
+              <i data-lucide="sun" class="w-3.5 h-3.5"></i>
+              <span>Light</span>
+            </button>
+            <button type="button" data-settings-mode="system" onclick="previewSettingsTheme('system')" class="px-3 py-2 rounded-md text-xs font-medium border flex items-center justify-center gap-2">
+              <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
+              <span>System</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <label class="block text-xs font-medium text-[var(--text-secondary)]">Accent Color Presets &amp; Custom Hex</label>
+          <div class="flex flex-wrap items-center gap-3">
+            <% const sPresets = [
+              { id: 'indigo', label: 'Indigo', hex: '#6366F1' },
+              { id: 'emerald', label: 'Emerald', hex: '#10B981' },
+              { id: 'violet', label: 'Violet', hex: '#8B5CF6' },
+              { id: 'cyan', label: 'Cyan', hex: '#06B6D4' },
+              { id: 'amber', label: 'Amber', hex: '#F59E0B' },
+              { id: 'rose', label: 'Rose', hex: '#F43F5E' }
+            ]; %>
+            <% sPresets.forEach(p => { %>
+              <button
+                type="button"
+                data-settings-accent="<%= p.hex %>"
+                onclick="previewSettingsAccent('<%= p.id %>', '<%= p.hex %>')"
+                class="px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium inline-flex items-center gap-2 hover:border-[var(--border-strong)]"
+              >
+                <span class="w-3 h-3 rounded-full" style="background-color: <%= p.hex %>;"></span>
+                <span><%= p.label %></span>
+              </button>
+            <% }); %>
+          </div>
+
+          <div class="flex items-center gap-2 pt-2">
+            <input type="color" id="settings-accent-picker" value="<%= inst.theme.accentColor %>" class="w-9 h-9 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer p-0">
+            <input type="text" id="settings-accent-hex" value="<%= inst.theme.accentColor %>" maxlength="7" class="w-28 px-3 py-2 text-xs font-mono uppercase">
+            <span class="text-xs text-[var(--text-muted)]">Computes hover and soft tint shades dynamically.</span>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-3 border-t border-[var(--border-subtle)]">
+          <button type="button" onclick="saveSettingsTheme()" class="btn-primary text-xs px-4 py-2">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Save Theme</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================
+         TAB 3: DISCORD BOT & OAUTH2 CREDENTIALS
+         ========================================================== -->
+    <section id="settings-panel-discord" class="settings-panel hidden surface-card p-6 space-y-5">
+      <div class="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-3.5">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="bot" class="w-4 h-4 text-[var(--accent)]"></i>
+            <span>Discord Bot &amp; OAuth2 Credentials</span>
+          </h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Secrets are masked at rest. Verify and hot-reload your Discord bot token without interrupting your web session.</p>
+        </div>
+        <span class="badge <%= inst.discord.hasBotToken ? 'badge-success' : 'badge-neutral' %> font-mono">
+          <%= inst.discord.hasBotToken ? 'Token Configured' : 'No Token Stored' %>
+        </span>
+      </div>
+
+      <form id="discord-creds-form" class="space-y-4">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="dc-bot-token" class="text-xs font-medium text-[var(--text-secondary)]">Discord Bot Token</label>
+            <span id="dc-masked-token" class="text-[11px] font-mono text-[var(--text-muted)]">
+              <%= inst.discord.maskedBotToken ? `Current: ${inst.discord.maskedBotToken}` : 'Not set' %>
+            </span>
+          </div>
+          <input type="password" id="dc-bot-token" autocomplete="off" placeholder="Enter new bot token to replace current (leave blank to keep stored)" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="dc-client-id" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Application Client ID</label>
+            <input type="text" id="dc-client-id" value="<%= inst.discord.clientId %>" placeholder="123456789012345678" class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="dc-client-secret" class="text-xs font-medium text-[var(--text-secondary)]">OAuth2 Client Secret</label>
+              <span class="text-[11px] font-mono text-[var(--text-muted)]">
+                <%= inst.discord.maskedSecret ? inst.discord.maskedSecret : 'Unset' %>
+              </span>
+            </div>
+            <input type="password" id="dc-client-secret" autocomplete="off" placeholder="Enter new secret (leave blank to keep current)" class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+        </div>
+
+        <div>
+          <label for="dc-callback-url" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">OAuth2 Callback URL</label>
+          <input type="url" id="dc-callback-url" value="<%= cbUrl %>" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+          <button type="button" onclick="submitDiscordSettings(false)" class="btn-secondary text-xs px-4 py-2">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span>Save Credentials</span>
+          </button>
+          <button type="button" id="hot-reload-bot-btn" onclick="submitDiscordSettings(true)" class="btn-primary text-xs px-4 py-2">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Verify &amp; Hot-Reload Bot</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ==========================================================
+         TAB 4: DATABASE & BACKUPS
+         ========================================================== -->
+    <section id="settings-panel-database" class="settings-panel hidden surface-card p-6 space-y-5">
+      <div class="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-3.5">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="database" class="w-4 h-4 text-[var(--accent)]"></i>
+            <span>Database &amp; Storage</span>
+          </h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Inspect active storage connection, switch drivers cleanly, or download database backups.</p>
+        </div>
+        <span class="badge badge-success font-mono uppercase">Connected &middot; <%= curDriver %></span>
+      </div>
+
+      <div class="p-3 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <div class="text-[11px] text-[var(--text-muted)]">Active Connection Target</div>
+          <div id="settings-db-masked-target" class="text-xs font-mono text-[var(--text-primary)] break-all mt-0.5">
+            <%= setupMeta?.database?.maskedUrl || './data/omnibots.db' %>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <a href="/api/database/export-sqlite" class="btn-secondary text-xs py-1.5 px-3">
+            <i data-lucide="download" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+            <span>Download DB Backup</span>
+          </a>
+          <a href="/api/database/export" class="btn-secondary text-xs py-1.5 px-3">
+            <i data-lucide="file-json" class="w-3.5 h-3.5"></i>
+            <span>JSON Snapshot</span>
+          </a>
+        </div>
+      </div>
+
+      <form id="settings-db-form" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="s-db-driver" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Database Driver</label>
+            <select id="s-db-driver" class="w-full px-3 py-2 text-xs">
+              <option value="sqlite" <%= curDriver === 'sqlite' ? 'selected' : '' %>>SQLite (Local File)</option>
+              <option value="mysql" <%= curDriver === 'mysql' ? 'selected' : '' %>>MySQL / MariaDB</option>
+              <option value="postgres" <%= curDriver === 'postgres' ? 'selected' : '' %>>PostgreSQL</option>
+            </select>
+          </div>
+          <div id="s-sqlite-path-wrap" class="<%= curDriver === 'sqlite' ? '' : 'hidden' %>">
+            <label for="s-sqlite-path" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">SQLite File Path</label>
+            <input type="text" id="s-sqlite-path" value="<%= setupMeta?.database?.sqlitePath || './data/omnibots.db' %>" class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+        </div>
+
+        <div id="s-external-fields" class="<%= curDriver === 'sqlite' ? 'hidden' : '' %> space-y-3 p-3.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="col-span-2">
+              <label for="s-db-host" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Host</label>
+              <input type="text" id="s-db-host" placeholder="127.0.0.1" class="w-full px-2.5 py-1.5 text-xs font-mono">
+            </div>
+            <div>
+              <label for="s-db-port" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Port</label>
+              <input type="text" id="s-db-port" placeholder="3306" class="w-full px-2.5 py-1.5 text-xs font-mono">
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label for="s-db-name" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Database Name</label>
+              <input type="text" id="s-db-name" placeholder="omnibots" class="w-full px-2.5 py-1.5 text-xs font-mono">
+            </div>
+            <div>
+              <label for="s-db-user" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Username</label>
+              <input type="text" id="s-db-user" placeholder="root" class="w-full px-2.5 py-1.5 text-xs font-mono">
+            </div>
+            <div>
+              <label for="s-db-pass" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Password</label>
+              <input type="password" id="s-db-pass" placeholder="Database password" class="w-full px-2.5 py-1.5 text-xs font-mono">
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="testSettingsDatabase()" class="btn-secondary text-xs px-3 py-2">
+              <i data-lucide="plug-zap" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+              <span>Test Connection</span>
+            </button>
+            <span id="s-db-test-pill" class="hidden text-[11px] font-mono px-2 py-0.5 rounded"></span>
+          </div>
+
+          <button type="submit" class="btn-primary text-xs px-4 py-2">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span>Save Database Settings</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ==========================================================
+         TAB 5: ADMIN SECURITY
+         ========================================================== -->
+    <section id="settings-panel-security" class="settings-panel hidden surface-card p-6 space-y-5">
+      <div class="border-b border-[var(--border-subtle)] pb-3.5">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <i data-lucide="shield-check" class="w-4 h-4 text-[var(--accent)]"></i>
+          <span>Admin Security</span>
+        </h2>
+        <p class="text-xs text-[var(--text-muted)] mt-0.5">Update administrator username or master password (hashed with bcrypt cost 12; last login <%= adminAccount?.lastLogin ? new Date(adminAccount.lastLogin).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'current session' %>).</p>
       </div>
 
       <div id="creds-alert" class="hidden px-3 py-2.5 rounded-md text-xs flex items-start gap-2"></div>
@@ -108,172 +351,296 @@
       <form id="credentials-form" class="space-y-4">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label for="creds-current-password" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Current Password</label>
-            <input
-              type="password"
-              id="creds-current-password"
-              name="currentPassword"
-              required
-              autocomplete="current-password"
-              placeholder="Enter current password"
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] font-mono focus:border-[#6366F1] focus:outline-none"
-            >
+            <label for="creds-current-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Current Password</label>
+            <input type="password" id="creds-current-password" required autocomplete="current-password" placeholder="Enter current password" class="w-full px-3 py-2 text-xs font-mono">
           </div>
           <div>
-            <label for="creds-new-username" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Username</label>
-            <input
-              type="text"
-              id="creds-new-username"
-              name="newUsername"
-              minlength="3"
-              value="<%= adminAccount && adminAccount.username ? adminAccount.username : (user ? user.username : 'admin') %>"
-              required
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] font-mono focus:border-[#6366F1] focus:outline-none"
-            >
+            <label for="creds-new-username" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Username</label>
+            <input type="text" id="creds-new-username" minlength="3" value="<%= adminAccount?.username || 'admin' %>" required class="w-full px-3 py-2 text-xs font-mono">
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label for="creds-new-password" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">New Password <span class="text-[#71717A]">(Optional)</span></label>
-            <input
-              type="password"
-              id="creds-new-password"
-              name="newPassword"
-              minlength="8"
-              autocomplete="new-password"
-              placeholder="Leave blank to keep current"
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] font-mono focus:border-[#6366F1] focus:outline-none"
-            >
+            <label for="creds-new-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">New Password <span class="text-[var(--text-muted)]">(Optional)</span></label>
+            <input type="password" id="creds-new-password" minlength="8" autocomplete="new-password" placeholder="Leave blank to keep current" class="w-full px-3 py-2 text-xs font-mono">
           </div>
           <div>
-            <label for="creds-confirm-password" class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Confirm New Password</label>
-            <input
-              type="password"
-              id="creds-confirm-password"
-              name="confirmPassword"
-              minlength="8"
-              autocomplete="new-password"
-              placeholder="Re-enter new password"
-              class="w-full px-3 py-2 rounded-md text-xs bg-[#18181B] border border-[#27272A] text-[#FAFAFA] placeholder-[#71717A] font-mono focus:border-[#6366F1] focus:outline-none"
-            >
+            <label for="creds-confirm-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Confirm New Password</label>
+            <input type="password" id="creds-confirm-password" minlength="8" autocomplete="new-password" placeholder="Re-enter new password" class="w-full px-3 py-2 text-xs font-mono">
           </div>
         </div>
 
-        <div class="flex justify-end">
-          <button type="submit" id="save-creds-btn" class="btn-primary px-4 py-2 text-xs">
-            <i data-lucide="shield" class="w-3.5 h-3.5"></i>
-            <span>Save Credentials</span>
+        <div class="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+          <button type="submit" class="btn-primary text-xs px-4 py-2">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+            <span>Update Credentials</span>
           </button>
         </div>
       </form>
     </section>
 
-    <!-- Section 4: Discord OAuth2 Account Link -->
-    <section class="surface-card p-5 space-y-4">
-      <div class="flex items-start justify-between gap-4 border-b border-[#27272A] pb-3.5">
-        <div>
-          <h2 class="text-sm font-semibold tracking-tight text-[#FAFAFA] flex items-center gap-2">
-            <i data-lucide="link" class="w-4 h-4 text-[#6366F1]"></i>
-            <span>Discord OAuth2 Account Link</span>
-          </h2>
-          <p class="text-xs text-[#71717A] mt-0.5">Optionally connect a Discord Developer Application to sign in via Discord.</p>
-        </div>
-        <button type="button" onclick="openOAuthModal && openOAuthModal()" class="btn-secondary text-xs py-1.5 px-3">
-          <i data-lucide="settings-2" class="w-3.5 h-3.5"></i>
-          <span>Configure OAuth2</span>
-        </button>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div class="flex items-center gap-2 text-[#A1A1AA]">
-          <% if (oauthConfig && oauthConfig.clientId) { %>
-            <span class="badge badge-success">OAuth2 Configured</span>
-            <span class="font-mono text-[#71717A]">Client ID: <%= oauthConfig.clientId %></span>
-            <% if (oauthConfig.linkedDiscordTag) { %>
-              <span class="font-mono text-[#FAFAFA]">&middot; Linked: @<%= oauthConfig.linkedDiscordTag %></span>
-            <% } %>
-          <% } else { %>
-            <span class="badge badge-neutral">Not Configured</span>
-            <span>Using local admin password authentication only.</span>
-          <% } %>
-        </div>
-        <% if (oauthConfig && oauthConfig.clientId && oauthConfig.clientSecret) { %>
-          <a href="/auth/discord/login" class="text-xs text-[#818CF8] hover:underline font-medium">Test Discord Sign-In</a>
-        <% } %>
-      </div>
-    </section>
   </div>
 </main>
 
 <script>
-  document.addEventListener('DOMContentLoaded', () => {
-    const brandingForm = document.getElementById('branding-form');
-    const credsForm = document.getElementById('credentials-form');
-    const credsAlert = document.getElementById('creds-alert');
+  let curModePref = '<%= inst.theme.mode %>';
+  let curAccentPreset = '<%= inst.theme.accentPreset %>';
+  let curAccentHex = '<%= inst.theme.accentColor %>';
 
-    function showCredsAlert(msg, isError) {
-      credsAlert.className = isError
-        ? 'px-3 py-2.5 rounded-md bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-start gap-2'
-        : 'px-3 py-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 flex items-start gap-2';
-      credsAlert.innerHTML = `<i data-lucide="${isError ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 flex-shrink-0 mt-0.5"></i><span></span>`;
-      credsAlert.querySelector('span').textContent = msg;
-      credsAlert.classList.remove('hidden');
-      if (window.lucide) lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+  function activateSettingsTab(tabKey) {
+    document.querySelectorAll('.settings-panel').forEach(p => p.classList.add('hidden'));
+    const target = document.getElementById(`settings-panel-${tabKey}`);
+    if (target) target.classList.remove('hidden');
+
+    document.querySelectorAll('.stab-btn').forEach(btn => {
+      const active = btn.getAttribute('data-stab') === tabKey;
+      btn.className = active
+        ? 'stab-btn px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-ring)] transition-colors'
+        : 'stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent transition-colors';
+    });
+  }
+
+  function syncSettingsThemeUI() {
+    document.querySelectorAll('[data-settings-mode]').forEach(btn => {
+      const active = btn.getAttribute('data-settings-mode') === curModePref;
+      btn.className = active
+        ? 'px-3 py-2 rounded-md text-xs font-semibold border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center gap-2'
+        : 'px-3 py-2 rounded-md text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-2';
+    });
+    document.querySelectorAll('[data-settings-accent]').forEach(btn => {
+      const hex = btn.getAttribute('data-settings-accent').toUpperCase();
+      const active = hex === curAccentHex.toUpperCase();
+      btn.style.borderColor = active ? 'var(--accent)' : 'var(--border-subtle)';
+      btn.style.boxShadow = active ? '0 0 0 2px var(--accent-soft)' : 'none';
+    });
+  }
+
+  function previewSettingsTheme(mode) {
+    curModePref = mode;
+    if (window.OmniTheme) window.OmniTheme.apply(curModePref, curAccentHex, true);
+    syncSettingsThemeUI();
+  }
+
+  function previewSettingsAccent(preset, hex) {
+    curAccentPreset = preset;
+    curAccentHex = hex.toUpperCase();
+    document.getElementById('settings-accent-picker').value = curAccentHex;
+    document.getElementById('settings-accent-hex').value = curAccentHex;
+    if (window.OmniTheme) window.OmniTheme.apply(curModePref, curAccentHex, true);
+    syncSettingsThemeUI();
+  }
+
+  async function saveSettingsTheme() {
+    try {
+      const res = await fetch('/api/settings/theme', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: curModePref, accentPreset: curAccentPreset, accentColor: curAccentHex })
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (window.OmniTheme) window.OmniTheme.apply(curModePref, curAccentHex, true);
+        if (window.showToast) showToast(data.message, 'success');
+      } else if (window.showToast) {
+        showToast(data.error || 'Failed saving theme.', 'error');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error saving theme.', 'error');
     }
+  }
 
-    brandingForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const panelName = document.getElementById('branding-panel-name').value.trim();
-      if (!panelName) return;
-      try {
-        const res = await fetch('/api/account/branding', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ panelName }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          if (window.showToast) showToast('Panel branding updated.', 'success');
-          setTimeout(() => window.location.reload(), 500);
-        } else {
-          if (window.showToast) showToast(data.error || 'Failed to update branding', 'error');
+  async function submitDiscordSettings(hotReload) {
+    const btn = document.getElementById('hot-reload-bot-btn');
+    if (hotReload && btn) btn.disabled = true;
+    try {
+      const payload = {
+        botToken: document.getElementById('dc-bot-token').value.trim(),
+        clientId: document.getElementById('dc-client-id').value.trim(),
+        clientSecret: document.getElementById('dc-client-secret').value.trim(),
+        callbackUrl: document.getElementById('dc-callback-url').value.trim(),
+        hotReload
+      };
+      const res = await fetch('/api/settings/discord', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (data.maskedBotToken) {
+          document.getElementById('dc-masked-token').textContent = `Current: ${data.maskedBotToken}`;
         }
-      } catch (err) {
-        if (window.showToast) showToast(err.message || 'Network error', 'error');
+        document.getElementById('dc-bot-token').value = '';
+        document.getElementById('dc-client-secret').value = '';
+        if (window.showToast) showToast(data.message, 'success');
+      } else if (window.showToast) {
+        showToast(data.error || 'Failed updating Discord credentials.', 'error');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error updating Discord credentials.', 'error');
+    } finally {
+      if (hotReload && btn) btn.disabled = false;
+    }
+  }
+
+  function getSettingsDbPayload() {
+    return {
+      driver: document.getElementById('s-db-driver').value,
+      sqlitePath: document.getElementById('s-sqlite-path').value.trim(),
+      connectionMode: 'fields',
+      host: document.getElementById('s-db-host').value.trim(),
+      port: document.getElementById('s-db-port').value.trim(),
+      database: document.getElementById('s-db-name').value.trim(),
+      user: document.getElementById('s-db-user').value.trim(),
+      dbPassword: document.getElementById('s-db-pass').value
+    };
+  }
+
+  async function testSettingsDatabase() {
+    const pill = document.getElementById('s-db-test-pill');
+    pill.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]';
+    pill.textContent = 'Testing...';
+    pill.classList.remove('hidden');
+
+    try {
+      const res = await fetch('/api/settings/database/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getSettingsDbPayload())
+      });
+      const data = await res.json();
+      if (data.success) {
+        pill.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-400';
+        pill.textContent = data.message || 'Connected';
+      } else {
+        pill.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-red-500/15 border border-red-500/35 text-red-400';
+        pill.textContent = data.error || 'Failed';
+      }
+    } catch {
+      pill.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-red-500/15 border border-red-500/35 text-red-400';
+      pill.textContent = 'Network error';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const hash = (window.location.hash || '').replace('#', '');
+    activateSettingsTab(['general', 'appearance', 'discord', 'database', 'security'].includes(hash) ? hash : 'general');
+    if (window.OmniTheme) {
+      const c = window.OmniTheme.getCurrent();
+      curModePref = c.mode;
+      curAccentHex = c.accent;
+    }
+    syncSettingsThemeUI();
+
+    document.addEventListener('omnitheme:changed', (e) => {
+      if (e.detail) {
+        curModePref = e.detail.mode || curModePref;
+        curAccentHex = e.detail.accent || curAccentHex;
+        document.getElementById('settings-accent-picker').value = curAccentHex;
+        document.getElementById('settings-accent-hex').value = curAccentHex;
+        syncSettingsThemeUI();
       }
     });
 
+    document.getElementById('settings-accent-picker').addEventListener('input', (e) => previewSettingsAccent('custom', e.target.value));
+    document.getElementById('settings-accent-hex').addEventListener('input', (e) => {
+      const v = e.target.value.trim();
+      if (/^#?[0-9a-fA-F]{6}$/.test(v)) {
+        previewSettingsAccent('custom', v.startsWith('#') ? v : `#${v}`);
+      }
+    });
+
+    document.getElementById('gen-logo-url').addEventListener('input', (e) => {
+      const v = e.target.value.trim();
+      document.getElementById('gen-logo-preview').src = v || '/images/logo.svg';
+    });
+
+    document.getElementById('general-branding-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/settings/general', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            botDisplayName: document.getElementById('gen-bot-name').value.trim(),
+            dashboardTitle: document.getElementById('gen-dashboard-title').value.trim(),
+            logoUrl: document.getElementById('gen-logo-url').value.trim()
+          })
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (window.showToast) showToast(data.message, 'success');
+          setTimeout(() => window.location.reload(), 500);
+        } else if (window.showToast) {
+          showToast(data.error || 'Failed saving branding.', 'error');
+        }
+      } catch {
+        if (window.showToast) showToast('Network error saving branding.', 'error');
+      }
+    });
+
+    document.getElementById('s-db-driver').addEventListener('change', (e) => {
+      const drv = e.target.value;
+      document.getElementById('s-sqlite-path-wrap').classList.toggle('hidden', drv !== 'sqlite');
+      document.getElementById('s-external-fields').classList.toggle('hidden', drv === 'sqlite');
+      document.getElementById('s-db-port').placeholder = drv === 'mysql' ? '3306' : '5432';
+      document.getElementById('s-db-user').placeholder = drv === 'mysql' ? 'root' : 'postgres';
+    });
+
+    document.getElementById('settings-db-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/settings/database', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(getSettingsDbPayload())
+        });
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById('settings-db-masked-target').textContent = data.maskedUrl || '';
+          if (window.showToast) showToast(data.message, 'success');
+        } else if (window.showToast) {
+          showToast(data.error || 'Failed updating database settings.', 'error');
+        }
+      } catch {
+        if (window.showToast) showToast('Network error updating database settings.', 'error');
+      }
+    });
+
+    const credsForm = document.getElementById('credentials-form');
+    const credsAlert = document.getElementById('creds-alert');
     credsForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       credsAlert.classList.add('hidden');
-      const payload = {
-        currentPassword: document.getElementById('creds-current-password').value,
-        newUsername: document.getElementById('creds-new-username').value.trim(),
-        newPassword: document.getElementById('creds-new-password').value,
-        confirmPassword: document.getElementById('creds-confirm-password').value,
-      };
       try {
         const res = await fetch('/api/account/credentials', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            currentPassword: document.getElementById('creds-current-password').value,
+            newUsername: document.getElementById('creds-new-username').value.trim(),
+            newPassword: document.getElementById('creds-new-password').value,
+            confirmPassword: document.getElementById('creds-confirm-password').value
+          })
         });
         const data = await res.json();
+        credsAlert.className = data.success
+          ? 'px-3 py-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-400 flex items-start gap-2'
+          : 'px-3 py-2.5 rounded-md bg-red-500/10 border border-red-500/25 text-xs text-red-400 flex items-start gap-2';
+        credsAlert.textContent = data.success ? (data.message || 'Updated.') : (data.error || 'Update failed.');
+        credsAlert.classList.remove('hidden');
         if (data.success) {
-          showCredsAlert(data.message || 'Credentials updated.', false);
           document.getElementById('creds-current-password').value = '';
           document.getElementById('creds-new-password').value = '';
           document.getElementById('creds-confirm-password').value = '';
-        } else {
-          showCredsAlert(data.error || 'Failed to update credentials.', true);
+          if (window.showToast) showToast('Credentials updated successfully.', 'success');
         }
-      } catch (err) {
-        showCredsAlert(err.message || 'Network error', true);
+      } catch {
+        if (window.showToast) showToast('Network error updating credentials.', 'error');
       }
     });
   });
 </script>
 
-<%- include('partials/oauth-modal') %>
 <%- include('partials/footer', { showSidebar: true }) %>

@@ -12,7 +12,8 @@ dist
 temp
 *.tmp
 
-# Local runtime database files (ignored to prevent overwriting local state)
+# Local runtime database & instance configuration files (ignored to prevent overwriting local state)
+config/instance.json
 data/config.json
 data/config.backup.json
 data/setup.json

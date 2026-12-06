@@ -17,7 +17,8 @@ const {
 const { botManager } = require('../../bot/BotManager');
 const { getGuildStaffRoster, formatElapsedDuration } = require('../../bot/utils/staffManager');
 const { PREMIUM_PREVIEWS } = require('../../shared/utils/premiumPreviews');
-const { setupState } = require('../../shared');
+const { setupState, instanceSettings } = require('../../shared');
+const { decrypt } = require('../../shared/config');
 
 // 0.0 Multi-Bot Fleet Hub
 router.get('/bots', requireAdminAuth, async (req, res) => {
@@ -106,18 +107,25 @@ router.get('/legal', requireAdminAuth, async (req, res) => {
   });
 });
 
-// 0.2 Administrator Account & System Settings (/dashboard/settings)
+// 0.2 Full Instance Configuration & System Settings (/dashboard/settings)
 router.get('/settings', requireAdminAuth, async (req, res) => {
   const setupMeta = setupState.getPublicSetupMeta();
   const oauth = await db.oauthConfig.get().catch(() => ({}));
   const currentUsername = req.session?.username || req.session?.user?.username || setupMeta.createdBy || 'admin';
   const adminDoc = await db.admin.getAdmin(currentUsername).catch(() => null);
+  const botsList = await db.managedBots.list().catch(() => []);
+  const primaryBot = botsList.find(b => b.id === 'primary') || botsList[0] || null;
+  const decryptedToken = primaryBot?.tokenEncrypted ? (decrypt(primaryBot.tokenEncrypted) || '') : (process.env.DISCORD_TOKEN || '');
+  const instanceInfo = instanceSettings.getPublicInstanceSettings({ botToken: decryptedToken, oauth });
+  const defaultCallback = `${req.protocol}://${req.get('host')}/auth/discord/callback`;
 
   res.render('settings', {
     user: req.session.user,
     setupMeta,
+    instanceInfo,
     activeDriver: db.getDriver(),
     oauthConfig: oauth,
+    defaultCallback,
     adminAccount: {
       username: currentUsername,
       createdAt: adminDoc?.createdAt || null,
