@@ -23,22 +23,53 @@ const { db, setupState, instanceSettings } = require('../shared');
 const config = require('../shared/config');
 const logger = require('../shared/utils/logger');
 const { initAdminCredentials, setupGuardMiddleware } = require('./middleware/auth');
+const { withTimeout } = require('./middleware/asyncHandler');
 const DatabaseSessionStore = require('./middleware/sessionStore');
 
 // Express App Initialization
 const app = express();
 
-// Trust reverse proxy for Hostinger, Nginx, Cloudflare & all SSL proxies
+// Trust reverse proxy for Hostinger, Nginx, Cloudflare, LiteSpeed & all SSL proxies
 app.set('trust proxy', 1);
 
-// Immediate Lightweight Healthcheck (Zero Middleware / Zero Database dependency)
-// Responds instantly so host healthcheckers (Hostinger, Render, Railway, Koyeb) never mark app down
+// Immediate Lightweight Healthcheck (Zero Middleware / Zero Database / Zero Discord API call)
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString()
+    uptime: Math.floor(process.uptime())
   });
+});
+
+// Global Request Timeout Middleware (15s cap prevents LiteSpeed/lsnode connection hangs)
+app.use((req, res, next) => {
+  const timeoutMs = 15000;
+  let finished = false;
+
+  const timer = setTimeout(() => {
+    if (finished || res.headersSent) return;
+    finished = true;
+    logger.warn(`Request timed out after ${timeoutMs}ms: ${req.method} ${req.originalUrl}`, 'TIMEOUT_GUARD');
+    if (req.path.startsWith('/api/')) {
+      return res.status(504).json({
+        success: false,
+        error: 'Upstream request timed out. Please try again cleanly.'
+      });
+    }
+    return res.status(504).render('error', {
+      status: 504,
+      message: 'The request took too long to complete while waiting for an upstream service. Please refresh to continue.',
+      user: req.session?.user || null
+    });
+  }, timeoutMs);
+  if (timer.unref) timer.unref();
+
+  const cleanup = () => {
+    finished = true;
+    clearTimeout(timer);
+  };
+  res.on('finish', cleanup);
+  res.on('close', cleanup);
+  next();
 });
 
 // View Engine Setup (EJS)
@@ -98,14 +129,14 @@ app.use(async (req, res, next) => {
     if (req.session?.isAdmin === true) {
       const { botManager } = require('../bot/BotManager');
       const { getBotGuilds } = require('./middleware/botClient');
-      const bots = await botManager.listBots().catch(() => []);
+      const bots = await withTimeout(botManager.listBots().catch(() => []), 2000, []);
       res.locals.fleetBots = bots;
       res.locals.selectedBot = bots.find(b => b.id === res.locals.selectedBotId) || bots[0] || null;
       if (res.locals.selectedBot) {
         res.locals.selectedBotId = res.locals.selectedBot.id;
       }
 
-      const guilds = await getBotGuilds().catch(() => []);
+      const guilds = await withTimeout(getBotGuilds().catch(() => []), 2500, []);
       res.locals.fleetGuilds = guilds;
       if (guilds.length > 0) {
         res.locals.fallbackGuildId = guilds[0].id;

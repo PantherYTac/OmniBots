@@ -5,6 +5,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAdminAuth, canManageGuild } = require('../middleware/auth');
+const { asyncHandler, withTimeout } = require('../middleware/asyncHandler');
 const { db } = require('../../shared');
 const {
   getGuildChannels,
@@ -136,9 +137,9 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
 });
 
 // 0.3 Standalone OmniBots Premium Page & Feature Preview Routes
-router.get('/premium', requireAdminAuth, async (req, res) => {
+router.get('/premium', requireAdminAuth, asyncHandler(async (req, res) => {
   const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
-  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
+  const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
   const instCfg = await db.instanceConfig.get().catch(() => null);
 
   res.render('premium', {
@@ -148,7 +149,7 @@ router.get('/premium', requireAdminAuth, async (req, res) => {
     waitlisted: Boolean(instCfg?.premiumWaitlist?.joined),
     tab: 'premium'
   });
-});
+}));
 
 router.get('/premium-preview/:feature', requireAdminAuth, async (req, res) => {
   const featureSlug = req.params.feature;

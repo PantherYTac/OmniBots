@@ -6,14 +6,15 @@
 const express = require('express');
 const router = express.Router();
 const { requireAdminAuth } = require('../middleware/auth');
+const { asyncHandler, withTimeout } = require('../middleware/asyncHandler');
 const { hasManageGuild } = require('../../shared/utils/helpers');
 const { getBotGuilds } = require('../middleware/botClient');
 const { db } = require('../../shared');
 const { botManager } = require('../../bot/BotManager');
 
-router.get('/', requireAdminAuth, async (req, res) => {
-  // 1. Fetch all servers where the Discord bot is currently a member
-  const botGuilds = await getBotGuilds();
+router.get('/', requireAdminAuth, asyncHandler(async (req, res) => {
+  // 1. Fetch all servers where the Discord bot is currently a member (non-blocking 2.5s ceiling)
+  const botGuilds = await withTimeout(getBotGuilds().catch(() => []), 2500, []);
 
   // 2. Check if admin linked personal Discord OAuth to show uninvited manageable servers
   const userGuilds = req.session.guilds || [];
@@ -58,6 +59,6 @@ router.get('/', requireAdminAuth, async (req, res) => {
     notice: req.query.notice ? String(req.query.notice) : null,
     tab: 'servers'
   });
-});
+}));
 
 module.exports = router;

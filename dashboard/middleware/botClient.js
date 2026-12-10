@@ -8,6 +8,8 @@ const logger = require('../../shared/utils/logger');
 const { botManager } = require('../../bot/BotManager');
 
 let inProcessClient = null;
+let restGuildsCache = { items: null, expiresAt: 0 };
+let restGuildsInFlight = null;
 
 function setInProcessClient(client) {
   inProcessClient = client;
@@ -26,16 +28,23 @@ function getClientForGuild(guildId) {
 }
 
 function getRest() {
+  const restOpts = { version: '10', timeout: 8000, retries: 1 };
   const primary = botManager.getPrimaryClient();
   if (primary?.token) {
-    return new REST({ version: '10' }).setToken(primary.token);
+    return new REST(restOpts).setToken(primary.token);
   }
   for (const client of botManager.clients.values()) {
-    if (client?.token) return new REST({ version: '10' }).setToken(client.token);
+    if (client?.token) return new REST(restOpts).setToken(client.token);
   }
   const token = process.env.DISCORD_TOKEN;
   if (!token) return null;
-  return new REST({ version: '10' }).setToken(token);
+  return new REST(restOpts).setToken(token);
+}
+
+function discordSignal() {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(8000)
+    : undefined;
 }
 
 /**
@@ -66,7 +75,7 @@ async function isBotInGuild(guildId) {
   try {
     const rest = getRest();
     if (rest) {
-      await rest.get(Routes.guild(guildId));
+      await rest.get(Routes.guild(guildId), { signal: discordSignal() });
       return true;
     }
   } catch {}
@@ -98,7 +107,7 @@ async function getGuildChannels(guildId) {
   try {
     const rest = getRest();
     if (!rest) return [];
-    const channels = await rest.get(Routes.guildChannels(guildId));
+    const channels = await rest.get(Routes.guildChannels(guildId), { signal: discordSignal() });
     return channels
       .filter(c => c.type === ChannelType.GuildText || c.type === 0)
       .map(c => ({ id: c.id, name: c.name, type: c.type }));
@@ -125,7 +134,7 @@ async function getGuildCategories(guildId) {
   try {
     const rest = getRest();
     if (!rest) return [];
-    const channels = await rest.get(Routes.guildChannels(guildId));
+    const channels = await rest.get(Routes.guildChannels(guildId), { signal: discordSignal() });
     return channels
       .filter(c => c.type === ChannelType.GuildCategory || c.type === 4)
       .map(c => ({ id: c.id, name: c.name }));
@@ -152,7 +161,7 @@ async function getGuildRoles(guildId) {
   try {
     const rest = getRest();
     if (!rest) return [];
-    const roles = await rest.get(Routes.guildRoles(guildId));
+    const roles = await rest.get(Routes.guildRoles(guildId), { signal: discordSignal() });
     return roles
       .filter(r => r.id !== guildId)
       .sort((a, b) => b.position - a.position)
@@ -183,7 +192,10 @@ async function getGuildDetails(guildId) {
   try {
     const rest = getRest();
     if (!rest) return null;
-    const g = await rest.get(Routes.guild(guildId), { query: new URLSearchParams({ with_counts: 'true' }) });
+    const g = await rest.get(Routes.guild(guildId), {
+      query: new URLSearchParams({ with_counts: 'true' }),
+      signal: discordSignal()
+    });
     return {
       id: g.id,
       name: g.name,
@@ -294,20 +306,37 @@ async function getBotGuilds() {
     return Array.from(guildMap.values());
   }
 
-  try {
-    const rest = getRest();
-    if (!rest) return [];
-    const guilds = await rest.get(Routes.userGuilds());
-    return guilds.map(g => ({
-      id: g.id,
-      name: g.name,
-      icon: g.icon,
-      botInGuild: true
-    }));
-  } catch (err) {
-    logger.error('Error fetching bot guilds via REST', err, 'BOT_CLIENT');
-    return [];
+  if (restGuildsCache.items && Date.now() < restGuildsCache.expiresAt) {
+    return restGuildsCache.items;
   }
+
+  if (restGuildsInFlight) {
+    return restGuildsInFlight;
+  }
+
+  restGuildsInFlight = (async () => {
+    try {
+      const rest = getRest();
+      if (!rest) return [];
+      const guilds = await rest.get(Routes.userGuilds(), { signal: discordSignal() });
+      const mapped = guilds.map(g => ({
+        id: g.id,
+        name: g.name,
+        icon: g.icon,
+        botInGuild: true
+      }));
+      restGuildsCache = { items: mapped, expiresAt: Date.now() + 15000 };
+      return mapped;
+    } catch (err) {
+      logger.error('Error fetching bot guilds via REST', err, 'BOT_CLIENT');
+      restGuildsCache = { items: [], expiresAt: Date.now() + 15000 };
+      return [];
+    } finally {
+      restGuildsInFlight = null;
+    }
+  })();
+
+  return restGuildsInFlight;
 }
 
 /**

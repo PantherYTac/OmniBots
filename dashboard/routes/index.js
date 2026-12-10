@@ -8,9 +8,10 @@ const { db } = require('../../shared');
 const { getLevelProgress } = require('../../shared/utils/helpers');
 const { getGuildDetails } = require('../middleware/botClient');
 const { requireAdminAuth } = require('../middleware/auth');
+const { asyncHandler, withTimeout } = require('../middleware/asyncHandler');
 
 // Root Route: Redirects to /setup if not configured, /dashboard if logged in, otherwise /login gate
-router.get('/', async (req, res) => {
+router.get('/', asyncHandler(async (req, res) => {
   const hasAdmin = await db.admin.hasAdmin();
   if (!hasAdmin) {
     return res.redirect('/setup');
@@ -19,7 +20,7 @@ router.get('/', async (req, res) => {
     return res.redirect('/dashboard');
   }
   return res.redirect('/login');
-});
+}));
 
 // /servers alias -> /dashboard
 router.get('/servers', requireAdminAuth, (req, res) => {
@@ -44,10 +45,10 @@ router.get('/modules/probation', requireAdminAuth, (req, res) => {
   return res.redirect('/dashboard?notice=' + encodeURIComponent('Select a server to configure Silent Probation Gate.'));
 });
 
-router.get('/premium', requireAdminAuth, async (req, res) => {
+router.get('/premium', requireAdminAuth, asyncHandler(async (req, res) => {
   const { PREMIUM_PREVIEW_LIST } = require('../../shared/utils/premiumPreviews');
   const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
-  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
+  const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
   const instCfg = await db.instanceConfig.get().catch(() => null);
 
   return res.render('premium', {
@@ -57,7 +58,7 @@ router.get('/premium', requireAdminAuth, async (req, res) => {
     waitlisted: Boolean(instCfg?.premiumWaitlist?.joined),
     tab: 'premium'
   });
-});
+}));
 
 router.get('/premium-preview/:feature', requireAdminAuth, (req, res) => {
   return res.redirect(`/dashboard/premium-preview/${req.params.feature}`);

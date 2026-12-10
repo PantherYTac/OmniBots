@@ -89,10 +89,19 @@ async function runIsolatedSetupTests() {
 
   assert.strictEqual(setupState.isSetupCompletedSync(), false, 'Fresh instance must start with setupCompleted === false');
 
-  // 1. Health check must stay open even before setup
+  // 1. Health check must stay open and fast even before setup
   const healthRes = await dispatchHttp(app, 'GET', '/health');
   assert.strictEqual(healthRes.status, 200);
   assert.strictEqual(healthRes.json.status, 'ok');
+  assert.strictEqual(typeof healthRes.json.uptime, 'number');
+
+  // Verify LiteSpeed timeout protections exist in server.js, auth.js, botClient.js, index.js
+  const srvSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'server.js'), 'utf8');
+  const authSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'routes', 'auth.js'), 'utf8');
+  const bcSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'middleware', 'botClient.js'), 'utf8');
+  assert(srvSrc.includes('timeoutMs = 15000') && srvSrc.includes('504'), 'server.js must include 15s global request timeout middleware');
+  assert(authSrc.includes('AbortSignal.timeout(8000)'), 'auth.js OAuth fetches must use 8s AbortSignal.timeout');
+  assert(bcSrc.includes('timeout: 8000') && bcSrc.includes('AbortSignal.timeout(8000)'), 'botClient REST calls must enforce 8s timeout');
 
   // 2. Global setup guard redirects uninitialized web & API routes to /setup
   for (const guarded of ['/', '/login', '/dashboard', '/dashboard/bots', '/api/bots']) {

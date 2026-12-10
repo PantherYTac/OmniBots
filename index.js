@@ -30,15 +30,19 @@ const runBotWorker = process.env.RUN_BOT_WORKER !== undefined
       process.exit(1);
     }
 
-    if (runBotWorker) {
-      const botClient = await startBot();
-      if (botClient) {
-        setInProcessClient(botClient);
-      }
+    if (runDashboard) {
+      // Bind HTTP server IMMEDIATELY before bot gateway login so LiteSpeed/reverse proxies respond instantly
+      await startDashboard({ skipBotInit: true });
     }
 
-    if (runDashboard) {
-      await startDashboard({ skipBotInit: !runBotWorker });
+    if (runBotWorker) {
+      startBot()
+        .then((botClient) => {
+          if (botClient) setInProcessClient(botClient);
+        })
+        .catch((botErr) => {
+          logger.error('Non-fatal background bot worker startup error', botErr, 'ORCHESTRATOR');
+        });
     }
 
     logger.success('OmniBots orchestrator active and ready.', 'ORCHESTRATOR');

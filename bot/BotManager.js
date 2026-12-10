@@ -256,11 +256,11 @@ class BotManager {
     if (!token) return { success: false, error: 'No token available for slash sync' };
 
     try {
-      const rest = new REST({ version: '10' }).setToken(token);
+      const rest = new REST({ version: '10', timeout: 8000, retries: 1 }).setToken(token);
       let clientId = client?.user?.id;
 
       if (!clientId) {
-        const selfData = await rest.get(Routes.user());
+        const selfData = await rest.get(Routes.user(), { signal: AbortSignal.timeout(8000) });
         clientId = selfData.id;
       }
 
@@ -276,7 +276,7 @@ class BotManager {
 
       const data = await rest.put(
         Routes.applicationCommands(clientId),
-        { body: slashPayloads }
+        { body: slashPayloads, signal: AbortSignal.timeout(8000) }
       );
 
       this.appendBotLog(botId, 'success', 'SLASH_SYNC', `Synchronized ${data.length} global slash command(s).`);
@@ -328,8 +328,8 @@ class BotManager {
   async addBot(token, name = 'New Bot') {
     const trimmedToken = token.trim();
     // Validate token via REST before storing
-    const rest = new REST({ version: '10' }).setToken(trimmedToken);
-    const selfUser = await rest.get(Routes.user());
+    const rest = new REST({ version: '10', timeout: 8000, retries: 1 }).setToken(trimmedToken);
+    const selfUser = await rest.get(Routes.user(), { signal: AbortSignal.timeout(8000) });
 
     const botId = `bot_${selfUser.id}`;
     const encrypted = encrypt(trimmedToken);

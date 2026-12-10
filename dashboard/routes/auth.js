@@ -201,6 +201,7 @@ router.get('/auth/discord/callback', async (req, res) => {
     const tokenResponse = await fetch(`${DISCORD_API_ENDPOINT}/oauth2/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(8000),
       body: new URLSearchParams({
         client_id: clientId,
         client_secret: clientSecret,
@@ -220,12 +221,14 @@ router.get('/auth/discord/callback', async (req, res) => {
     }
 
     const userRes = await fetch(`${DISCORD_API_ENDPOINT}/users/@me`, {
-      headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(8000)
     });
     const discordUser = await userRes.json();
 
     const guildsRes = await fetch(`${DISCORD_API_ENDPOINT}/users/@me/guilds`, {
-      headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(8000)
     });
     const guildsData = await guildsRes.json();
 

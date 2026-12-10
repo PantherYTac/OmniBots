@@ -780,90 +780,112 @@ async function testDatabaseConnection(opts = {}) {
   return { ok: false, driver, error: `Unsupported database driver: ${driver}` };
 }
 
+let initPromise = null;
+
 /**
  * Initialize Database Connection (defaults cleanly to Local SQLite ./data/omnibots.db)
  */
 async function initDatabase(overrideUrl = null) {
-  const setupState = require('./setupState');
-  const dbUrl = (overrideUrl || process.env.DATABASE_URL || setupState.getConfiguredDatabaseUrl() || '').trim();
-  const explicitDriver = (process.env.DB_DRIVER || '').trim().toLowerCase();
-
-  // Close prior pools if reconfiguring live after /setup
-  if (overrideUrl) {
-    if (pgPool) { try { await pgPool.end(); } catch {} pgPool = null; }
-    if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
-    if (sqliteDb) { try { sqliteDb.close(); } catch {} sqliteDb = null; }
+  if (!overrideUrl && initPromise) {
+    return initPromise;
   }
 
-  if (dbUrl.startsWith('mongodb://') || dbUrl.startsWith('mongodb+srv://')) {
-    try {
-      const mongoose = require('mongoose');
-      await mongoose.connect(dbUrl);
-      dbDriver = 'mongodb';
-      mongooseClient = mongoose;
-      logger.success('Connected successfully to MongoDB Database', 'DATABASE');
-      return;
-    } catch (err) {
-      logger.error('MongoDB connection failed. Falling back to local store.', err, 'DATABASE');
-    }
-  } else if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
-    try {
-      const { Pool } = require('pg');
-      pgPool = new Pool({
-        connectionString: dbUrl,
-        ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
-      });
-      const client = await pgPool.connect();
-      await ensureSqlSchema('postgres', client);
-      client.release();
-      dbDriver = 'postgres';
-      logger.success('Connected successfully to PostgreSQL Database', 'DATABASE');
-      return;
-    } catch (err) {
-      logger.error('PostgreSQL connection failed. Falling back cleanly.', err, 'DATABASE');
-    }
-  } else if (dbUrl.startsWith('mysql://') || explicitDriver === 'mysql') {
-    try {
-      const mysql = require('mysql2/promise');
-      mysqlPool = mysql.createPool(dbUrl || {
-        host: process.env.MYSQL_HOST || '127.0.0.1',
-        port: parseInt(process.env.MYSQL_PORT || '3306', 10),
-        user: process.env.MYSQL_USER || 'root',
-        password: process.env.MYSQL_PASSWORD || '',
-        database: process.env.MYSQL_DATABASE || 'omnibots',
-        waitForConnections: true,
-        connectionLimit: 10
-      });
-      await ensureSqlSchema('mysql', mysqlPool);
-      dbDriver = 'mysql';
-      logger.success('Connected successfully to MySQL Database', 'DATABASE');
-      return;
-    } catch (err) {
-      logger.error('MySQL connection failed. Falling back to local SQLite.', err, 'DATABASE');
-    }
-  }
+  const runInit = async () => {
+    const setupState = require('./setupState');
+    const dbUrl = (overrideUrl || process.env.DATABASE_URL || setupState.getConfiguredDatabaseUrl() || '').trim();
+    const explicitDriver = (process.env.DB_DRIVER || '').trim().toLowerCase();
 
-  // Default Zero-Config Database: Local SQLite (./data/omnibots.db)
-  if (explicitDriver !== 'local') {
-    try {
-      const { DatabaseSync } = require('node:sqlite');
-      const sqlitePath = dbUrl && (dbUrl.startsWith('sqlite:') || dbUrl.startsWith('file:'))
-        ? dbUrl.replace(/^sqlite:(\/\/)?/, '').replace(/^file:/, '')
-        : setupState.getDefaultSqlitePath();
-      const sqliteDir = path.dirname(sqlitePath);
-      if (!fs.existsSync(sqliteDir)) fs.mkdirSync(sqliteDir, { recursive: true });
-      sqliteDb = new DatabaseSync(sqlitePath);
-      await ensureSqlSchema('sqlite', sqliteDb);
-      dbDriver = 'sqlite';
-      logger.success(`Connected successfully to SQLite Database (${sqlitePath})`, 'DATABASE');
-      return;
-    } catch (err) {
-      logger.warn(`SQLite unavailable (${err.message}). Falling back to local JSON database.`, 'DATABASE');
+    // Close prior pools if reconfiguring live after /setup
+    if (overrideUrl) {
+      if (pgPool) { try { await pgPool.end(); } catch {} pgPool = null; }
+      if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
+      if (sqliteDb) { try { sqliteDb.close(); } catch {} sqliteDb = null; }
     }
-  }
 
-  dbDriver = 'local';
-  logger.info('Using persistent local JSON database (zero external setup required).', 'DATABASE');
+    if (dbUrl.startsWith('mongodb://') || dbUrl.startsWith('mongodb+srv://')) {
+      try {
+        const mongoose = require('mongoose');
+        await mongoose.connect(dbUrl, { serverSelectionTimeoutMS: 8000 });
+        dbDriver = 'mongodb';
+        mongooseClient = mongoose;
+        logger.success('Connected successfully to MongoDB Database', 'DATABASE');
+        return;
+      } catch (err) {
+        logger.error('MongoDB connection failed. Falling back to local store.', err, 'DATABASE');
+      }
+    } else if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
+      try {
+        const { Pool } = require('pg');
+        pgPool = new Pool({
+          connectionString: dbUrl,
+          connectionTimeoutMillis: 8000,
+          query_timeout: 8000,
+          ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+        });
+        const client = await pgPool.connect();
+        await ensureSqlSchema('postgres', client);
+        client.release();
+        dbDriver = 'postgres';
+        logger.success('Connected successfully to PostgreSQL Database', 'DATABASE');
+        return;
+      } catch (err) {
+        logger.error('PostgreSQL connection failed. Falling back cleanly.', err, 'DATABASE');
+      }
+    } else if (dbUrl.startsWith('mysql://') || explicitDriver === 'mysql') {
+      try {
+        const mysql = require('mysql2/promise');
+        mysqlPool = mysql.createPool(dbUrl ? {
+          uri: dbUrl,
+          connectTimeout: 8000,
+          waitForConnections: true,
+          connectionLimit: 10
+        } : {
+          host: process.env.MYSQL_HOST || '127.0.0.1',
+          port: parseInt(process.env.MYSQL_PORT || '3306', 10),
+          user: process.env.MYSQL_USER || 'root',
+          password: process.env.MYSQL_PASSWORD || '',
+          database: process.env.MYSQL_DATABASE || 'omnibots',
+          connectTimeout: 8000,
+          waitForConnections: true,
+          connectionLimit: 10
+        });
+        await ensureSqlSchema('mysql', mysqlPool);
+        dbDriver = 'mysql';
+        logger.success('Connected successfully to MySQL Database', 'DATABASE');
+        return;
+      } catch (err) {
+        logger.error('MySQL connection failed. Falling back to local SQLite.', err, 'DATABASE');
+      }
+    }
+
+    // Default Zero-Config Database: Local SQLite (./data/omnibots.db)
+    if (explicitDriver !== 'local') {
+      try {
+        const { DatabaseSync } = require('node:sqlite');
+        const sqlitePath = dbUrl && (dbUrl.startsWith('sqlite:') || dbUrl.startsWith('file:'))
+          ? dbUrl.replace(/^sqlite:(\/\/)?/, '').replace(/^file:/, '')
+          : setupState.getDefaultSqlitePath();
+        const sqliteDir = path.dirname(sqlitePath);
+        if (!fs.existsSync(sqliteDir)) fs.mkdirSync(sqliteDir, { recursive: true });
+        sqliteDb = new DatabaseSync(sqlitePath);
+        sqliteDb.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000; PRAGMA temp_store = MEMORY;');
+        await ensureSqlSchema('sqlite', sqliteDb);
+        dbDriver = 'sqlite';
+        logger.success(`Connected successfully to SQLite Database (${sqlitePath})`, 'DATABASE');
+        return;
+      } catch (err) {
+        logger.warn(`SQLite unavailable (${err.message}). Falling back to local JSON database.`, 'DATABASE');
+      }
+    }
+
+    dbDriver = 'local';
+    logger.info('Using persistent local JSON database (zero external setup required).', 'DATABASE');
+  };
+
+  initPromise = runInit().finally(() => {
+    if (overrideUrl) initPromise = null;
+  });
+  return initPromise;
 }
 
 /**
@@ -1971,14 +1993,10 @@ const db = {
     }
   },
 
-  // 13. Persistent Web Sessions
+  // 13. Persistent Web Sessions (SQLite WAL / MySQL / Postgres / Local Memory)
   sessions: {
     async get(sid) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'sessions' AND doc_id = $1", [sid]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.sessions[sid] || null;
+      return colGet('sessions', sid, 'sessions');
     },
 
     async set(sid, sessData, expires) {
@@ -1988,27 +2006,11 @@ const db = {
         expires: expires ? new Date(expires).toISOString() : null,
         updatedAt: Date.now()
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['sessions', sid, entry]);
-      } else {
-        memoryStore.sessions[sid] = entry;
-        saveLocalStore();
-      }
-      return entry;
+      return colSet('sessions', sid, entry, 'sessions');
     },
 
     async destroy(sid) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'sessions' AND doc_id = $1", [sid]);
-      } else {
-        delete memoryStore.sessions[sid];
-        saveLocalStore();
-      }
-      return true;
+      return colDelete('sessions', sid, 'sessions');
     }
   },
 

@@ -1449,8 +1449,8 @@ router.post('/settings/discord', requireAdminAuth, async (req, res) => {
     let verifiedUser = null;
     if (tokenToVerify) {
       try {
-        const rest = new REST({ version: '10' }).setToken(tokenToVerify);
-        verifiedUser = await rest.get(Routes.user());
+        const rest = new REST({ version: '10', timeout: 8000, retries: 1 }).setToken(tokenToVerify);
+        verifiedUser = await rest.get(Routes.user(), { signal: AbortSignal.timeout(8000) });
         if (!clientId && verifiedUser?.id) {
           clientId = verifiedUser.id;
         }

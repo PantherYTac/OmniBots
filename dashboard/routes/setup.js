@@ -68,8 +68,8 @@ router.post('/api/setup/validate-token', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Please enter a Discord bot token to validate.' });
     }
 
-    const rest = new REST({ version: '10' }).setToken(token);
-    const selfUser = await rest.get(Routes.user());
+    const rest = new REST({ version: '10', timeout: 8000, retries: 1 }).setToken(token);
+    const selfUser = await rest.get(Routes.user(), { signal: AbortSignal.timeout(8000) });
     const avatarUrl = selfUser.avatar
       ? `https://cdn.discordapp.com/avatars/${selfUser.id}/${selfUser.avatar}.png?size=128`
       : 'https://cdn.discordapp.com/embed/avatars/0.png';
@@ -194,8 +194,8 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
     let validatedSelf = null;
     if (botToken) {
       try {
-        const rest = new REST({ version: '10' }).setToken(botToken);
-        validatedSelf = await rest.get(Routes.user());
+        const rest = new REST({ version: '10', timeout: 8000, retries: 1 }).setToken(botToken);
+        validatedSelf = await rest.get(Routes.user(), { signal: AbortSignal.timeout(8000) });
         if (!clientId && validatedSelf?.id) {
           clientId = validatedSelf.id;
         }
