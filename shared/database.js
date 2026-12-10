@@ -178,7 +178,6 @@ function createDefaultGuildSettings(guildId) {
       tempVoice: true,
       counting: true,
       birthdays: true,
-      aiChat: true,
       inviteTracker: true,
       applications: true,
       farewell: true,

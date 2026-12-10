@@ -19,7 +19,7 @@ module.exports = {
         { name: '⭐ Leveling & XP', value: '`/rank`, `/leaderboard` (Text & Voice XP tracking)', inline: false },
         { name: '💰 Economy & Games', value: '`/balance`, `/daily`, `/work`, `/pay`, `/shop`, `/coinflip`, `/slots`, `/blackjack`', inline: false },
         { name: '🎫 Support & Tickets', value: '`/ticket-panel` (Multi-category tickets with HTML exports)', inline: false },
-        { name: '🎉 Community & Utility', value: '`/suggest`, `/giveaway`, `/poll`, `/remindme`, `/set-birthday`, `/ask`', inline: false }
+        { name: '🎉 Community & Utility', value: '`/suggest`, `/giveaway`, `/poll`, `/remindme`, `/set-birthday`', inline: false }
       )
       .setFooter({ text: 'All settings fully manageable via the Web Dashboard' });
 

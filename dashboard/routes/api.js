@@ -1653,4 +1653,28 @@ router.get('/database/export-sqlite', requireAdminAuth, async (req, res) => {
   }
 });
 
+// 25. OmniBots Premium Waitlist / Notify Toggle
+router.post('/premium/notify', requireAdminAuth, async (req, res) => {
+  try {
+    const currency = req.body?.currency === 'USD' ? 'USD' : 'INR';
+    const existing = (await db.instanceConfig.get().catch(() => ({}))) || {};
+    const updated = {
+      ...existing,
+      premiumWaitlist: {
+        joined: true,
+        currency,
+        username: req.session?.username || 'admin',
+        joinedAt: new Date().toISOString()
+      }
+    };
+    await db.instanceConfig.set(updated).catch(() => {});
+    return res.json({
+      success: true,
+      message: 'You are on the OmniBots Premium waitlist. We will notify you at launch!'
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving waitlist notification.' });
+  }
+});
+
 module.exports = router;

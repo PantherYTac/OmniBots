@@ -240,14 +240,32 @@
 
     <!-- Group 4: PREMIUM PREVIEW -->
     <div class="space-y-0.5">
-      <div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">Premium Preview</div>
+      <div class="px-2 pb-1 flex items-center justify-between">
+        <a href="/premium" class="text-[10px] font-semibold uppercase tracking-wider text-[#71717A] hover:text-[var(--accent)] transition-colors">OmniBots Premium</a>
+      </div>
+
+      <a href="/premium" class="<%= navClass('premium') %>">
+        <span class="flex items-center gap-2 min-w-0">
+          <i data-lucide="crown" class="w-4 h-4 flex-shrink-0 text-[#F59E0B]"></i>
+          <span class="truncate font-semibold">OmniBots Premium</span>
+        </span>
+        <span class="badge-pro flex-shrink-0 text-[var(--accent)]">Soon</span>
+      </a>
+
+      <a href="/dashboard/premium-preview/ai-assistant" class="<%= navClass('preview:ai-assistant') %>">
+        <span class="flex items-center gap-2 min-w-0">
+          <i data-lucide="bot" class="w-4 h-4 flex-shrink-0 text-[var(--accent)]"></i>
+          <span class="truncate">AI Assistant</span>
+        </span>
+        <span class="badge-pro flex-shrink-0">Soon</span>
+      </a>
 
       <a href="/dashboard/premium-preview/visual-card-studio" class="<%= navClass('preview:visual-card-studio') %>">
         <span class="flex items-center gap-2 min-w-0">
           <i data-lucide="image" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
           <span class="truncate">Visual Card Studio</span>
         </span>
-        <span class="badge-pro flex-shrink-0">PRO • SOON</span>
+        <span class="badge-pro flex-shrink-0">Soon</span>
       </a>
 
       <a href="/dashboard/premium-preview/staff-auto-promotion" class="<%= navClass('preview:staff-auto-promotion') %>">
@@ -255,7 +273,7 @@
           <i data-lucide="trending-up" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
           <span class="truncate">Auto-Promotion</span>
         </span>
-        <span class="badge-pro flex-shrink-0">PRO • SOON</span>
+        <span class="badge-pro flex-shrink-0">Soon</span>
       </a>
 
       <a href="/dashboard/premium-preview/server-snapshots" class="<%= navClass('preview:server-snapshots') %>">
@@ -263,7 +281,7 @@
           <i data-lucide="history" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
           <span class="truncate">Server Snapshots</span>
         </span>
-        <span class="badge-pro flex-shrink-0">PRO • SOON</span>
+        <span class="badge-pro flex-shrink-0">Soon</span>
       </a>
 
       <a href="/dashboard/premium-preview/ticket-faq-deflector" class="<%= navClass('preview:ticket-faq-deflector') %>">
@@ -271,7 +289,7 @@
           <i data-lucide="sparkles" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
           <span class="truncate">FAQ Deflector</span>
         </span>
-        <span class="badge-pro flex-shrink-0">PRO • SOON</span>
+        <span class="badge-pro flex-shrink-0">Soon</span>
       </a>
 
       <a href="/dashboard/premium-preview/invite-retention" class="<%= navClass('preview:invite-retention') %>">
@@ -279,7 +297,7 @@
           <i data-lucide="bar-chart-3" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
           <span class="truncate">7-Day Retention</span>
         </span>
-        <span class="badge-pro flex-shrink-0">PRO • SOON</span>
+        <span class="badge-pro flex-shrink-0">Soon</span>
       </a>
     </div>
 

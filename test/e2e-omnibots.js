@@ -284,6 +284,23 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(logsRes.json.success, true);
   assert(logsRes.json.logs.some(l => l.message.includes('38ms')), 'Live console API must return buffered bot logs');
 
+  for (const premPath of ['/premium', '/dashboard/premium']) {
+    const premRes = await dispatchHttp(app, 'GET', premPath, { headers: { cookie: sessionCookie } });
+    assert.strictEqual(premRes.status, 200, `GET ${premPath} expected 200, got ${premRes.status}`);
+    assert(premRes.text.includes('omnibots-premium-page'), `${premPath} must scope animations inside .omnibots-premium-page`);
+    assert(premRes.text.includes('prefers-reduced-motion'), `${premPath} must include prefers-reduced-motion fallback`);
+    assert(premRes.text.includes('&#8377;99') && premRes.text.includes('(or $1/month)'), `${premPath} must show ₹99/month default with (or $1/month)`);
+    assert(premRes.text.includes('AI Assistant &amp; Smart Commands'), `${premPath} must showcase AI Assistant & Smart Commands`);
+    assert(premRes.text.includes('Soon') && premRes.text.includes('https://bot.aimsetu.com'), `${premPath} must show Soon badge and Aim Setu CTA`);
+  }
+
+  const notifyRes = await dispatchHttp(app, 'POST', '/api/premium/notify', {
+    headers: { cookie: sessionCookie },
+    body: { currency: 'INR' }
+  });
+  assert.strictEqual(notifyRes.status, 200);
+  assert.strictEqual(notifyRes.json.success, true);
+
   const ejs = require('ejs');
   const loginHtml = ejs.render(
     fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'views', 'login.ejs'), 'utf8'),
@@ -843,12 +860,14 @@ async function runTests() {
   assert(themeCss.includes('html[data-theme="light"]'), 'Theme engine must support Light theme overrides');
   assert(customCss.includes('.status-ring-online') && customCss.includes('.aimsetu-callout'), 'Component CSS must define animated status ring and Aim Setu callout card');
 
-  const { PREMIUM_PREVIEW_LIST } = require('../shared/utils/premiumPreviews');
-  assert.strictEqual(PREMIUM_PREVIEW_LIST.length, 5, 'Must define all 5 locked Premium Preview modules');
+  const { PREMIUM_PREVIEW_LIST, PREMIUM_PREVIEWS } = require('../shared/utils/premiumPreviews');
+  assert.strictEqual(PREMIUM_PREVIEW_LIST.length, 6, 'Must define all 6 locked Premium Preview modules including AI Assistant');
+  assert(PREMIUM_PREVIEWS['ai-assistant'] && PREMIUM_PREVIEWS['ai-assistant'].badge === 'Soon', 'ai-assistant must be listed as Soon in Premium Previews');
+  assert(!fs.existsSync(path.join(__dirname, '..', 'bot', 'commands', 'general', 'ask.js')), '/ask command must be removed from open-source commands');
 
   const sidebarEjs = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'views', 'partials', 'sidebar.ejs'), 'utf8');
   assert(sidebarEjs.includes('https://bot.aimsetu.com'), 'Sidebar must include Aim Setu link');
-  assert(sidebarEjs.includes('PRO • SOON'), 'Sidebar must show PRO • SOON badges for locked previews');
+  assert(sidebarEjs.includes('href="/premium"') && sidebarEjs.includes('AI Assistant') && sidebarEjs.includes('>Soon<'), 'Sidebar must link to /premium and list AI Assistant with Soon badge');
 
   // Scan dashboard/ for any forbidden emoji icons
   const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}⚠✓✖✕⟳✨🎫💳🚨🎉👋⭐🪙🚀🤖🛡️📥📤🔒🔓🚪⛔👑💎🔥⚡📦💾💬📢🔔🔍✅❌➖➕⏳🎭🏆👥📨🔗❓✏️🔊🟡🔵🟢🔴👍👎🥇🥈🥉]/gu;

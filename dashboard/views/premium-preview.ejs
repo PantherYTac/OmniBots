@@ -1,25 +1,29 @@
-<%- include('partials/head', { title: `${preview.title} (Preview)` }) %>
+<%- include('partials/head', { title: `${preview.title} - OmniBots Premium` }) %>
 <%- include('partials/navbar', { showSidebar: true }) %>
 <%- include('partials/sidebar', { tab, guild }) %>
 
+<%
+  const comparisons = typeof allPreviews !== 'undefined' && Array.isArray(allPreviews) ? allPreviews : [preview];
+%>
+
 <main class="lg:pl-60 flex-1">
-  <div class="max-w-5xl mx-auto p-6 sm:p-8 space-y-6">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
 
     <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#27272A] pb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
       <div class="space-y-1.5">
         <div class="flex items-center gap-2">
-          <span class="badge-pro">PRO • SOON</span>
-          <span class="text-xs text-[#71717A] font-medium inline-flex items-center gap-1">
+          <span class="badge badge-accent font-mono"><%= preview.badge || 'Soon' %></span>
+          <span class="text-xs text-[var(--text-muted)] font-medium inline-flex items-center gap-1">
             <i data-lucide="clock" class="w-3 h-3"></i>
-            <span>Coming in OmniBots Premium</span>
+            <span>Coming soon to OmniBots Premium</span>
           </span>
         </div>
-        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight flex items-center gap-2.5">
-          <i data-lucide="<%= preview.icon %>" class="w-5 h-5 text-[#6366F1]"></i>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+          <i data-lucide="<%= preview.icon %>" class="w-5 h-5 text-[var(--accent)]"></i>
           <span><%= preview.title %></span>
         </h1>
-        <p class="text-sm text-[#A1A1AA]"><%= preview.subtitle %></p>
+        <p class="text-sm text-[var(--text-secondary)]"><%= preview.subtitle %></p>
       </div>
 
       <div class="flex-shrink-0">
@@ -29,47 +33,106 @@
           rel="noopener noreferrer"
           class="btn-primary text-xs py-2 px-4"
         >
-          <span>Explore Aim Setu</span>
+          <span>Use Live AI &amp; Pro on Aim Setu</span>
           <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
         </a>
       </div>
     </div>
 
+    <!-- Brief Availability Notice Banner -->
+    <div class="aimsetu-callout p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-3">
+        <span class="w-8 h-8 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] flex items-center justify-center flex-shrink-0">
+          <i data-lucide="sparkles" class="w-4 h-4 text-[var(--accent)]"></i>
+        </span>
+        <div class="text-xs leading-relaxed">
+          <span class="font-semibold text-[var(--text-primary)]">AI capabilities are coming soon to OmniBots Premium.</span>
+          <span class="text-[var(--text-secondary)]">
+            If you want live AI Assistant, Smart Commands, and automated ticket/moderation workflows right now, connect your community on Aim Setu.
+          </span>
+        </div>
+      </div>
+      <a
+        href="https://bot.aimsetu.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn-secondary text-xs py-1.5 px-3 flex-shrink-0"
+      >
+        <span>Visit Aim Setu</span>
+        <i data-lucide="external-link" class="w-3 h-3"></i>
+      </a>
+    </div>
+
     <!-- Read-Only Interactive Architectural Preview Canvas -->
     <div class="surface-card overflow-hidden">
-      <div class="px-4 py-3 border-b border-[#27272A] bg-[#18181B] flex items-center justify-between">
-        <div class="flex items-center gap-2 text-xs text-[#A1A1AA] font-medium">
-          <i data-lucide="lock" class="w-3.5 h-3.5 text-[#71717A]"></i>
-          <span>Read-Only Feature Preview</span>
+      <div class="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-between">
+        <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)] font-medium">
+          <i data-lucide="lock" class="w-3.5 h-3.5 text-[var(--text-muted)]"></i>
+          <span>Interactive Roadmap Preview</span>
         </div>
-        <span class="font-mono text-[11px] text-[#71717A]">/premium-preview/<%= preview.slug %></span>
+        <span class="font-mono text-[11px] text-[var(--text-muted)]">/premium-preview/<%= preview.slug %></span>
       </div>
 
-      <div class="p-6 space-y-6 bg-[#09090B]">
-        <% if (preview.slug === 'visual-card-studio') { %>
+      <div class="p-6 space-y-6 bg-[var(--bg-canvas)]">
+        <% if (preview.slug === 'ai-assistant') { %>
+          <!-- Mock Preview: AI Assistant & Smart Commands -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="surface-card p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <i data-lucide="bot" class="w-4 h-4 text-[var(--accent)]"></i>
+                  <span>Smart Command Invocation</span>
+                </span>
+                <span class="badge-pro">Soon</span>
+              </div>
+              <div class="p-3 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono text-xs text-[var(--text-primary)]">
+                /ask prompt: Summarize today's moderation changes and ticket trends
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                <span class="badge">Per-Role Access</span>
+                <span class="badge">Channel Grounding</span>
+                <span class="badge">Zero Training</span>
+              </div>
+            </div>
+
+            <div class="surface-card p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-[var(--text-primary)]">AI Response Preview</span>
+                <span class="text-[10px] font-mono text-[var(--accent)]">Live on Aim Setu</span>
+              </div>
+              <div class="discord-embed-preview space-y-1.5 text-xs">
+                <div class="font-semibold text-[var(--text-primary)]">Thread &amp; Queue Summary</div>
+                <p class="text-[var(--text-secondary)] leading-relaxed">
+                  14 support tickets resolved today with an average first-response time of 4m. No unresolved probation escalations pending review.
+                </p>
+              </div>
+            </div>
+          </div>
+
+        <% } else if (preview.slug === 'visual-card-studio') { %>
           <!-- Mock Preview: Visual Card Studio -->
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div class="surface-card p-4 space-y-3">
-              <div class="text-xs font-medium text-[#FAFAFA]">Layer Stack</div>
+              <div class="text-xs font-medium text-[var(--text-primary)]">Layer Stack</div>
               <div class="space-y-1.5 text-xs font-mono">
-                <div class="px-2.5 py-1.5 rounded bg-[#18181B] border border-[#27272A] text-[#FAFAFA]">01. Obsidian Canvas (900x300)</div>
-                <div class="px-2.5 py-1.5 rounded bg-[#18181B] border border-[#27272A] text-[#A1A1AA]">02. Avatar Frame (+Status Ring)</div>
-                <div class="px-2.5 py-1.5 rounded bg-[#18181B] border border-[#27272A] text-[#A1A1AA]">03. Token: {user.name}</div>
-                <div class="px-2.5 py-1.5 rounded bg-[#18181B] border border-[#27272A] text-[#A1A1AA]">04. Counter: #{member.count}</div>
+                <div class="px-2.5 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)]">01. Canvas (900x300)</div>
+                <div class="px-2.5 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">02. Avatar Frame (+Status Ring)</div>
+                <div class="px-2.5 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">03. Token: {user.name}</div>
+                <div class="px-2.5 py-1.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">04. Counter: #{member.count}</div>
               </div>
             </div>
             <div class="md:col-span-2 surface-card p-5 flex flex-col justify-between space-y-4">
-              <div class="flex items-center justify-between text-xs text-[#71717A]">
+              <div class="flex items-center justify-between text-xs text-[var(--text-muted)]">
                 <span>Output Preview (900 x 300 PNG)</span>
                 <span class="font-mono">template: welcome_v2</span>
               </div>
-              <div class="rounded-md bg-[#111113] border border-[#27272A] p-6 flex items-center justify-between">
+              <div class="rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] p-6 flex items-center justify-between">
                 <div class="flex items-center gap-4">
-                  <div class="w-14 h-14 rounded-full bg-[#18181B] border border-[#6366F1] flex items-center justify-center text-sm font-mono text-[#FAFAFA]">USR</div>
+                  <div class="w-14 h-14 rounded-full bg-[var(--bg-surface)] border border-[var(--accent)] flex items-center justify-center text-sm font-mono text-[var(--text-primary)]">USR</div>
                   <div>
                     <div class="text-[11px] font-mono text-[#10B981]">WELCOME TO COMMUNITY</div>
-                    <div class="text-lg font-semibold text-[#FAFAFA]">{user.tag}</div>
-                    <div class="text-xs text-[#A1A1AA] font-mono tabular-nums">Member #{member.count} &middot; Invited by Admin</div>
+                    <div class="text-lg font-semibold text-[var(--text-primary)]">{user.tag}</div>
+                    <div class="text-xs text-[var(--text-secondary)] font-mono tabular-nums">Member #{member.count} &middot; Invited by Admin</div>
                   </div>
                 </div>
                 <span class="badge font-mono">PNG READY</span>
@@ -78,50 +141,46 @@
           </div>
 
         <% } else if (preview.slug === 'staff-auto-promotion') { %>
-          <!-- Mock Preview: Staff Auto-Promotion Engine -->
-          <div class="space-y-3">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div class="surface-card p-4 space-y-1">
-                <div class="text-[11px] text-[#71717A] uppercase font-medium">Rule Trigger</div>
-                <div class="text-sm font-medium text-[#FAFAFA] tabular-nums">40h Shifts + 25 Tickets</div>
-                <div class="text-xs text-[#A1A1AA] font-mono">Trial Mod -> Moderator</div>
-              </div>
-              <div class="surface-card p-4 space-y-1">
-                <div class="text-[11px] text-[#71717A] uppercase font-medium">Infraction Guard</div>
-                <div class="text-sm font-medium text-[#FAFAFA] tabular-nums">0 Warnings in 30d</div>
-                <div class="text-xs text-[#10B981]">Auto-Verified Eligibility</div>
-              </div>
-              <div class="surface-card p-4 space-y-1">
-                <div class="text-[11px] text-[#71717A] uppercase font-medium">Escalation Mode</div>
-                <div class="text-sm font-medium text-[#FAFAFA]">Manager 1-Click Signoff</div>
-                <div class="text-xs text-[#A1A1AA]">Posts audit to #staff-log</div>
-              </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="surface-card p-4 space-y-1">
+              <div class="text-[11px] text-[var(--text-muted)] uppercase font-medium">Rule Trigger</div>
+              <div class="text-sm font-medium text-[var(--text-primary)] tabular-nums">40h Shifts + 25 Tickets</div>
+              <div class="text-xs text-[var(--text-secondary)] font-mono">Trial Mod -&gt; Moderator</div>
+            </div>
+            <div class="surface-card p-4 space-y-1">
+              <div class="text-[11px] text-[var(--text-muted)] uppercase font-medium">Infraction Guard</div>
+              <div class="text-sm font-medium text-[var(--text-primary)] tabular-nums">0 Warnings in 30d</div>
+              <div class="text-xs text-[#10B981]">Auto-Verified Eligibility</div>
+            </div>
+            <div class="surface-card p-4 space-y-1">
+              <div class="text-[11px] text-[var(--text-muted)] uppercase font-medium">Escalation Mode</div>
+              <div class="text-sm font-medium text-[var(--text-primary)]">Manager 1-Click Signoff</div>
+              <div class="text-xs text-[var(--text-secondary)]">Posts audit to #staff-log</div>
             </div>
           </div>
 
         <% } else if (preview.slug === 'server-snapshots') { %>
-          <!-- Mock Preview: Server Snapshots & 1-Click Rollback -->
           <div class="surface-card overflow-hidden">
             <table class="w-full text-left text-xs">
               <thead>
-                <tr class="border-b border-[#27272A] text-[#71717A]">
+                <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
                   <th class="py-2.5 px-4 font-medium">Snapshot ID</th>
                   <th class="py-2.5 px-4 font-medium">Captured Scope</th>
                   <th class="py-2.5 px-4 font-medium">Created</th>
                   <th class="py-2.5 px-4 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-[#27272A] font-mono tabular-nums">
+              <tbody class="divide-y divide-[var(--border-subtle)] font-mono tabular-nums">
                 <tr>
-                  <td class="py-2.5 px-4 text-[#FAFAFA]">snap_20261205_0400</td>
-                  <td class="py-2.5 px-4 text-[#A1A1AA]">48 channels &middot; 22 roles &middot; permissions</td>
-                  <td class="py-2.5 px-4 text-[#71717A]">Today 04:00 UTC</td>
+                  <td class="py-2.5 px-4 text-[var(--text-primary)]">snap_20261205_0400</td>
+                  <td class="py-2.5 px-4 text-[var(--text-secondary)]">48 channels &middot; 22 roles &middot; permissions</td>
+                  <td class="py-2.5 px-4 text-[var(--text-muted)]">Today 04:00 UTC</td>
                   <td class="py-2.5 px-4 text-right"><span class="badge-pro">DIFF / RESTORE</span></td>
                 </tr>
                 <tr>
-                  <td class="py-2.5 px-4 text-[#FAFAFA]">snap_20261204_0400</td>
-                  <td class="py-2.5 px-4 text-[#A1A1AA]">47 channels &middot; 22 roles &middot; permissions</td>
-                  <td class="py-2.5 px-4 text-[#71717A]">Yesterday 04:00 UTC</td>
+                  <td class="py-2.5 px-4 text-[var(--text-primary)]">snap_20261204_0400</td>
+                  <td class="py-2.5 px-4 text-[var(--text-secondary)]">47 channels &middot; 22 roles &middot; permissions</td>
+                  <td class="py-2.5 px-4 text-[var(--text-muted)]">Yesterday 04:00 UTC</td>
                   <td class="py-2.5 px-4 text-right"><span class="badge-pro">DIFF / RESTORE</span></td>
                 </tr>
               </tbody>
@@ -129,51 +188,49 @@
           </div>
 
         <% } else if (preview.slug === 'ticket-faq-deflector') { %>
-          <!-- Mock Preview: Ticket-to-FAQ Auto-Deflector -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="surface-card p-4 space-y-2">
-              <div class="text-xs font-medium text-[#A1A1AA]">User Modal Prompt</div>
-              <div class="p-3 rounded bg-[#18181B] border border-[#27272A] text-xs text-[#FAFAFA] font-mono">
+              <div class="text-xs font-medium text-[var(--text-secondary)]">User Modal Prompt</div>
+              <div class="p-3 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] font-mono">
                 "How do I claim my level reward role after linking?"
               </div>
-              <div class="text-[11px] text-[#71717A] tabular-nums">Matched FAQ Entry: 94% confidence</div>
+              <div class="text-[11px] text-[var(--text-muted)] tabular-nums">Matched FAQ Entry: 94% confidence</div>
             </div>
             <div class="surface-card p-4 space-y-2">
               <div class="text-xs font-medium text-[#10B981]">Instant Pre-Ticket Deflection</div>
-              <div class="p-3 rounded bg-[#18181B] border border-[#27272A] text-xs text-[#A1A1AA]">
+              <div class="p-3 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
                 Synced automatically from 14 previously resolved billing &amp; role tickets. User resolves without staff wait time.
               </div>
             </div>
           </div>
 
         <% } else { %>
-          <!-- Mock Preview: Server Health & 7-Day Invite Retention -->
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 tabular-nums">
             <div class="surface-card p-4">
-              <div class="text-[11px] text-[#71717A] uppercase font-medium">7-Day Retained Joins</div>
+              <div class="text-[11px] text-[var(--text-muted)] uppercase font-medium">7-Day Retained Joins</div>
               <div class="text-2xl font-semibold text-[#10B981] mt-1">82.4%</div>
-              <div class="text-xs text-[#A1A1AA] mt-1">Verified still in server after 7d</div>
+              <div class="text-xs text-[var(--text-secondary)] mt-1">Verified still in server after 7d</div>
             </div>
             <div class="surface-card p-4">
-              <div class="text-[11px] text-[#71717A] uppercase font-medium">Stale Channels Found</div>
+              <div class="text-[11px] text-[var(--text-muted)] uppercase font-medium">Stale Channels Found</div>
               <div class="text-2xl font-semibold text-[#F59E0B] mt-1">6</div>
-              <div class="text-xs text-[#A1A1AA] mt-1">0 messages in last 90 days</div>
+              <div class="text-xs text-[var(--text-secondary)] mt-1">0 messages in last 90 days</div>
             </div>
             <div class="surface-card p-4">
-              <div class="text-[11px] text-[#71717A] uppercase font-medium">Unused Roles</div>
-              <div class="text-2xl font-semibold text-[#FAFAFA] mt-1">4</div>
-              <div class="text-xs text-[#A1A1AA] mt-1">Safe to archive or prune</div>
+              <div class="text-[11px] text-[var(--text-muted)] uppercase font-medium">Unused Roles</div>
+              <div class="text-2xl font-semibold text-[var(--text-primary)] mt-1">4</div>
+              <div class="text-xs text-[var(--text-secondary)] mt-1">Safe to archive or prune</div>
             </div>
           </div>
         <% } %>
 
         <!-- Included Highlights -->
         <div class="surface-card p-5 space-y-3">
-          <div class="text-xs font-semibold uppercase tracking-wider text-[#A1A1AA]">Planned Capabilities</div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Planned Capabilities</div>
           <ul class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <% preview.highlights.forEach(item => { %>
-              <li class="flex items-start gap-2 text-xs text-[#A1A1AA]">
-                <i data-lucide="check" class="w-3.5 h-3.5 text-[#6366F1] flex-shrink-0 mt-0.5"></i>
+              <li class="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                <i data-lucide="check" class="w-3.5 h-3.5 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
                 <span><%= item %></span>
               </li>
             <% }); %>
@@ -182,9 +239,9 @@
       </div>
 
       <!-- Footer CTA Strip -->
-      <div class="px-6 py-4 aimsetu-callout flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div class="text-xs text-[#A1A1AA]">
-          Want <strong class="text-[#FAFAFA]"><%= preview.title %></strong> running in your server immediately? Explore the full hosted suite on Aim Setu.
+      <div class="px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="text-xs text-[var(--text-secondary)]">
+          Want <strong class="text-[var(--text-primary)]"><%= preview.title %></strong> live on your Discord server today? Launch with Aim Setu.
         </div>
         <a
           href="https://bot.aimsetu.com"
@@ -197,6 +254,40 @@
         </a>
       </div>
     </div>
+
+    <!-- All OmniBots Premium Comparison Cards -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">OmniBots Premium Roadmap &amp; Feature Comparison</h2>
+        <span class="badge font-mono tabular-nums"><%= comparisons.length %> Pro Modules</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <% comparisons.forEach(item => { %>
+          <% const isCurrent = item.slug === preview.slug; %>
+          <a
+            href="/dashboard/premium-preview/<%= item.slug %><%= guild ? `?guildId=${guild.id}` : '' %>"
+            class="surface-card surface-card-hover p-4 flex flex-col justify-between gap-3 <%= isCurrent ? 'border-[var(--accent)]' : '' %>"
+          >
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
+                  <i data-lucide="<%= item.icon %>" class="w-4 h-4"></i>
+                </div>
+                <span class="badge badge-accent font-mono text-[10px]"><%= item.badge || 'Soon' %></span>
+              </div>
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]"><%= item.title %></h3>
+              <p class="text-xs text-[var(--text-secondary)] leading-relaxed"><%= item.subtitle %></p>
+            </div>
+
+            <div class="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
+              <span><%= isCurrent ? 'Viewing preview' : 'Open preview' %></span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+            </div>
+          </a>
+        <% }); %>
+      </div>
+    </section>
 
   </div>
 </main>

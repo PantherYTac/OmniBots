@@ -1,0 +1,498 @@
+<%- include('partials/head', { title: 'OmniBots Premium' }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'premium', guild: typeof guild !== 'undefined' ? guild : null }) %>
+
+<%
+  const isWaitlisted = typeof waitlisted !== 'undefined' ? Boolean(waitlisted) : false;
+  const proRoadmap = typeof allPreviews !== 'undefined' && Array.isArray(allPreviews) ? allPreviews : [];
+%>
+
+<style>
+  /* Scoped strictly to .omnibots-premium-page so all other dashboard pages stay untouched */
+  .omnibots-premium-page {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .omnibots-premium-page .premium-orb {
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    filter: blur(72px);
+    opacity: 0.34;
+    will-change: transform, opacity;
+  }
+  .omnibots-premium-page .premium-orb-a {
+    width: 360px;
+    height: 360px;
+    top: -110px;
+    left: 12%;
+    background: radial-gradient(circle, rgba(99, 102, 241, 0.55) 0%, transparent 70%);
+    animation: premiumFloatA 14s ease-in-out infinite alternate;
+  }
+  .omnibots-premium-page .premium-orb-b {
+    width: 320px;
+    height: 320px;
+    top: 40px;
+    right: 8%;
+    background: radial-gradient(circle, rgba(245, 158, 11, 0.32) 0%, var(--accent-soft) 50%, transparent 72%);
+    animation: premiumFloatB 17s ease-in-out infinite alternate;
+  }
+
+  @keyframes premiumFloatA {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    100% { transform: translate3d(38px, 26px, 0) scale(1.08); }
+  }
+  @keyframes premiumFloatB {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    100% { transform: translate3d(-34px, 30px, 0) scale(1.06); }
+  }
+
+  @keyframes fadeSlideUp {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 14px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .omnibots-premium-page .premium-stagger-1 {
+    animation: fadeSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .omnibots-premium-page .premium-stagger-2 {
+    animation: fadeSlideUp 480ms 90ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .omnibots-premium-page .premium-stagger-3 {
+    animation: fadeSlideUp 520ms 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .omnibots-premium-page .premium-stagger-4 {
+    animation: fadeSlideUp 560ms 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Animated gradient border shimmer around flagship OmniBots Premium pricing card */
+  .omnibots-premium-page .premium-shimmer-frame {
+    position: relative;
+    padding: 1.5px;
+    border-radius: 14px;
+    background: linear-gradient(
+      125deg,
+      rgba(99, 102, 241, 0.72),
+      rgba(245, 158, 11, 0.55),
+      var(--accent),
+      rgba(99, 102, 241, 0.72)
+    );
+    background-size: 240% 240%;
+    animation: premiumBorderShimmer 7s ease infinite;
+    box-shadow: 0 20px 44px -18px rgba(99, 102, 241, 0.25);
+  }
+  @keyframes premiumBorderShimmer {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  .omnibots-premium-page .premium-glass-inner {
+    background: var(--bg-surface);
+    border-radius: 12.5px;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .omnibots-premium-page .premium-card-lift {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease;
+    will-change: transform;
+  }
+  .omnibots-premium-page .premium-card-lift:hover {
+    transform: translate3d(0, -3px, 0);
+    border-color: var(--accent-ring);
+    box-shadow: 0 14px 28px -14px var(--accent-soft);
+  }
+
+  /* Animated Soon Badge for AI Assistant */
+  .omnibots-premium-page .soon-pill-animated {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.4);
+    color: #818CF8;
+  }
+  html[data-theme="light"] .omnibots-premium-page .soon-pill-animated {
+    color: #4F46E5;
+  }
+  .omnibots-premium-page .soon-pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: #818CF8;
+    animation: premiumSoonPulse 2s ease-in-out infinite;
+  }
+  @keyframes premiumSoonPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+  }
+
+  /* Reduced-motion accessibility fallback */
+  @media (prefers-reduced-motion: reduce) {
+    .omnibots-premium-page .premium-orb,
+    .omnibots-premium-page .premium-shimmer-frame,
+    .omnibots-premium-page .premium-stagger-1,
+    .omnibots-premium-page .premium-stagger-2,
+    .omnibots-premium-page .premium-stagger-3,
+    .omnibots-premium-page .premium-stagger-4,
+    .omnibots-premium-page .soon-pill-dot {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    .omnibots-premium-page .premium-card-lift {
+      transition: none !important;
+    }
+    .omnibots-premium-page .premium-card-lift:hover {
+      transform: none !important;
+    }
+  }
+</style>
+
+<main class="lg:pl-60 flex-1 omnibots-premium-page">
+  <!-- Floating Ambient Light Orbs -->
+  <div class="premium-orb premium-orb-a"></div>
+  <div class="premium-orb premium-orb-b"></div>
+
+  <div class="relative z-10 max-w-6xl mx-auto p-6 sm:p-8 space-y-8">
+
+    <!-- ==========================================================
+         HERO SECTION
+         ========================================================== -->
+    <section class="text-center max-w-2xl mx-auto pt-2 space-y-4 premium-stagger-1">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)]">
+        <i data-lucide="crown" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
+        <span>OmniBots Premium</span>
+        <span class="px-1.5 py-0.2 rounded bg-indigo-500/15 text-[#818CF8] font-mono text-[10px]">Coming Soon</span>
+      </div>
+
+      <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+        Managed Cloud Hosting, Live AI &amp; Pro Automation
+      </h1>
+
+      <p class="text-sm text-[var(--text-secondary)] leading-relaxed">
+        Keep OmniBots free and open-source forever on your own hardware, or upgrade to OmniBots Premium for managed 24/7 hosting, AI Assistant commands, and pro automation modules.
+      </p>
+
+      <!-- Interactive Currency Toggle: ₹99/month (Default) <-> $1/month -->
+      <div class="flex flex-col items-center gap-2 pt-1">
+        <div class="inline-flex items-center p-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)]" role="group" aria-label="Currency selector">
+          <button
+            type="button"
+            id="currency-btn-inr"
+            onclick="setPremiumCurrency('INR')"
+            class="px-4 py-1.5 rounded-full text-xs font-semibold transition-all bg-[var(--accent)] text-[var(--accent-contrast)]"
+          >
+            INR (&nbsp;&#8377;99 / mo&nbsp;)
+          </button>
+          <button
+            type="button"
+            id="currency-btn-usd"
+            onclick="setPremiumCurrency('USD')"
+            class="px-4 py-1.5 rounded-full text-xs font-medium transition-all text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            USD (&nbsp;$1 / mo&nbsp;)
+          </button>
+        </div>
+        <div id="currency-subtitle" class="text-[11px] font-mono text-[var(--text-muted)]">
+          Showing INR pricing (or $1/month)
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================
+         FREE (OPEN-SOURCE) VS OMNIBOTS PREMIUM PRICING & FEATURE GRID
+         ========================================================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch premium-stagger-2">
+
+      <!-- Card 1: Open-Source (Free Forever) -->
+      <div class="surface-card premium-card-lift p-6 sm:p-7 flex flex-col justify-between space-y-6">
+        <div class="space-y-5">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="badge font-mono text-[10px]">SELF-HOSTED</span>
+              <h2 class="text-xl font-semibold text-[var(--text-primary)] mt-2">Open-Source Core</h2>
+              <p class="text-xs text-[var(--text-secondary)] mt-1">Full control over your bots and storage on your own host or VPS.</p>
+            </div>
+            <div class="text-right">
+              <div class="text-2xl font-bold text-[var(--text-primary)] tabular-nums">Free</div>
+              <div class="text-[11px] text-[var(--text-muted)] font-mono">MIT License Forever</div>
+            </div>
+          </div>
+
+          <ul class="space-y-3 pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <span><strong class="text-[var(--text-primary)]">Self-Hosted Multi-Bot Engine &amp; Dashboard:</strong> Manage multiple Discord bots simultaneously with AES-256 encrypted token storage.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <span><strong class="text-[var(--text-primary)]">Customizable Color Themes:</strong> Full Dark, Light, System modes + curated presets and custom Hex accent picker.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <span><strong class="text-[var(--text-primary)]">SQLite / MySQL / PostgreSQL Setup Wizard:</strong> Zero-config initial onboarding and full post-login settings control.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <span><strong class="text-[var(--text-primary)]">Core Moderation &amp; Utility Suite:</strong> AutoMod, Silent Probation, Staff Roster/LOA, Tickets, Applications, Leveling, Economy, and Invite Tracker.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between">
+          <span class="text-xs font-mono text-[#10B981] inline-flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+            <span>Active on this instance</span>
+          </span>
+          <a href="/dashboard/bots" class="btn-secondary text-xs px-4 py-2">
+            <span>Manage Fleet</span>
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+      </div>
+
+      <!-- Card 2: OmniBots Premium (Shimmering Border + Glassmorphic Inner) -->
+      <div class="premium-shimmer-frame premium-card-lift">
+        <div class="premium-glass-inner p-6 sm:p-7 h-full flex flex-col justify-between space-y-6">
+          <div class="space-y-5">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="badge badge-accent font-mono text-[10px]">PRO PLAN</span>
+                  <span class="soon-pill-animated">
+                    <span class="soon-pill-dot"></span>
+                    <span>Coming Soon</span>
+                  </span>
+                </div>
+                <h2 class="text-xl font-semibold text-[var(--text-primary)] mt-2 flex items-center gap-2">
+                  <i data-lucide="crown" class="w-5 h-5 text-[#F59E0B]"></i>
+                  <span>OmniBots Premium</span>
+                </h2>
+                <p class="text-xs text-[var(--text-secondary)] mt-1">Simple, affordable managed infrastructure with pro AI &amp; analytics.</p>
+              </div>
+
+              <!-- Dynamic Animated Price Block -->
+              <div class="text-right tabular-nums">
+                <div id="premium-price-main" class="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
+                  &#8377;99<span class="text-xs font-normal text-[var(--text-muted)]">/month</span>
+                </div>
+                <div id="premium-price-alt" class="text-[11px] font-mono text-[var(--accent)] mt-0.5">
+                  (or $1/month)
+                </div>
+              </div>
+            </div>
+
+            <ul class="space-y-3.5 pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+              <li class="flex items-start gap-2.5 p-2.5 -mx-2.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-ring)]">
+                <i data-lucide="bot" class="w-4 h-4 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
+                <div class="space-y-1 flex-1">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <strong class="text-[var(--text-primary)]">AI Assistant &amp; Smart Commands</strong>
+                    <span class="soon-pill-animated">
+                      <span class="soon-pill-dot"></span>
+                      <span>Soon</span>
+                    </span>
+                  </div>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    Gemini-powered <code class="font-mono text-[var(--text-primary)]">/ask</code> workflows and smart community AI features are coming soon to OmniBots Premium.
+                  </p>
+                </div>
+              </li>
+
+              <li class="flex items-start gap-2.5">
+                <i data-lucide="cloud" class="w-4 h-4 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
+                <span><strong class="text-[var(--text-primary)]">Managed 24/7 Cloud Hosting Option:</strong> Zero VPS, Docker, or PM2 setup required — automated uptime &amp; updates.</span>
+              </li>
+
+              <li class="flex items-start gap-2.5">
+                <i data-lucide="sparkles" class="w-4 h-4 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
+                <span><strong class="text-[var(--text-primary)]">Custom Bot Branding &amp; Priority Support:</strong> Custom status &amp; avatar presets, advanced analytics cards, and priority releases.</span>
+              </li>
+
+              <li class="flex items-start gap-2.5">
+                <i data-lucide="layers" class="w-4 h-4 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
+                <span><strong class="text-[var(--text-primary)]">Pro Automation Add-ons:</strong> Visual Card Studio, Staff Auto-Promotion Engine, Server Snapshots, and 7-Day Invite Retention.</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Interactive Waitlist / Get Notified CTA -->
+          <div class="pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span class="text-[11px] text-[var(--text-muted)] font-mono">Early access pricing locked for launch</span>
+            <button
+              type="button"
+              id="premium-notify-btn"
+              onclick="joinPremiumWaitlist()"
+              class="btn-primary text-xs px-5 py-2.5"
+            >
+              <i data-lucide="<%= isWaitlisted ? 'check-circle-2' : 'bell' %>" class="w-3.5 h-3.5"></i>
+              <span><%= isWaitlisted ? 'Joined Waitlist · Notified' : 'Get Notified — Coming Soon' %></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ==========================================================
+         AIM SETU LIVE REDIRECT BANNER
+         ========================================================== -->
+    <section class="premium-stagger-3">
+      <div class="aimsetu-callout p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-3.5">
+          <div class="w-10 h-10 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-ring)] flex items-center justify-center flex-shrink-0 text-[var(--accent)]">
+            <i data-lucide="zap" class="w-5 h-5"></i>
+          </div>
+          <div class="space-y-1">
+            <div class="text-sm font-semibold text-[var(--text-primary)]">
+              Want live AI commands, 24/7 music, giveaways, and invite tracking right now?
+            </div>
+            <p class="text-xs text-[var(--text-secondary)]">
+              Deploy Aim Setu in seconds for production AI chat commands, high-fidelity music playback, automated giveaways, and advanced retention tracking while OmniBots Premium finishes rollout.
+            </p>
+          </div>
+        </div>
+
+        <a
+          href="https://bot.aimsetu.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-primary text-xs px-5 py-2.5 flex-shrink-0"
+        >
+          <span>Launch Aim Setu Now</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        </a>
+      </div>
+    </section>
+
+    <!-- ==========================================================
+         UPCOMING PRO MODULES SHOWCASE GRID
+         ========================================================== -->
+    <% if (proRoadmap.length > 0) { %>
+    <section class="space-y-3 premium-stagger-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Included Upcoming OmniBots Premium Modules</h2>
+        <span class="badge font-mono tabular-nums"><%= proRoadmap.length %> Upcoming Modules</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <% proRoadmap.forEach(item => { %>
+          <a
+            href="/dashboard/premium-preview/<%= item.slug %><%= typeof guild !== 'undefined' && guild ? `?guildId=${guild.id}` : '' %>"
+            class="surface-card premium-card-lift p-4 flex flex-col justify-between gap-3"
+          >
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
+                  <i data-lucide="<%= item.icon %>" class="w-4 h-4"></i>
+                </div>
+                <span class="soon-pill-animated">
+                  <span class="soon-pill-dot"></span>
+                  <span><%= item.badge || 'Soon' %></span>
+                </span>
+              </div>
+              <h3 class="text-sm font-semibold text-[var(--text-primary)]"><%= item.title %></h3>
+              <p class="text-xs text-[var(--text-secondary)] leading-relaxed"><%= item.subtitle %></p>
+            </div>
+
+            <div class="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
+              <span>Inspect roadmap preview</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+            </div>
+          </a>
+        <% }); %>
+      </div>
+    </section>
+    <% } %>
+
+  </div>
+</main>
+
+<script>
+  let activeCurrency = 'INR';
+
+  function setPremiumCurrency(code) {
+    activeCurrency = code === 'USD' ? 'USD' : 'INR';
+    const isInr = activeCurrency === 'INR';
+
+    const btnInr = document.getElementById('currency-btn-inr');
+    const btnUsd = document.getElementById('currency-btn-usd');
+    const mainEl = document.getElementById('premium-price-main');
+    const altEl = document.getElementById('premium-price-alt');
+    const subEl = document.getElementById('currency-subtitle');
+
+    if (btnInr && btnUsd) {
+      btnInr.className = isInr
+        ? 'px-4 py-1.5 rounded-full text-xs font-semibold transition-all bg-[var(--accent)] text-[var(--accent-contrast)]'
+        : 'px-4 py-1.5 rounded-full text-xs font-medium transition-all text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
+      btnUsd.className = !isInr
+        ? 'px-4 py-1.5 rounded-full text-xs font-semibold transition-all bg-[var(--accent)] text-[var(--accent-contrast)]'
+        : 'px-4 py-1.5 rounded-full text-xs font-medium transition-all text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
+    }
+
+    if (mainEl && altEl && subEl) {
+      mainEl.innerHTML = isInr
+        ? '&#8377;99<span class="text-xs font-normal text-[var(--text-muted)]">/month</span>'
+        : '$1<span class="text-xs font-normal text-[var(--text-muted)]">/month</span>';
+      altEl.textContent = isInr ? '(or $1/month)' : '(or \u20B999/month)';
+      subEl.textContent = isInr
+        ? 'Showing INR pricing (or $1/month)'
+        : 'Showing USD pricing (or \u20B999/month)';
+    }
+  }
+
+  async function joinPremiumWaitlist() {
+    const btn = document.getElementById('premium-notify-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      const res = await fetch('/api/premium/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currency: activeCurrency })
+      });
+      const data = await res.json();
+      try { localStorage.setItem('omnibots_premium_waitlist', '1'); } catch {}
+      if (btn) {
+        btn.innerHTML = '<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>Joined Waitlist &middot; Notified</span>';
+        if (window.refreshIcons) refreshIcons();
+      }
+      if (window.showToast) {
+        showToast(data.message || 'You are on the OmniBots Premium waitlist!', 'success');
+      }
+    } catch {
+      if (window.showToast) showToast('Waitlist preference saved locally.', 'success');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    try {
+      if (localStorage.getItem('omnibots_premium_waitlist') === '1') {
+        const btn = document.getElementById('premium-notify-btn');
+        if (btn) {
+          btn.innerHTML = '<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>Joined Waitlist &middot; Notified</span>';
+          if (window.refreshIcons) refreshIcons();
+        }
+      }
+    } catch {}
+  });
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

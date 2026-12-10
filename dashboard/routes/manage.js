@@ -16,7 +16,7 @@ const {
 } = require('../middleware/botClient');
 const { botManager } = require('../../bot/BotManager');
 const { getGuildStaffRoster, formatElapsedDuration } = require('../../bot/utils/staffManager');
-const { PREMIUM_PREVIEWS } = require('../../shared/utils/premiumPreviews');
+const { PREMIUM_PREVIEWS, PREMIUM_PREVIEW_LIST } = require('../../shared/utils/premiumPreviews');
 const { setupState, instanceSettings } = require('../../shared');
 const { decrypt } = require('../../shared/config');
 
@@ -132,6 +132,44 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
       lastLogin: adminDoc?.lastLogin || null
     },
     tab: 'settings'
+  });
+});
+
+// 0.3 Standalone OmniBots Premium Page & Feature Preview Routes
+router.get('/premium', requireAdminAuth, async (req, res) => {
+  const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
+  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
+  const instCfg = await db.instanceConfig.get().catch(() => null);
+
+  res.render('premium', {
+    user: req.session.user,
+    guild,
+    allPreviews: PREMIUM_PREVIEW_LIST,
+    waitlisted: Boolean(instCfg?.premiumWaitlist?.joined),
+    tab: 'premium'
+  });
+});
+
+router.get('/premium-preview/:feature', requireAdminAuth, async (req, res) => {
+  const featureSlug = req.params.feature;
+  const preview = PREMIUM_PREVIEWS[featureSlug];
+  if (!preview) {
+    return res.status(404).render('error', {
+      status: 404,
+      message: 'Requested Premium Preview module does not exist.',
+      user: req.session?.user || { username: 'Administrator' }
+    });
+  }
+
+  const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
+  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
+
+  res.render('premium-preview', {
+    user: req.session.user,
+    guild,
+    preview,
+    allPreviews: PREMIUM_PREVIEW_LIST,
+    tab: `preview:${featureSlug}`
   });
 });
 
@@ -419,28 +457,5 @@ async function renderProbationPage(req, res, next) {
 
 router.get('/:guildId/modules/probation', requireAdminAuth, canManageGuild, renderProbationPage);
 router.get('/:guildId/probation', requireAdminAuth, canManageGuild, renderProbationPage);
-
-// 14. Locked Premium Preview Showcase Routes (/dashboard/premium-preview/:feature)
-router.get('/premium-preview/:feature', requireAdminAuth, async (req, res) => {
-  const featureSlug = req.params.feature;
-  const preview = PREMIUM_PREVIEWS[featureSlug];
-  if (!preview) {
-    return res.status(404).render('error', {
-      status: 404,
-      message: 'Requested Premium Preview module does not exist.',
-      user: req.session?.user || { username: 'Administrator' }
-    });
-  }
-
-  const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
-  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
-
-  res.render('premium-preview', {
-    user: req.session.user,
-    guild,
-    preview,
-    tab: `preview:${featureSlug}`
-  });
-});
 
 module.exports = router;

@@ -44,6 +44,21 @@ router.get('/modules/probation', requireAdminAuth, (req, res) => {
   return res.redirect('/dashboard?notice=' + encodeURIComponent('Select a server to configure Silent Probation Gate.'));
 });
 
+router.get('/premium', requireAdminAuth, async (req, res) => {
+  const { PREMIUM_PREVIEW_LIST } = require('../../shared/utils/premiumPreviews');
+  const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
+  const guild = guildId ? ((await getGuildDetails(guildId)) || { id: guildId, name: `Server (${guildId})` }) : null;
+  const instCfg = await db.instanceConfig.get().catch(() => null);
+
+  return res.render('premium', {
+    user: req.session.user,
+    guild,
+    allPreviews: PREMIUM_PREVIEW_LIST,
+    waitlisted: Boolean(instCfg?.premiumWaitlist?.joined),
+    tab: 'premium'
+  });
+});
+
 router.get('/premium-preview/:feature', requireAdminAuth, (req, res) => {
   return res.redirect(`/dashboard/premium-preview/${req.params.feature}`);
 });

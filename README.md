@@ -45,10 +45,10 @@ OmniBots is an open-source, self-hostable Discord bot orchestration platform and
   - **Economy and Casino Games**: `/balance`, `/daily`, `/weekly`, `/pay`, `/work`, `/rob`, `/blackjack`, `/slots`, `/coinflip`, `/roulette`, `/rps`, and server shop.
   - **Temporary Voice**: Join-to-Create voice channels with automatic cleanup on vacancy.
   - **Community Engagement**: `/suggest`, `/giveaway`, `/starboard`, `/afk`, `/snipe`, `/counting`, `/birthday`, and confession box.
-  - **AI and Automation**: Google Gemini AI assistant commands, scheduled announcements, RSS feeds, and autoresponders.
+  - **Custom Commands & Automation**: Custom prefix/alias commands, embed builders, scheduled announcements, and autoresponders.
   - **Discord Verification and Legal**: Built-in public `/privacy` and `/terms` pages, admin legal editor, and `/delete-my-data` GDPR compliance.
   - **SQLite, MySQL, PostgreSQL, MongoDB & Zero-Config Local Store**: Run out of the box locally or point `DATABASE_URL` to SQLite, MySQL, PostgreSQL, or MongoDB; supports both single-process (`RUN_DASHBOARD=true`, `RUN_BOT_WORKER=true`) and split Hostinger deployments.
-  - **OmniBots Premium Preview & Aim Setu**: Preview upcoming pro capabilities (Visual Card Studio, Staff Auto-Promotion Engine, Server Snapshots & 1-Click Rollback, Ticket-to-FAQ Auto-Deflector, and Server Health & 7-Day Invite Retention) or unlock them today via [Aim Setu](https://bot.aimsetu.com).
+  - **OmniBots Premium Preview & Aim Setu**: Preview upcoming pro capabilities (`Soon` — AI Assistant & Smart Commands, Visual Card Studio, Staff Auto-Promotion Engine, Server Snapshots & 1-Click Rollback, Ticket-to-FAQ Auto-Deflector, and Server Health & 7-Day Invite Retention) or unlock live AI & Pro modules today via [Aim Setu](https://bot.aimsetu.com).
 
 ---
 

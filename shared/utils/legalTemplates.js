@@ -18,7 +18,7 @@ This Privacy Policy explains what information we collect, how it is used, how it
 
 ## 1. Information and Data We Collect
 
-To provide server management, automated moderation, community leveling, economy games, ticket support, and interactive AI utilities, we collect and process specific Discord data:
+To provide server management, automated moderation, community leveling, economy games, and ticket support, we collect and process specific Discord data:
 
 ### A. Discord Identifiers (Stored)
 * **Discord User IDs & Usernames:** To identify users for leveling XP, economy balances, infractions, birthdays, reminders, and user-specific configuration.
@@ -38,7 +38,6 @@ To provide server management, automated moderation, community leveling, economy 
 ### D. Temporary Message Content (Ephemeral Processing Only)
 * **Auto-Moderation Filter:** In-transit message text is scanned in real-time RAM to detect prohibited links, banned keywords, Discord invite links, mass mentions, and excessive emojis. **Message contents are never stored in a permanent database for auto-moderation.**
 * **Audit Logging:** If enabled by guild administrators, message edit diffs (before/after) and message deletions are formatted into an embed and delivered strictly to the guild's designated audit log channel.
-* **AI Utilities (\`/ask\` Command):** Text prompts submitted to the \`/ask\` command are processed ephemerally to generate AI responses.
 
 ---
 
@@ -46,7 +45,7 @@ To provide server management, automated moderation, community leveling, economy 
 
 Our bot operates under explicit, privileged Discord Gateway Intents approved by Discord Inc.:
 
-1. **\`MESSAGE_CONTENT\`:** Required strictly to inspect message content for real-time automated moderation (filtering scams, malicious URLs, and toxic keywords), execute legacy prefix commands, and process \`/ask\` AI inquiries.
+1. **\`MESSAGE_CONTENT\`:** Required strictly to inspect message content for real-time automated moderation (filtering scams, malicious URLs, and toxic keywords) and execute legacy prefix commands.
 2. **\`GUILD_MEMBERS\`:** Required to assign automatic roles upon join, restore sticky roles when members rejoin, deliver custom welcomer/farewell cards, track voice channel activity for voice XP, and maintain server statistics.
 3. **\`GUILD_INVITES\`:** Required to detect and attribute member invitations, filter suspicious alt accounts, compute referral leaderboards, and award milestone invite roles.
 
@@ -57,9 +56,7 @@ Our bot operates under explicit, privileged Discord Gateway Intents approved by 
 We do **not** sell, rent, monetize, or trade your personal information. We engage only with reputable cloud infrastructure providers necessary to operate our service:
 
 * **Hostinger International Ltd.:** High-performance cloud application hosting provider where our Node.js runtime environment and web dashboard execute.
-* **Database Infrastructure (MongoDB / PostgreSQL / Encrypted Storage):** Secure, access-controlled databases used to persist guild configurations, user balances, and moderation logs. Data is encrypted in transit (TLS 1.3) and at rest (AES-256).
-* **Google Gemini API (@google/genai):** Used solely for processing text queries submitted directly to the \`/ask\` slash command.  
-  > **Important AI Safety Guarantee:** User queries processed via the Google Gemini API are strictly handled for inference and **are NOT used to train Google's AI models** or stored beyond the immediate API response window.
+* **Database Infrastructure (SQLite / MySQL / PostgreSQL / Encrypted Storage):** Secure, access-controlled databases used to persist guild configurations, user balances, and moderation logs. Data is encrypted in transit (TLS 1.3) and at rest (AES-256).
 
 ---
 
@@ -136,7 +133,7 @@ By inviting the Bot, accessing the dashboard, or interacting with any Bot featur
 
 ## 2. Permitted Use & Service Description
 
-The Bot provides server management tools, automated moderation, leveling and rank cards, economy minigames, reaction roles, support ticket management, and artificial intelligence utilities. You are granted a limited, revocable, non-exclusive, non-transferable license to use the Bot for non-commercial server administration and community engagement.
+The Bot provides server management tools, automated moderation, leveling and rank cards, economy minigames, reaction roles, and support ticket management. You are granted a limited, revocable, non-exclusive, non-transferable license to use the Bot for non-commercial server administration and community engagement.
 
 ---
 
@@ -145,7 +142,7 @@ The Bot provides server management tools, automated moderation, leveling and ran
 You agree that you will **NOT** under any circumstances:
 
 1. **Exploit or Abuse Systems:** Use bugs, macros, auto-clickers, self-bots, or automated scripts to manipulate leveling XP, economy coins, leaderboard standings, or minigames.
-2. **Harmful or Illegal Content:** Use the Bot's embed builders, custom commands, welcomer messages, or \`/ask\` AI interface to create, store, or transmit content that is illegal, defamatory, hateful, abusive, threatening, infringing on intellectual property, or containing malware/phishing links.
+2. **Harmful or Illegal Content:** Use the Bot's embed builders, custom commands, or welcomer messages to create, store, or transmit content that is illegal, defamatory, hateful, abusive, threatening, infringing on intellectual property, or containing malware/phishing links.
 3. **Disrupt Service:** Attempt to flood, DDoS, reverse engineer, decompile, or bypass rate limits, authentication gates, or access controls of the Bot or its Web Dashboard.
 4. **Violate Discord Policies:** Use the Bot in any manner that violates [Discord's Community Guidelines](https://discord.com/guidelines) or [Discord's Developer Terms of Service](https://discord.com/developers/docs/policies-and-agreements/developer-terms-of-service).
 

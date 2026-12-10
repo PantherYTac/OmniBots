@@ -27,8 +27,8 @@ module.exports = {
           inline: false
         },
         {
-          name: '🤖 AI Safety Guarantee',
-          value: 'Queries sent to the `/ask` AI command are processed ephemerally via Google Gemini and are **never used to train AI models**.',
+          name: '🤖 Ephemeral Processing',
+          value: 'Interactive command inputs are processed ephemerally in memory and are **never sold or used for external model training**.',
           inline: false
         },
         {
