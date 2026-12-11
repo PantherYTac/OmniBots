@@ -1412,12 +1412,13 @@ router.post('/settings/general', requireAdminAuth, async (req, res) => {
 
 router.post('/settings/theme', requireAdminAuth, async (req, res) => {
   try {
-    const mode = ['dark', 'light', 'system'].includes(req.body?.mode) ? req.body.mode : 'dark';
+    const mode = ['dark', 'light', 'system'].includes(req.body?.mode) ? req.body.mode : undefined;
+    const density = ['comfortable', 'compact'].includes(req.body?.density) ? req.body.density : undefined;
     const accentPreset = req.body?.accentPreset ? String(req.body.accentPreset).toLowerCase() : undefined;
     const accentColor = req.body?.accentColor ? instanceSettings.normalizeHexColor(req.body.accentColor) : undefined;
 
     const saved = instanceSettings.saveInstanceSettings({
-      theme: { mode, accentPreset, accentColor }
+      theme: { mode, density, accentPreset, accentColor }
     });
     await db.instanceConfig.set(saved).catch(() => {});
 

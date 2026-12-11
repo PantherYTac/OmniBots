@@ -169,6 +169,20 @@
           </div>
         </div>
 
+        <div class="space-y-2.5">
+          <label class="block text-xs font-medium text-[var(--text-secondary)]">Surface Density</label>
+          <div class="grid grid-cols-2 gap-2 max-w-md">
+            <button type="button" data-settings-density="comfortable" onclick="previewSettingsDensity('comfortable')" class="tactile-press px-3 py-2 rounded-md text-xs font-medium border flex items-center justify-center gap-2">
+              <i data-lucide="layout-list" class="w-3.5 h-3.5"></i>
+              <span>Comfortable</span>
+            </button>
+            <button type="button" data-settings-density="compact" onclick="previewSettingsDensity('compact')" class="tactile-press px-3 py-2 rounded-md text-xs font-medium border flex items-center justify-center gap-2">
+              <i data-lucide="rows-3" class="w-3.5 h-3.5"></i>
+              <span>Compact</span>
+            </button>
+          </div>
+        </div>
+
         <div class="flex justify-end pt-3 border-t border-[var(--border-subtle)]">
           <button type="button" onclick="saveSettingsTheme()" class="btn-primary text-xs px-4 py-2">
             <i data-lucide="check" class="w-3.5 h-3.5"></i>
@@ -385,6 +399,7 @@
 
 <script>
   let curModePref = '<%= inst.theme.mode %>';
+  let curDensity = '<%= inst.theme.density || "comfortable" %>';
   let curAccentPreset = '<%= inst.theme.accentPreset %>';
   let curAccentHex = '<%= inst.theme.accentColor %>';
 
@@ -408,6 +423,12 @@
         ? 'px-3 py-2 rounded-md text-xs font-semibold border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center gap-2'
         : 'px-3 py-2 rounded-md text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-2';
     });
+    document.querySelectorAll('[data-settings-density]').forEach(btn => {
+      const active = btn.getAttribute('data-settings-density') === curDensity;
+      btn.className = active
+        ? 'tactile-press px-3 py-2 rounded-md text-xs font-semibold border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center gap-2'
+        : 'tactile-press px-3 py-2 rounded-md text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-2';
+    });
     document.querySelectorAll('[data-settings-accent]').forEach(btn => {
       const hex = btn.getAttribute('data-settings-accent').toUpperCase();
       const active = hex === curAccentHex.toUpperCase();
@@ -419,6 +440,12 @@
   function previewSettingsTheme(mode) {
     curModePref = mode;
     if (window.OmniTheme) window.OmniTheme.apply(curModePref, curAccentHex, true);
+    syncSettingsThemeUI();
+  }
+
+  function previewSettingsDensity(density) {
+    curDensity = density === 'compact' ? 'compact' : 'comfortable';
+    if (window.OmniTheme) window.OmniTheme.setDensity(curDensity, true);
     syncSettingsThemeUI();
   }
 
@@ -436,11 +463,14 @@
       const res = await fetch('/api/settings/theme', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: curModePref, accentPreset: curAccentPreset, accentColor: curAccentHex })
+        body: JSON.stringify({ mode: curModePref, density: curDensity, accentPreset: curAccentPreset, accentColor: curAccentHex })
       });
       const data = await res.json();
       if (data.success) {
-        if (window.OmniTheme) window.OmniTheme.apply(curModePref, curAccentHex, true);
+        if (window.OmniTheme) {
+          window.OmniTheme.apply(curModePref, curAccentHex, true);
+          window.OmniTheme.setDensity(curDensity, true);
+        }
         if (window.showToast) showToast(data.message, 'success');
       } else if (window.showToast) {
         showToast(data.error || 'Failed saving theme.', 'error');

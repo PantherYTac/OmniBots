@@ -1,37 +1,42 @@
 <%- include('partials/head', { title: 'Initial Setup' }) %>
 
 <div class="min-h-screen bg-infra-grid relative flex flex-col justify-center items-center px-4 py-10 overflow-hidden">
-  <!-- Dynamic Accent Ambient Glow -->
+  <!-- Subtle Radial Ambient Wash (Uses dynamic --accent-soft hairline tint, zero neon blobs) -->
   <div class="pointer-events-none fixed inset-0 ambient-accent"></div>
 
-  <div class="relative z-10 w-full max-w-[540px]">
-    <!-- Top Brand & Multi-Step Indicator -->
+  <div class="relative z-10 w-full max-w-[580px] view-enter">
+    <!-- Top Brand & 4-Step Interactive Progress -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
       <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center">
-          <img src="/images/logo.svg" alt="OmniBots" class="w-4 h-4">
+        <div class="w-8 h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden">
+          <img id="wizard-brand-mark" src="/images/logo.svg" alt="OmniBots" class="w-5 h-5 object-contain">
         </div>
         <div>
-          <div class="text-sm font-semibold tracking-tight text-[var(--text-primary)]">OmniBots</div>
+          <div id="wizard-brand-title" class="text-sm font-semibold tracking-tight text-[var(--text-primary)]">OmniBots</div>
           <div class="text-[10px] text-[var(--text-muted)] font-mono uppercase tracking-wider">Provisioning Wizard</div>
         </div>
       </div>
 
-      <!-- 3-Step Interactive Progress -->
-      <div class="flex items-center gap-1 text-[11px] font-mono" role="tablist" aria-label="Setup Steps">
-        <button type="button" onclick="goToSetupStep(1)" id="step-pill-1" class="inline-flex items-center gap-1 px-2 py-1 rounded border transition-colors">
+      <!-- 4-Step Interactive Progress -->
+      <div class="flex items-center flex-wrap gap-1 text-[11px] font-mono" role="tablist" aria-label="Setup Steps">
+        <button type="button" onclick="goToSetupStep(1)" id="step-pill-1" class="tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border transition-all">
           <span class="font-semibold">01</span>
-          <span>Bot</span>
+          <span>Identity</span>
         </button>
         <i data-lucide="chevron-right" class="w-3 h-3 text-[var(--text-muted)]"></i>
-        <button type="button" onclick="goToSetupStep(2)" id="step-pill-2" class="inline-flex items-center gap-1 px-2 py-1 rounded border transition-colors">
+        <button type="button" onclick="goToSetupStep(2)" id="step-pill-2" class="tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border transition-all">
           <span class="font-semibold">02</span>
+          <span>Theme</span>
+        </button>
+        <i data-lucide="chevron-right" class="w-3 h-3 text-[var(--text-muted)]"></i>
+        <button type="button" onclick="goToSetupStep(3)" id="step-pill-3" class="tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border transition-all">
+          <span class="font-semibold">03</span>
           <span>Database</span>
         </button>
         <i data-lucide="chevron-right" class="w-3 h-3 text-[var(--text-muted)]"></i>
-        <button type="button" onclick="goToSetupStep(3)" id="step-pill-3" class="inline-flex items-center gap-1 px-2 py-1 rounded border transition-colors">
-          <span class="font-semibold">03</span>
-          <span>Theme &amp; Login</span>
+        <button type="button" onclick="goToSetupStep(4)" id="step-pill-4" class="tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border transition-all">
+          <span class="font-semibold">04</span>
+          <span>Discord</span>
         </button>
       </div>
     </div>
@@ -41,12 +46,12 @@
       <div class="mb-5 pb-4 border-b border-[var(--border-subtle)] flex items-start justify-between gap-3">
         <div>
           <div class="flex items-center gap-2 mb-1">
-            <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
-            <span class="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)]" id="setup-step-kicker">Step 01 of 03 &middot; Credentials</span>
+            <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+            <span class="text-[10px] font-mono uppercase tracking-wider text-[var(--accent)]" id="setup-step-kicker">Step 01 of 04 &middot; Dashboard Identity</span>
           </div>
           <h1 class="text-lg font-semibold tracking-tight text-[var(--text-primary)]">Initialize Control Plane</h1>
-          <p class="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-            Configure your bot credentials, storage backend, appearance theme, and master admin login.
+          <p class="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed" id="setup-step-subtitle">
+            Set your dashboard branding, accent color, and master administrator login.
           </p>
         </div>
       </div>
@@ -63,13 +68,29 @@
       <form id="setup-form" class="space-y-5" novalidate>
 
         <!-- ==========================================================
-             STEP 1: BOT & DISCORD CREDENTIALS
+             STEP 1: DASHBOARD IDENTITY & OPERATOR LOGIN
              ========================================================== -->
         <div id="wizard-step-1" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
+              <label for="setup-panel-name" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Dashboard Name
+              </label>
+              <input
+                type="text"
+                id="setup-panel-name"
+                name="panelName"
+                value="OmniBots"
+                maxlength="40"
+                placeholder="OmniBots"
+                class="w-full px-3 py-2 text-xs"
+              >
+              <p class="text-[10px] text-[var(--text-muted)] mt-1">Header &amp; login workspace title</p>
+            </div>
+
+            <div>
               <label for="setup-bot-name" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                Bot Display Name
+                Primary Bot Name
               </label>
               <input
                 type="text"
@@ -80,165 +101,325 @@
                 placeholder="OmniBots"
                 class="w-full px-3 py-2 text-xs"
               >
+              <p class="text-[10px] text-[var(--text-muted)] mt-1">Default fleet display name</p>
             </div>
-            <div>
-              <label for="setup-client-id" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                Client ID <span class="text-[var(--text-muted)]">(Optional)</span>
+          </div>
+
+          <!-- Logo / Brand Mark -->
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+            <div class="sm:col-span-3">
+              <label for="setup-logo-url" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                Logo / Brand Mark URL <span class="text-[var(--text-muted)]">(Optional)</span>
               </label>
               <input
-                type="text"
-                id="setup-client-id"
-                name="clientId"
-                placeholder="123456789012345678"
+                type="url"
+                id="setup-logo-url"
+                name="logoUrl"
+                placeholder="https://cdn.discordapp.com/... (defaults to SVG mark)"
                 class="w-full px-3 py-2 text-xs font-mono"
               >
             </div>
+            <div class="flex items-center gap-2.5 sm:pt-5">
+              <div class="w-10 h-10 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center overflow-hidden flex-shrink-0">
+                <img id="setup-logo-preview" src="/images/logo.svg" alt="Brand Mark" class="w-6 h-6 object-contain">
+              </div>
+              <span class="text-[11px] text-[var(--text-muted)]">Preview</span>
+            </div>
           </div>
 
-          <div>
-            <div class="flex items-center justify-between mb-1.5">
-              <label for="setup-bot-token" class="block text-xs font-medium text-[var(--text-secondary)]">
-                Discord Bot Token <span class="text-[var(--text-muted)]">(Optional now, can add later)</span>
+          <!-- Primary Accent Color -->
+          <div class="p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Primary Accent Color</span>
+              </span>
+              <span id="setup-accent-name" class="text-[10px] font-mono uppercase text-[var(--accent)]">Indigo</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <% const setupPresets = [
+                  { id: 'indigo', label: 'Indigo', hex: '#6366F1' },
+                  { id: 'emerald', label: 'Emerald', hex: '#10B981' },
+                  { id: 'violet', label: 'Violet', hex: '#8B5CF6' },
+                  { id: 'cyan', label: 'Cyan', hex: '#06B6D4' },
+                  { id: 'amber', label: 'Amber', hex: '#F59E0B' },
+                  { id: 'rose', label: 'Rose', hex: '#F43F5E' }
+                ]; %>
+                <% setupPresets.forEach(p => { %>
+                  <button
+                    type="button"
+                    data-setup-accent="<%= p.hex %>"
+                    data-accent-label="<%= p.label %>"
+                    onclick="selectSetupAccent('<%= p.id %>', '<%= p.hex %>', '<%= p.label %>')"
+                    title="<%= p.label %>"
+                    style="background-color: <%= p.hex %>;"
+                    class="tactile-press w-6 h-6 rounded-full border-2 border-transparent hover:scale-110 transition-transform"
+                  ></button>
+                <% }); %>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input type="color" id="setup-accent-picker" value="#6366F1" class="w-7 h-7 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer p-0">
+                <input type="text" id="setup-accent-hex" value="#6366F1" maxlength="7" class="w-20 px-2 py-1 text-[11px] font-mono uppercase">
+              </div>
+            </div>
+          </div>
+
+          <!-- Operator Admin Credentials -->
+          <div class="pt-2 border-t border-[var(--border-subtle)] space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Master Admin Credentials</span>
+              </span>
+              <span class="text-[10px] font-mono text-[var(--text-muted)]">Required for panel sign-in</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="setup-username" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Admin Username
+                </label>
+                <input
+                  type="text"
+                  id="setup-username"
+                  name="username"
+                  required
+                  minlength="3"
+                  autocomplete="username"
+                  placeholder="admin"
+                  class="w-full px-3 py-2 text-xs font-mono"
+                >
+                <p class="text-[10px] text-[var(--text-muted)] mt-1">Min 3 chars (a-z, 0-9, _)</p>
+              </div>
+              <div>
+                <label for="setup-confirm-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Confirm Password
+                </label>
+                <input
+                  type="password"
+                  id="setup-confirm-password"
+                  name="confirmPassword"
+                  required
+                  minlength="8"
+                  autocomplete="new-password"
+                  placeholder="Re-enter password"
+                  class="w-full px-3 py-2 text-xs font-mono"
+                >
+                <p id="pw-match-msg" class="hidden text-[10px] mt-1"></p>
+              </div>
+            </div>
+
+            <div>
+              <label for="setup-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                Admin Password
               </label>
-              <button type="button" id="validate-token-btn" class="text-[11px] font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1">
-                <i data-lucide="check-circle" class="w-3 h-3"></i>
-                <span>Validate Token</span>
-              </button>
-            </div>
-            <div class="relative">
-              <input
-                type="password"
-                id="setup-bot-token"
-                name="botToken"
-                autocomplete="off"
-                placeholder="Paste your Discord bot token..."
-                class="w-full pl-3 pr-9 py-2 text-xs font-mono"
-              >
-              <button
-                type="button"
-                onclick="toggleFieldVisibility('setup-bot-token', 'toggle-token-icon')"
-                aria-label="Toggle token visibility"
-                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <i data-lucide="eye" id="toggle-token-icon" class="w-4 h-4"></i>
-              </button>
-            </div>
-            <!-- Live Token Validation Card -->
-            <div id="token-preview-card" class="hidden mt-2.5 p-2.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <img id="token-preview-avatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Bot Avatar" class="w-8 h-8 rounded-full border border-[var(--border-subtle)]">
-                <div class="min-w-0">
-                  <div id="token-preview-tag" class="text-xs font-semibold text-[var(--text-primary)] truncate">Bot#0000</div>
-                  <div id="token-preview-id" class="text-[10px] font-mono text-[var(--text-muted)] truncate">ID: --</div>
+              <div class="relative">
+                <input
+                  type="password"
+                  id="setup-password"
+                  name="password"
+                  required
+                  minlength="8"
+                  autocomplete="new-password"
+                  placeholder="Minimum 8 characters"
+                  class="w-full pl-3 pr-9 py-2 text-xs font-mono"
+                >
+                <button
+                  type="button"
+                  onclick="toggleFieldVisibility('setup-password', 'toggle-password-icon')"
+                  aria-label="Toggle password visibility"
+                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <i data-lucide="eye" id="toggle-password-icon" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <div class="mt-2">
+                <div class="grid grid-cols-4 gap-1.5">
+                  <div id="pw-bar-1" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
+                  <div id="pw-bar-2" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
+                  <div id="pw-bar-3" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
+                  <div id="pw-bar-4" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
+                </div>
+                <div class="flex items-center justify-between mt-1">
+                  <span id="pw-strength-label" class="text-[11px] text-[var(--text-muted)]">Strength: waiting for input</span>
+                  <span id="pw-length-hint" class="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">0 / 8+</span>
                 </div>
               </div>
-              <span class="badge badge-success font-mono text-[10px]">Verified</span>
-            </div>
-            <div id="token-error-msg" class="hidden mt-1.5 text-[11px] text-red-400"></div>
-          </div>
-
-          <div>
-            <label for="setup-client-secret" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-              Client Secret <span class="text-[var(--text-muted)]">(Optional — for Discord OAuth2)</span>
-            </label>
-            <div class="relative">
-              <input
-                type="password"
-                id="setup-client-secret"
-                name="clientSecret"
-                autocomplete="off"
-                placeholder="Paste OAuth2 client secret..."
-                class="w-full pl-3 pr-9 py-2 text-xs font-mono"
-              >
-              <button
-                type="button"
-                onclick="toggleFieldVisibility('setup-client-secret', 'toggle-secret-icon')"
-                aria-label="Toggle secret visibility"
-                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <i data-lucide="eye" id="toggle-secret-icon" class="w-4 h-4"></i>
-              </button>
             </div>
           </div>
 
           <div class="pt-2 flex justify-end">
             <button type="button" onclick="goToSetupStep(2)" class="btn-primary text-xs px-4 py-2">
-              <span>Continue to Database</span>
+              <span>Appearance &amp; Theme</span>
               <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
             </button>
           </div>
         </div>
 
         <!-- ==========================================================
-             STEP 2: DATABASE CONFIGURATION
+             STEP 2: APPEARANCE, THEME & SURFACE DENSITY
              ========================================================== -->
-        <div id="wizard-step-2" class="hidden space-y-4">
-          <!-- Interactive Segmented Cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div id="wizard-step-2" class="hidden space-y-5">
+          <!-- Theme Mode -->
+          <div class="space-y-3 p-4 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <i data-lucide="palette" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Dashboard Appearance (Live Preview)</span>
+              </span>
+              <span class="text-[10px] font-mono text-[var(--text-muted)]" id="appearance-preview-chip">dark &middot; comfortable</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" data-setup-mode="dark" onclick="selectSetupThemeMode('dark')" class="tactile-press p-2.5 rounded-lg text-left border transition-all">
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <i data-lucide="moon" class="w-3.5 h-3.5"></i>
+                  <span>Dark</span>
+                </div>
+                <div class="text-[10px] text-[var(--text-muted)] mt-1">Obsidian #090A0F</div>
+              </button>
+              <button type="button" data-setup-mode="light" onclick="selectSetupThemeMode('light')" class="tactile-press p-2.5 rounded-lg text-left border transition-all">
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <i data-lucide="sun" class="w-3.5 h-3.5"></i>
+                  <span>Light</span>
+                </div>
+                <div class="text-[10px] text-[var(--text-muted)] mt-1">Crisp #FAFAFC</div>
+              </button>
+              <button type="button" data-setup-mode="system" onclick="selectSetupThemeMode('system')" class="tactile-press p-2.5 rounded-lg text-left border transition-all">
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
+                  <span>System</span>
+                </div>
+                <div class="text-[10px] text-[var(--text-muted)] mt-1">Match OS theme</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Surface Density -->
+          <div class="space-y-3 p-4 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <i data-lucide="layout-list" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Surface Density</span>
+              </span>
+              <span class="text-[10px] font-mono text-[var(--text-muted)]">Applied across tables &amp; cards</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <button type="button" data-setup-density="comfortable" onclick="selectSetupDensity('comfortable')" class="tactile-press p-3 rounded-lg text-left border transition-all">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold">Comfortable</span>
+                  <span class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Default</span>
+                </div>
+                <div class="text-[11px] text-[var(--text-muted)] mt-1">Balanced breathing room and spacious cards.</div>
+              </button>
+              <button type="button" data-setup-density="compact" onclick="selectSetupDensity('compact')" class="tactile-press p-3 rounded-lg text-left border transition-all">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold">Compact</span>
+                  <span class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Dense</span>
+                </div>
+                <div class="text-[11px] text-[var(--text-muted)] mt-1">Tighter padding for high-density moderation logs.</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="pt-2 flex items-center justify-between">
+            <button type="button" onclick="goToSetupStep(1)" class="btn-secondary text-xs px-3 py-2">
+              <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+              <span>Back</span>
+            </button>
+            <button type="button" onclick="goToSetupStep(3)" class="btn-primary text-xs px-4 py-2">
+              <span>Database Connection</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- ==========================================================
+             STEP 3: DATABASE CONNECTION & AUTO-RESTORATION
+             ========================================================== -->
+        <div id="wizard-step-3" class="hidden space-y-4">
+          <!-- Interactive Segmented Engine Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               id="db-tab-sqlite"
               data-db-choice="sqlite"
               aria-pressed="true"
-              class="p-3 rounded-lg text-left transition-all bg-[var(--bg-elevated)] border border-[var(--accent)]"
+              class="tactile-press p-3 rounded-lg text-left transition-all bg-[var(--bg-elevated)] border border-[var(--accent)]"
             >
               <div class="flex items-center justify-between">
                 <span class="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                   <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
-                  <span>SQLite (Local)</span>
+                  <span>SQLite</span>
                 </span>
-                <span class="badge badge-accent text-[9px] py-0 px-1.5 font-mono uppercase">Default</span>
+                <span class="badge badge-accent text-[9px] py-0 px-1.5 font-mono uppercase">Local</span>
               </div>
-              <div class="text-[11px] text-[var(--text-secondary)] mt-1.5 leading-snug">Zero-setup embedded database file.</div>
+              <div class="text-[10px] text-[var(--text-secondary)] mt-1.5 leading-snug">Zero-config embedded file.</div>
             </button>
 
             <button
               type="button"
-              id="db-tab-external"
-              data-db-choice="external"
+              id="db-tab-mysql"
+              data-db-choice="mysql"
               aria-pressed="false"
-              class="p-3 rounded-lg text-left transition-all bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+              class="tactile-press p-3 rounded-lg text-left transition-all bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+            >
+              <div class="flex items-center justify-between">
+                <span class="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                  <i data-lucide="database" class="w-3.5 h-3.5 text-[var(--text-secondary)]"></i>
+                  <span>MySQL</span>
+                </span>
+                <span class="badge text-[9px] py-0 px-1.5 font-mono uppercase">Remote</span>
+              </div>
+              <div class="text-[10px] text-[var(--text-muted)] mt-1.5 leading-snug">MySQL 8 / MariaDB server.</div>
+            </button>
+
+            <button
+              type="button"
+              id="db-tab-postgres"
+              data-db-choice="postgres"
+              aria-pressed="false"
+              class="tactile-press p-3 rounded-lg text-left transition-all bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
             >
               <div class="flex items-center justify-between">
                 <span class="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                   <i data-lucide="server" class="w-3.5 h-3.5 text-[var(--text-secondary)]"></i>
-                  <span>MySQL / External DB</span>
+                  <span>PostgreSQL</span>
                 </span>
                 <span class="badge text-[9px] py-0 px-1.5 font-mono uppercase">Remote</span>
               </div>
-              <div class="text-[11px] text-[var(--text-muted)] mt-1.5 leading-snug">Connect external MySQL or PostgreSQL server.</div>
+              <div class="text-[10px] text-[var(--text-muted)] mt-1.5 leading-snug">Postgres / Supabase / Neon.</div>
             </button>
           </div>
 
           <!-- Local SQLite Panel -->
-          <div id="sqlite-panel" class="p-3 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-start gap-2.5 overflow-hidden">
-            <i data-lucide="check-circle-2" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
-            <div class="leading-relaxed min-w-0 flex-1">
-              <span>Stores encrypted tokens, guild configs, and admin credentials at:</span>
-              <code class="block mt-1.5 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-primary)] break-all"><%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %></code>
+          <div id="sqlite-panel" class="p-3.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] space-y-2.5">
+            <div class="flex items-start gap-2.5 overflow-hidden">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <div class="leading-relaxed min-w-0 flex-1">
+                <span>Stores encrypted bot tokens, guild configs, and admin credentials cleanly at:</span>
+                <code class="block mt-1.5 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--text-primary)] break-all"><%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %></code>
+              </div>
+            </div>
+            <div>
+              <label for="setup-sqlite-path" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Custom SQLite Path <span class="text-[var(--text-muted)]">(Optional — leave default for Hostinger/Local)</span></label>
+              <input type="text" id="setup-sqlite-path" placeholder="<%= typeof defaultSqlitePath !== 'undefined' ? defaultSqlitePath : './data/omnibots.db' %>" class="w-full px-2.5 py-1.5 text-xs font-mono">
             </div>
           </div>
 
-          <!-- External SQL DB Panel -->
+          <!-- External MySQL / PostgreSQL Panel -->
           <div id="external-panel" class="hidden space-y-3 p-3.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label for="db-driver" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Database Driver</label>
-                <select id="db-driver" name="driver" class="w-full px-2.5 py-1.5 text-xs">
-                  <option value="mysql">MySQL / MariaDB</option>
-                  <option value="postgres">PostgreSQL</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Format</label>
-                <div class="grid grid-cols-2 gap-1 p-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-                  <button type="button" id="mode-fields-btn" class="px-2 py-1 rounded text-[11px] font-medium bg-[var(--bg-elevated)] text-[var(--text-primary)]">Fields</button>
-                  <button type="button" id="mode-uri-btn" class="px-2 py-1 rounded text-[11px] font-medium text-[var(--text-muted)]">URI</button>
-                </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[11px] font-semibold text-[var(--text-primary)] font-mono" id="ext-engine-label">MySQL / MariaDB Connection</span>
+              <div class="grid grid-cols-2 gap-1 p-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                <button type="button" id="mode-fields-btn" class="px-2 py-1 rounded text-[11px] font-medium bg-[var(--bg-elevated)] text-[var(--text-primary)]">Fields</button>
+                <button type="button" id="mode-uri-btn" class="px-2 py-1 rounded text-[11px] font-medium text-[var(--text-muted)]">URI</button>
               </div>
             </div>
 
-            <!-- Individual Fields (default when selecting MySQL/External DB) -->
+            <!-- Individual Fields -->
             <div id="conn-fields-wrap" class="space-y-2.5">
               <div class="grid grid-cols-3 gap-2">
                 <div class="col-span-2">
@@ -277,179 +458,169 @@
                 class="w-full px-2.5 py-1.5 text-xs font-mono"
               >
             </div>
-
-            <div class="flex items-center justify-between gap-2 pt-1">
-              <button type="button" id="test-db-btn" class="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-                <i data-lucide="plug-zap" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
-                <span>Test Connection</span>
-              </button>
-              <span id="db-test-pill" class="hidden text-[11px] px-2 py-0.5 rounded font-mono"></span>
-            </div>
           </div>
 
-          <div class="pt-2 flex items-center justify-between">
-            <button type="button" onclick="goToSetupStep(1)" class="btn-secondary text-xs px-3 py-2">
+          <!-- Test Connection & Auto-Inspect Bar -->
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" id="test-db-btn" class="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
+              <i data-lucide="plug-zap" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+              <span>Test Connection</span>
+            </button>
+            <span id="db-test-pill" class="hidden text-[11px] px-2.5 py-1 rounded font-mono"></span>
+          </div>
+
+          <!-- Automatic Database Config Restoration Banner -->
+          <div id="db-restored-banner" class="hidden p-4 rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 space-y-3 view-enter">
+            <div class="flex items-start gap-2.5">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="text-xs font-semibold text-[var(--text-primary)]">
+                  Existing configuration detected and restored from database
+                </div>
+                <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed" id="db-restored-summary">
+                  Saved settings and credentials have been automatically pre-filled. You can jump straight to completion or review Discord credentials in Step 4.
+                </p>
+              </div>
+            </div>
+
+            <div id="db-restored-chips" class="flex flex-wrap gap-1.5 text-[10px] font-mono"></div>
+
+            <label id="use-restored-admin-wrap" class="hidden flex items-center gap-2 text-[11px] text-[var(--text-secondary)] pt-1 cursor-pointer select-none">
+              <input type="checkbox" id="use-restored-admin-cb" class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <span>Keep existing administrator account (<code id="restored-admin-name" class="font-mono text-[var(--text-primary)]">admin</code>) instead of creating a new login</span>
+            </label>
+          </div>
+
+          <div class="pt-2 flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onclick="goToSetupStep(2)" class="btn-secondary text-xs px-3 py-2">
               <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
               <span>Back</span>
             </button>
-            <button type="button" onclick="goToSetupStep(3)" class="btn-primary text-xs px-4 py-2">
-              <span>Appearance &amp; Admin</span>
-              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-            </button>
+
+            <div class="flex items-center gap-2">
+              <button type="button" id="step3-review-creds-btn" onclick="goToSetupStep(4)" class="btn-secondary text-xs px-3.5 py-2 hidden">
+                <span>Edit Credentials</span>
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+              </button>
+
+              <button type="button" id="step3-next-btn" onclick="goToSetupStep(4)" class="btn-primary text-xs px-4 py-2">
+                <span>Discord Credentials</span>
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </button>
+
+              <button type="submit" id="step3-quick-complete-btn" class="hidden btn-primary text-xs px-4 py-2">
+                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                <span>Complete Setup &amp; Launch</span>
+              </button>
+            </div>
           </div>
         </div>
 
         <!-- ==========================================================
-             STEP 3: DASHBOARD APPEARANCE & ADMIN LOGIN
+             STEP 4: DISCORD BOT & OAUTH CREDENTIALS
              ========================================================== -->
-        <div id="wizard-step-3" class="hidden space-y-5">
-          <!-- Appearance Selector -->
-          <div class="space-y-3 p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                <i data-lucide="palette" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
-                <span>Dashboard Appearance (Live Preview)</span>
-              </span>
-            </div>
-
-            <div class="grid grid-cols-3 gap-1.5">
-              <button type="button" data-setup-mode="dark" onclick="selectSetupThemeMode('dark')" class="px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors">
-                <i data-lucide="moon" class="w-3.5 h-3.5"></i>
-                <span>Dark</span>
-              </button>
-              <button type="button" data-setup-mode="light" onclick="selectSetupThemeMode('light')" class="px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors">
-                <i data-lucide="sun" class="w-3.5 h-3.5"></i>
-                <span>Light</span>
-              </button>
-              <button type="button" data-setup-mode="system" onclick="selectSetupThemeMode('system')" class="px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors">
-                <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
-                <span>System</span>
-              </button>
-            </div>
-
-            <!-- Accent Color Presets + Custom Hex -->
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div class="flex items-center gap-2">
-                <% const setupPresets = [
-                  { id: 'indigo', label: 'Indigo', hex: '#6366F1' },
-                  { id: 'emerald', label: 'Emerald', hex: '#10B981' },
-                  { id: 'violet', label: 'Violet', hex: '#8B5CF6' },
-                  { id: 'cyan', label: 'Cyan', hex: '#06B6D4' },
-                  { id: 'amber', label: 'Amber', hex: '#F59E0B' },
-                  { id: 'rose', label: 'Rose', hex: '#F43F5E' }
-                ]; %>
-                <% setupPresets.forEach(p => { %>
-                  <button
-                    type="button"
-                    data-setup-accent="<%= p.hex %>"
-                    onclick="selectSetupAccent('<%= p.id %>', '<%= p.hex %>')"
-                    title="<%= p.label %>"
-                    style="background-color: <%= p.hex %>;"
-                    class="w-6 h-6 rounded-full border-2 border-transparent hover:scale-110 transition-transform"
-                  ></button>
-                <% }); %>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <input type="color" id="setup-accent-picker" value="#6366F1" class="w-7 h-7 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer p-0">
-                <input type="text" id="setup-accent-hex" value="#6366F1" maxlength="7" class="w-20 px-2 py-1 text-[11px] font-mono uppercase">
-              </div>
-            </div>
+        <div id="wizard-step-4" class="hidden space-y-4">
+          <div id="step4-restored-note" class="hidden px-3 py-2 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[11px] text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="database" class="w-3.5 h-3.5 text-[var(--accent)] flex-shrink-0"></i>
+            <span>Restored saved Discord values from your database. Leave Token or Secret blank to preserve them, or enter new values to update.</span>
           </div>
 
-          <!-- Admin Account -->
-          <div class="space-y-3.5">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label for="setup-username" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                  Admin Username
-                </label>
-                <input
-                  type="text"
-                  id="setup-username"
-                  name="username"
-                  required
-                  minlength="3"
-                  autocomplete="username"
-                  placeholder="admin"
-                  class="w-full px-3 py-2 text-xs font-mono"
-                >
-                <p class="text-[10px] text-[var(--text-muted)] mt-1">Min 3 chars (a-z, 0-9, _)</p>
-              </div>
-              <div>
-                <label for="setup-panel-name" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                  Dashboard Title
-                </label>
-                <input
-                  type="text"
-                  id="setup-panel-name"
-                  name="panelName"
-                  value="OmniBots"
-                  maxlength="40"
-                  placeholder="OmniBots"
-                  class="w-full px-3 py-2 text-xs"
-                >
-                <p class="text-[10px] text-[var(--text-muted)] mt-1">Shown across control plane</p>
-              </div>
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="setup-bot-token" class="block text-xs font-medium text-[var(--text-secondary)]">
+                Discord Bot Token <span class="text-[var(--text-muted)]" id="token-optional-hint">(Optional — can be added later)</span>
+              </label>
+              <button type="button" id="validate-token-btn" class="text-[11px] font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1">
+                <i data-lucide="check-circle" class="w-3 h-3"></i>
+                <span>Validate Token</span>
+              </button>
+            </div>
+            <div class="relative">
+              <input
+                type="password"
+                id="setup-bot-token"
+                name="botToken"
+                autocomplete="off"
+                placeholder="Paste your Discord bot token..."
+                class="w-full pl-3 pr-9 py-2 text-xs font-mono"
+              >
+              <button
+                type="button"
+                onclick="toggleFieldVisibility('setup-bot-token', 'toggle-token-icon')"
+                aria-label="Toggle token visibility"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <i data-lucide="eye" id="toggle-token-icon" class="w-4 h-4"></i>
+              </button>
             </div>
 
+            <!-- Live Token / Restored Bot Preview Card -->
+            <div id="token-preview-card" class="hidden mt-2.5 p-2.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img id="token-preview-avatar" src="https://cdn.discordapp.com/embed/avatars/0.png" alt="Bot Avatar" class="w-8 h-8 rounded-full border border-[var(--border-subtle)]">
+                <div class="min-w-0">
+                  <div id="token-preview-tag" class="text-xs font-semibold text-[var(--text-primary)] truncate">Bot#0000</div>
+                  <div id="token-preview-id" class="text-[10px] font-mono text-[var(--text-muted)] truncate">ID: --</div>
+                </div>
+              </div>
+              <span id="token-preview-badge" class="badge badge-success font-mono text-[10px]">Verified</span>
+            </div>
+            <div id="token-error-msg" class="hidden mt-1.5 text-[11px] text-red-400"></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label for="setup-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                Admin Password
+              <label for="setup-client-id" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                OAuth2 Client ID <span class="text-[var(--text-muted)]">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                id="setup-client-id"
+                name="clientId"
+                placeholder="123456789012345678"
+                class="w-full px-3 py-2 text-xs font-mono"
+              >
+            </div>
+            <div>
+              <label for="setup-client-secret" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                OAuth2 Client Secret <span class="text-[var(--text-muted)]">(Optional)</span>
               </label>
               <div class="relative">
                 <input
                   type="password"
-                  id="setup-password"
-                  name="password"
-                  required
-                  minlength="8"
-                  autocomplete="new-password"
-                  placeholder="Minimum 8 characters"
+                  id="setup-client-secret"
+                  name="clientSecret"
+                  autocomplete="off"
+                  placeholder="Paste OAuth2 client secret..."
                   class="w-full pl-3 pr-9 py-2 text-xs font-mono"
                 >
                 <button
                   type="button"
-                  onclick="toggleFieldVisibility('setup-password', 'toggle-password-icon')"
-                  aria-label="Toggle password visibility"
+                  onclick="toggleFieldVisibility('setup-client-secret', 'toggle-secret-icon')"
+                  aria-label="Toggle secret visibility"
                   class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  <i data-lucide="eye" id="toggle-password-icon" class="w-4 h-4"></i>
+                  <i data-lucide="eye" id="toggle-secret-icon" class="w-4 h-4"></i>
                 </button>
               </div>
-              <div class="mt-2">
-                <div class="grid grid-cols-4 gap-1.5">
-                  <div id="pw-bar-1" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
-                  <div id="pw-bar-2" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
-                  <div id="pw-bar-3" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
-                  <div id="pw-bar-4" class="h-1 rounded-full bg-[var(--border-subtle)] transition-colors"></div>
-                </div>
-                <div class="flex items-center justify-between mt-1">
-                  <span id="pw-strength-label" class="text-[11px] text-[var(--text-muted)]">Strength: waiting for input</span>
-                  <span id="pw-length-hint" class="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">0 / 8+</span>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label for="setup-confirm-password" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
-                Confirm Password
-              </label>
-              <input
-                type="password"
-                id="setup-confirm-password"
-                name="confirmPassword"
-                required
-                minlength="8"
-                autocomplete="new-password"
-                placeholder="Re-enter password"
-                class="w-full px-3 py-2 text-xs font-mono"
-              >
-              <p id="pw-match-msg" class="hidden text-[11px] mt-1"></p>
             </div>
           </div>
 
+          <div>
+            <label for="setup-callback-url" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              OAuth2 Callback URL <span class="text-[var(--text-muted)]">(Optional)</span>
+            </label>
+            <input
+              type="url"
+              id="setup-callback-url"
+              name="callbackUrl"
+              placeholder="https://yourdomain.com/auth/discord/callback"
+              class="w-full px-3 py-2 text-xs font-mono"
+            >
+          </div>
+
           <div class="pt-2 flex items-center justify-between gap-3">
-            <button type="button" onclick="goToSetupStep(2)" class="btn-secondary text-xs px-3 py-2">
+            <button type="button" onclick="goToSetupStep(3)" class="btn-secondary text-xs px-3 py-2">
               <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
               <span>Back</span>
             </button>
@@ -479,10 +650,13 @@
 <script>
   let currentSetupStep = 1;
   let dbChoice = 'sqlite';
+  let extDriver = 'mysql';
   let connectionMode = 'fields';
   let setupThemeMode = 'dark';
+  let setupDensity = 'comfortable';
   let setupAccentPreset = 'indigo';
   let setupAccentColor = '#6366F1';
+  let restoredDbState = null;
 
   function toggleFieldVisibility(inputId, iconId) {
     const inp = document.getElementById(inputId);
@@ -491,37 +665,61 @@
     const showing = inp.type === 'text';
     inp.type = showing ? 'password' : 'text';
     if (ico) ico.setAttribute('data-lucide', showing ? 'eye' : 'eye-off');
-    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
   }
 
   function goToSetupStep(step) {
     currentSetupStep = step;
-    [1, 2, 3].forEach(n => {
-      document.getElementById(`wizard-step-${n}`).classList.toggle('hidden', n !== step);
+    [1, 2, 3, 4].forEach(n => {
+      const panel = document.getElementById(`wizard-step-${n}`);
+      panel.classList.toggle('hidden', n !== step);
+      if (n === step) {
+        panel.classList.remove('view-enter');
+        void panel.offsetWidth;
+        panel.classList.add('view-enter');
+      }
       const pill = document.getElementById(`step-pill-${n}`);
       if (n === step) {
-        pill.className = 'inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold transition-colors';
+        pill.className = 'tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold transition-all';
       } else if (n < step) {
-        pill.className = 'inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition-colors';
+        pill.className = 'tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition-all';
       } else {
-        pill.className = 'inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors';
+        pill.className = 'tactile-press inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-all';
       }
     });
     const kickers = {
-      1: 'Step 01 of 03 \u00b7 Bot & Discord Credentials',
-      2: 'Step 02 of 03 \u00b7 Database Configuration',
-      3: 'Step 03 of 03 \u00b7 Theme & Admin Account'
+      1: 'Step 01 of 04 \u00b7 Dashboard Identity',
+      2: 'Step 02 of 04 \u00b7 Appearance & Theme',
+      3: 'Step 03 of 04 \u00b7 Database Connection',
+      4: 'Step 04 of 04 \u00b7 Discord Bot & OAuth'
+    };
+    const subtitles = {
+      1: 'Set your dashboard branding, accent color, and master administrator login.',
+      2: 'Pick Light, Dark, or OS-synced theme mode and preferred surface density.',
+      3: 'Connect SQLite, MySQL, or PostgreSQL — existing settings restore automatically.',
+      4: 'Configure Discord bot token and OAuth2 credentials (or keep restored values).'
     };
     document.getElementById('setup-step-kicker').textContent = kickers[step];
-    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+    document.getElementById('setup-step-subtitle').textContent = subtitles[step];
+    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+
+    if (step === 3 && dbChoice === 'sqlite' && !restoredDbState) {
+      runDbInspectCheck(true);
+    }
   }
 
   function syncSetupThemeControls() {
     document.querySelectorAll('[data-setup-mode]').forEach(btn => {
       const active = btn.getAttribute('data-setup-mode') === setupThemeMode;
       btn.className = active
-        ? 'px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] transition-colors'
-        : 'px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors';
+        ? 'tactile-press p-2.5 rounded-lg text-left border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] transition-all'
+        : 'tactile-press p-2.5 rounded-lg text-left border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all';
+    });
+    document.querySelectorAll('[data-setup-density]').forEach(btn => {
+      const active = btn.getAttribute('data-setup-density') === setupDensity;
+      btn.className = active
+        ? 'tactile-press p-3 rounded-lg text-left border border-[var(--accent-ring)] bg-[var(--accent-soft)] text-[var(--accent)] transition-all'
+        : 'tactile-press p-3 rounded-lg text-left border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all';
     });
     document.querySelectorAll('[data-setup-accent]').forEach(btn => {
       const hex = btn.getAttribute('data-setup-accent').toUpperCase();
@@ -529,6 +727,9 @@
       btn.style.borderColor = active ? 'var(--text-primary)' : 'transparent';
       btn.style.boxShadow = active ? '0 0 0 2px var(--accent-soft)' : 'none';
     });
+    const chip = document.getElementById('appearance-preview-chip');
+    if (chip) chip.textContent = `${setupThemeMode} \u00b7 ${setupDensity}`;
+    document.documentElement.setAttribute('data-density', setupDensity);
   }
 
   function selectSetupThemeMode(mode) {
@@ -537,19 +738,29 @@
     syncSetupThemeControls();
   }
 
-  function selectSetupAccent(preset, hex) {
+  function selectSetupDensity(density) {
+    setupDensity = density === 'compact' ? 'compact' : 'comfortable';
+    try { localStorage.setItem('omnibots_density', setupDensity); } catch {}
+    syncSetupThemeControls();
+  }
+
+  function selectSetupAccent(preset, hex, labelText) {
     setupAccentPreset = preset;
     setupAccentColor = hex.toUpperCase();
     document.getElementById('setup-accent-picker').value = setupAccentColor;
     document.getElementById('setup-accent-hex').value = setupAccentColor;
+    const lbl = document.getElementById('setup-accent-name');
+    if (lbl) lbl.textContent = labelText || preset;
     if (window.OmniTheme) window.OmniTheme.apply(setupThemeMode, setupAccentColor, true);
     syncSetupThemeControls();
   }
 
+  let runDbInspectCheck = async () => {};
+
   document.addEventListener('DOMContentLoaded', () => {
     goToSetupStep(1);
     syncSetupThemeControls();
-    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
 
     const form = document.getElementById('setup-form');
     const alertBox = document.getElementById('setup-alert');
@@ -567,40 +778,49 @@
     ];
 
     const tabSqlite = document.getElementById('db-tab-sqlite');
-    const tabExternal = document.getElementById('db-tab-external');
+    const tabMysql = document.getElementById('db-tab-mysql');
+    const tabPostgres = document.getElementById('db-tab-postgres');
     const sqlitePanel = document.getElementById('sqlite-panel');
     const externalPanel = document.getElementById('external-panel');
+    const extEngineLabel = document.getElementById('ext-engine-label');
     const modeUriBtn = document.getElementById('mode-uri-btn');
     const modeFieldsBtn = document.getElementById('mode-fields-btn');
     const uriWrap = document.getElementById('conn-uri-wrap');
     const fieldsWrap = document.getElementById('conn-fields-wrap');
-    const dbDriverSelect = document.getElementById('db-driver');
     const testDbBtn = document.getElementById('test-db-btn');
     const testPill = document.getElementById('db-test-pill');
+    const restoredBanner = document.getElementById('db-restored-banner');
+    const restoredChips = document.getElementById('db-restored-chips');
+    const step3QuickBtn = document.getElementById('step3-quick-complete-btn');
+    const step3ReviewBtn = document.getElementById('step3-review-creds-btn');
+    const step3NextBtn = document.getElementById('step3-next-btn');
     const submitBtn = document.getElementById('complete-setup-btn');
 
     const accentPicker = document.getElementById('setup-accent-picker');
     const accentHexInput = document.getElementById('setup-accent-hex');
-    accentPicker.addEventListener('input', (e) => selectSetupAccent('custom', e.target.value));
+    accentPicker.addEventListener('input', (e) => selectSetupAccent('custom', e.target.value, 'Custom'));
     accentHexInput.addEventListener('input', (e) => {
       const val = e.target.value.trim();
       if (/^#?[0-9a-fA-F]{6}$/.test(val)) {
         const clean = val.startsWith('#') ? val.toUpperCase() : `#${val.toUpperCase()}`;
-        setupAccentPreset = 'custom';
-        setupAccentColor = clean;
-        accentPicker.value = clean;
-        if (window.OmniTheme) window.OmniTheme.apply(setupThemeMode, clean, true);
-        syncSetupThemeControls();
+        selectSetupAccent('custom', clean, 'Custom');
       }
     });
 
-    // Sync Bot Display Name default -> Dashboard Title when Dashboard Title untouched
     const botNameInput = document.getElementById('setup-bot-name');
     const panelNameInput = document.getElementById('setup-panel-name');
-    let panelNameTouched = false;
-    panelNameInput.addEventListener('input', () => { panelNameTouched = true; });
-    botNameInput.addEventListener('input', () => {
-      if (!panelNameTouched) panelNameInput.value = botNameInput.value || 'OmniBots';
+    const logoUrlInput = document.getElementById('setup-logo-url');
+    let botNameTouched = false;
+    botNameInput.addEventListener('input', () => { botNameTouched = true; });
+    panelNameInput.addEventListener('input', () => {
+      const val = panelNameInput.value.trim() || 'OmniBots';
+      document.getElementById('wizard-brand-title').textContent = val;
+      if (!botNameTouched) botNameInput.value = val;
+    });
+    logoUrlInput.addEventListener('input', () => {
+      const v = logoUrlInput.value.trim() || '/images/logo.svg';
+      document.getElementById('setup-logo-preview').src = v;
+      document.getElementById('wizard-brand-mark').src = v;
     });
 
     // Live Discord Bot Token Validation Check
@@ -628,11 +848,11 @@
           document.getElementById('token-preview-avatar').src = data.bot.avatar;
           document.getElementById('token-preview-tag').textContent = data.bot.tag;
           document.getElementById('token-preview-id').textContent = `ID: ${data.bot.id}`;
+          document.getElementById('token-preview-badge').textContent = 'Verified';
           const cid = document.getElementById('setup-client-id');
           if (!cid.value.trim()) cid.value = data.bot.id;
           if (!botNameInput.value.trim() || botNameInput.value === 'OmniBots') {
             botNameInput.value = data.bot.username;
-            if (!panelNameTouched) panelNameInput.value = data.bot.username;
           }
           card.classList.remove('hidden');
         } else {
@@ -653,7 +873,7 @@
       alertBox.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 flex-shrink-0 mt-0.5"></i><span></span>`;
       alertBox.querySelector('span').textContent = msg;
       alertBox.classList.remove('hidden');
-      if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+      if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
     }
 
     function evaluatePasswordStrength(pw) {
@@ -683,10 +903,10 @@
       matchMsg.classList.remove('hidden');
       if (p1 === p2) {
         matchMsg.textContent = 'Passwords match';
-        matchMsg.className = 'text-[11px] mt-1 text-[#10B981]';
+        matchMsg.className = 'text-[10px] mt-1 text-[#10B981]';
       } else {
         matchMsg.textContent = 'Passwords do not match';
-        matchMsg.className = 'text-[11px] mt-1 text-red-400';
+        matchMsg.className = 'text-[10px] mt-1 text-red-400';
       }
     }
 
@@ -696,23 +916,37 @@
     });
     confirmInput.addEventListener('input', updateMatchIndicator);
 
-    function setDbChoice(choice) {
-      dbChoice = choice;
-      const isSqlite = choice === 'sqlite';
-      tabSqlite.setAttribute('aria-pressed', String(isSqlite));
-      tabExternal.setAttribute('aria-pressed', String(!isSqlite));
-      tabSqlite.className = isSqlite
-        ? 'p-3 rounded-lg text-left transition-all bg-[var(--bg-elevated)] border border-[var(--accent)]'
-        : 'p-3 rounded-lg text-left transition-all bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]';
-      tabExternal.className = !isSqlite
-        ? 'p-3 rounded-lg text-left transition-all bg-[var(--bg-elevated)] border border-[var(--accent)]'
-        : 'p-3 rounded-lg text-left transition-all bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]';
-      sqlitePanel.classList.toggle('hidden', !isSqlite);
-      externalPanel.classList.toggle('hidden', isSqlite);
+    function setDbEngine(engine) {
+      const activeCls = 'tactile-press p-3 rounded-lg text-left transition-all bg-[var(--bg-elevated)] border border-[var(--accent)]';
+      const idleCls = 'tactile-press p-3 rounded-lg text-left transition-all bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]';
+
+      if (engine === 'sqlite') {
+        dbChoice = 'sqlite';
+        tabSqlite.className = activeCls;
+        tabMysql.className = idleCls;
+        tabPostgres.className = idleCls;
+        sqlitePanel.classList.remove('hidden');
+        externalPanel.classList.add('hidden');
+      } else {
+        dbChoice = 'external';
+        extDriver = engine === 'postgres' ? 'postgres' : 'mysql';
+        tabSqlite.className = idleCls;
+        tabMysql.className = extDriver === 'mysql' ? activeCls : idleCls;
+        tabPostgres.className = extDriver === 'postgres' ? activeCls : idleCls;
+        sqlitePanel.classList.add('hidden');
+        externalPanel.classList.remove('hidden');
+        extEngineLabel.textContent = extDriver === 'mysql' ? 'MySQL / MariaDB Connection' : 'PostgreSQL Connection';
+        document.getElementById('db-port').placeholder = extDriver === 'mysql' ? '3306' : '5432';
+        document.getElementById('db-user').placeholder = extDriver === 'mysql' ? 'root' : 'postgres';
+        document.getElementById('db-uri').placeholder = extDriver === 'mysql'
+          ? 'mysql://user:password@host:3306/omnibots'
+          : 'postgresql://user:password@host:5432/omnibots';
+      }
     }
 
-    tabSqlite.addEventListener('click', () => setDbChoice('sqlite'));
-    tabExternal.addEventListener('click', () => setDbChoice('external'));
+    tabSqlite.addEventListener('click', () => setDbEngine('sqlite'));
+    tabMysql.addEventListener('click', () => setDbEngine('mysql'));
+    tabPostgres.addEventListener('click', () => setDbEngine('postgres'));
 
     function setConnMode(mode) {
       connectionMode = mode;
@@ -726,19 +960,11 @@
     modeUriBtn.addEventListener('click', () => setConnMode('uri'));
     modeFieldsBtn.addEventListener('click', () => setConnMode('fields'));
 
-    dbDriverSelect.addEventListener('change', () => {
-      const drv = dbDriverSelect.value;
-      document.getElementById('db-port').placeholder = drv === 'mysql' ? '3306' : '5432';
-      document.getElementById('db-user').placeholder = drv === 'mysql' ? 'root' : 'postgres';
-      document.getElementById('db-uri').placeholder = drv === 'mysql'
-        ? 'mysql://user:password@host:3306/omnibots'
-        : 'postgresql://user:password@host:5432/omnibots';
-    });
-
     function collectDbPayload() {
       return {
         dbChoice,
-        driver: dbChoice === 'sqlite' ? 'sqlite' : dbDriverSelect.value,
+        driver: dbChoice === 'sqlite' ? 'sqlite' : extDriver,
+        sqlitePath: document.getElementById('setup-sqlite-path').value.trim(),
         connectionMode,
         connectionUri: document.getElementById('db-uri').value.trim(),
         host: document.getElementById('db-host').value.trim(),
@@ -749,9 +975,85 @@
       };
     }
 
-    testDbBtn.addEventListener('click', async () => {
-      testDbBtn.disabled = true;
-      testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]';
+    function applyRestoredState(restored) {
+      restoredDbState = restored;
+      if (!restored || !restored.found) {
+        restoredBanner.classList.add('hidden');
+        step3QuickBtn.classList.add('hidden');
+        step3ReviewBtn.classList.add('hidden');
+        step3NextBtn.classList.remove('hidden');
+        document.getElementById('step4-restored-note').classList.add('hidden');
+        document.getElementById('use-restored-admin-wrap').classList.add('hidden');
+        return;
+      }
+
+      // Pre-fill Identity & OAuth fields seamlessly when not already customized
+      if (restored.dashboardTitle && panelNameInput.value === 'OmniBots') {
+        panelNameInput.value = restored.dashboardTitle;
+        document.getElementById('wizard-brand-title').textContent = restored.dashboardTitle;
+      }
+      if (restored.botDisplayName && botNameInput.value === 'OmniBots') {
+        botNameInput.value = restored.botDisplayName;
+      }
+      if (restored.logoUrl && !logoUrlInput.value.trim()) {
+        logoUrlInput.value = restored.logoUrl;
+        document.getElementById('setup-logo-preview').src = restored.logoUrl;
+        document.getElementById('wizard-brand-mark').src = restored.logoUrl;
+      }
+      if (restored.clientId && !document.getElementById('setup-client-id').value.trim()) {
+        document.getElementById('setup-client-id').value = restored.clientId;
+      }
+      if (restored.callbackUrl && !document.getElementById('setup-callback-url').value.trim()) {
+        document.getElementById('setup-callback-url').value = restored.callbackUrl;
+      }
+      if (restored.hasBotToken) {
+        document.getElementById('setup-bot-token').placeholder = `Restored (${restored.maskedBotToken || 'saved'}) — leave blank to keep`;
+        document.getElementById('token-optional-hint').textContent = '(Restored from database)';
+        if (restored.botTag || restored.botAvatar) {
+          document.getElementById('token-preview-avatar').src = restored.botAvatar || 'https://cdn.discordapp.com/embed/avatars/0.png';
+          document.getElementById('token-preview-tag').textContent = restored.botTag || restored.botDisplayName || 'Connected Bot';
+          document.getElementById('token-preview-id').textContent = restored.clientId ? `ID: ${restored.clientId}` : 'Restored from DB';
+          document.getElementById('token-preview-badge').textContent = 'Restored';
+          document.getElementById('token-preview-card').classList.remove('hidden');
+        }
+      }
+      if (restored.hasClientSecret) {
+        document.getElementById('setup-client-secret').placeholder = `Restored (${restored.maskedClientSecret || 'saved'}) — leave blank to keep`;
+      }
+
+      // Build Chips Summary
+      const chips = [];
+      if (restored.hasBotToken || restored.botsCount > 0) chips.push(`${restored.botsCount || 1} Bot Token`);
+      if (restored.clientId) chips.push(`Client ID: ${restored.clientId.slice(0, 8)}...`);
+      if (restored.hasClientSecret) chips.push('OAuth Secret Saved');
+      if (restored.guildSettingsCount > 0) chips.push(`${restored.guildSettingsCount} Guild Settings`);
+      if (restored.moduleTogglesCount > 0) chips.push(`${restored.moduleTogglesCount} Module Toggles`);
+      if (restored.dashboardTitle) chips.push(`Title: ${restored.dashboardTitle}`);
+      if (restored.hasAdmin) chips.push(`Admin: ${restored.adminUsername || 'present'}`);
+
+      restoredChips.innerHTML = chips.map(c =>
+        `<span class="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[#10B981]/30 text-[var(--text-primary)]">${c}</span>`
+      ).join('');
+
+      if (restored.hasAdmin) {
+        document.getElementById('restored-admin-name').textContent = restored.adminUsername || 'admin';
+        document.getElementById('use-restored-admin-wrap').classList.remove('hidden');
+        if (!usernameInput.value.trim()) usernameInput.value = restored.adminUsername || '';
+      } else {
+        document.getElementById('use-restored-admin-wrap').classList.add('hidden');
+      }
+
+      restoredBanner.classList.remove('hidden');
+      document.getElementById('step4-restored-note').classList.remove('hidden');
+      step3QuickBtn.classList.remove('hidden');
+      step3ReviewBtn.classList.remove('hidden');
+      step3NextBtn.classList.add('hidden');
+      if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+    }
+
+    runDbInspectCheck = async (silent = false) => {
+      if (!silent) testDbBtn.disabled = true;
+      testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]';
       testPill.textContent = 'Connecting...';
       testPill.classList.remove('hidden');
 
@@ -763,20 +1065,26 @@
         });
         const data = await res.json();
         if (data.success) {
-          testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-emerald-500/15 border border-emerald-500/35 text-emerald-400';
-          testPill.textContent = 'Connected';
+          testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-emerald-500/15 border border-emerald-500/35 text-emerald-400';
+          testPill.textContent = data.restored?.found ? 'Connected & Config Restored' : 'Connected (Schema Ready)';
+          applyRestoredState(data.restored || { found: false });
         } else {
-          testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400 max-w-[230px] truncate';
+          testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400 max-w-[260px] truncate';
           testPill.title = data.error || 'Connection failed';
           testPill.textContent = data.error || 'Failed';
+          applyRestoredState({ found: false });
         }
       } catch (err) {
-        testPill.className = 'text-[11px] px-2 py-0.5 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400';
-        testPill.textContent = err.message || 'Network error';
+        if (!silent) {
+          testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400';
+          testPill.textContent = err.message || 'Network error';
+        }
       } finally {
         testDbBtn.disabled = false;
       }
-    });
+    };
+
+    testDbBtn.addEventListener('click', () => runDbInspectCheck(false));
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -785,41 +1093,50 @@
       const username = usernameInput.value.trim();
       const password = pwInput.value;
       const confirmPassword = confirmInput.value;
+      const useRestoredAdmin = Boolean(document.getElementById('use-restored-admin-cb')?.checked && restoredDbState?.hasAdmin);
       const botDisplayName = botNameInput.value.trim() || 'OmniBots';
       const panelName = panelNameInput.value.trim() || botDisplayName || 'OmniBots';
+      const logoUrl = logoUrlInput.value.trim();
 
-      if (username.length < 3) {
-        goToSetupStep(3);
-        return showAlert('Admin username must be at least 3 characters.', true);
-      }
-      if (password.length < 8) {
-        goToSetupStep(3);
-        return showAlert('Admin password must be at least 8 characters.', true);
-      }
-      if (password !== confirmPassword) {
-        goToSetupStep(3);
-        return showAlert('Passwords do not match.', true);
+      if (!useRestoredAdmin) {
+        if (username.length < 3) {
+          goToSetupStep(1);
+          return showAlert('Admin username must be at least 3 characters.', true);
+        }
+        if (password.length < 8) {
+          goToSetupStep(1);
+          return showAlert('Admin password must be at least 8 characters.', true);
+        }
+        if (password !== confirmPassword) {
+          goToSetupStep(1);
+          return showAlert('Passwords do not match.', true);
+        }
       }
 
-      submitBtn.disabled = true;
-      const origHtml = submitBtn.innerHTML;
-      submitBtn.innerHTML = '<span>Provisioning control plane...</span>';
+      const activeBtn = !step3QuickBtn.classList.contains('hidden') && currentSetupStep === 3 ? step3QuickBtn : submitBtn;
+      activeBtn.disabled = true;
+      const origHtml = activeBtn.innerHTML;
+      activeBtn.innerHTML = '<span>Provisioning control plane...</span>';
 
       try {
         const dbPayload = collectDbPayload();
         const payload = {
           ...dbPayload,
           botDisplayName,
+          panelName,
+          logoUrl,
           botToken: document.getElementById('setup-bot-token').value.trim(),
           clientId: document.getElementById('setup-client-id').value.trim(),
           clientSecret: document.getElementById('setup-client-secret').value.trim(),
+          callbackUrl: document.getElementById('setup-callback-url').value.trim(),
           themeMode: setupThemeMode,
+          density: setupDensity,
           accentPreset: setupAccentPreset,
           accentColor: setupAccentColor,
           username,
           password,
           confirmPassword,
-          panelName,
+          useRestoredAdmin,
         };
         const res = await fetch('/api/setup/complete', {
           method: 'POST',
@@ -829,17 +1146,17 @@
         const data = await res.json();
         if (!res.ok || !data.success) {
           showAlert(data.error || 'Failed to complete setup.', true);
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = origHtml;
-          if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+          activeBtn.disabled = false;
+          activeBtn.innerHTML = origHtml;
+          if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
           return;
         }
         window.location.href = data.redirectUrl || '/dashboard/bots?welcome=1';
       } catch (err) {
         showAlert(err.message || 'Network error while finalizing setup.', true);
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = origHtml;
-        if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+        activeBtn.disabled = false;
+        activeBtn.innerHTML = origHtml;
+        if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
       }
     });
   });

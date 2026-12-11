@@ -2,6 +2,7 @@
 <%
   const srvTheme = typeof themeConfig !== 'undefined' && themeConfig ? themeConfig : {
     mode: 'dark',
+    density: 'comfortable',
     accentPreset: 'indigo',
     accentColor: '#6366F1',
     palette: {
@@ -14,7 +15,7 @@
   };
   const brandTitle = typeof panelName !== 'undefined' && panelName ? panelName : 'OmniBots';
 %>
-<html lang="en" data-theme="<%= srvTheme.mode === 'light' ? 'light' : 'dark' %>" class="<%= srvTheme.mode === 'light' ? '' : 'dark' %>">
+<html lang="en" data-theme="<%= srvTheme.mode === 'light' ? 'light' : 'dark' %>" data-density="<%= srvTheme.density === 'compact' ? 'compact' : 'comfortable' %>" class="<%= srvTheme.mode === 'light' ? '' : 'dark' %>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -27,6 +28,7 @@
   <script>
     (function () {
       var SERVER_MODE = <%- JSON.stringify(srvTheme.mode || 'dark') %>;
+      var SERVER_DENSITY = <%- JSON.stringify(srvTheme.density || 'comfortable') %>;
       var SERVER_ACCENT = <%- JSON.stringify(srvTheme.accentColor || '#6366F1') %>;
       var PRESETS = {
         indigo: '#6366F1',
@@ -91,13 +93,17 @@
 
       var storedMode = null;
       var storedAccent = null;
+      var storedDensity = null;
       try {
         storedMode = localStorage.getItem('omnibots_theme_mode');
         storedAccent = localStorage.getItem('omnibots_accent_hex');
+        storedDensity = localStorage.getItem('omnibots_density');
       } catch (e) {}
 
       var initialMode = storedMode || SERVER_MODE || 'dark';
       var initialAccent = storedAccent || SERVER_ACCENT || '#6366F1';
+      var initialDensity = (storedDensity === 'compact' || storedDensity === 'comfortable') ? storedDensity : SERVER_DENSITY;
+      document.documentElement.setAttribute('data-density', initialDensity);
       applyTheme(initialMode, initialAccent);
 
       window.OmniTheme = {
@@ -105,6 +111,14 @@
         normHex: normHex,
         computePalette: computePalette,
         resolveMode: resolveMode,
+        setDensity: function (density, persistLocal) {
+          var d = density === 'compact' ? 'compact' : 'comfortable';
+          document.documentElement.setAttribute('data-density', d);
+          if (persistLocal !== false) {
+            try { localStorage.setItem('omnibots_density', d); } catch (e) {}
+          }
+          return d;
+        },
         apply: function (modePref, accentHex, persistLocal) {
           var res = applyTheme(modePref, accentHex);
           if (persistLocal !== false) {
@@ -118,11 +132,13 @@
         getCurrent: function () {
           var mode = 'dark';
           var accent = SERVER_ACCENT;
+          var density = SERVER_DENSITY || 'comfortable';
           try {
             mode = localStorage.getItem('omnibots_theme_mode') || document.documentElement.getAttribute('data-theme-pref') || SERVER_MODE;
             accent = localStorage.getItem('omnibots_accent_hex') || SERVER_ACCENT;
+            density = localStorage.getItem('omnibots_density') || document.documentElement.getAttribute('data-density') || SERVER_DENSITY;
           } catch (e) {}
-          return { mode: mode, accent: normHex(accent) };
+          return { mode: mode, density: density, accent: normHex(accent) };
         }
       };
 

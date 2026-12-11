@@ -68,7 +68,7 @@
       </div>
       <div>
         <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[10px] font-mono text-[var(--accent)] uppercase tracking-wider mb-2">
-          <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+          <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
           <span>Control Plane Online</span>
         </div>
         <h1 class="text-xl font-semibold tracking-tight text-[var(--text-primary)]">Sign in to <%= brandTitle %></h1>
@@ -179,7 +179,7 @@
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+      if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
       const pwdInput = document.getElementById('admin_password');
       const toggleBtn = document.getElementById('toggle_password_btn');
       if (toggleBtn && pwdInput) {
@@ -187,7 +187,7 @@
           const isPass = pwdInput.type === 'password';
           pwdInput.type = isPass ? 'text' : 'password';
           toggleBtn.innerHTML = isPass ? '<i data-lucide="eye-off" class="w-4 h-4"></i>' : '<i data-lucide="eye" class="w-4 h-4"></i>';
-          if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.5 } });
+          if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
         });
       }
     });

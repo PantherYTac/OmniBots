@@ -535,6 +535,18 @@ async function ensureSqlSchema(driver, conn) {
         data TEXT NOT NULL,
         created_at INTEGER DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS settings (
+        setting_key TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS bot_config (
+        bot_id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
     `);
   } else if (driver === 'postgres') {
     await conn.query(`
@@ -625,6 +637,18 @@ async function ensureSqlSchema(driver, conn) {
         data JSONB NOT NULL,
         created_at BIGINT DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS settings (
+        setting_key VARCHAR(128) PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS bot_config (
+        bot_id VARCHAR(128) PRIMARY KEY,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
     `);
   } else if (driver === 'mysql') {
     const statements = [
@@ -704,6 +728,16 @@ async function ensureSqlSchema(driver, conn) {
         status VARCHAR(32) NOT NULL,
         data LONGTEXT NOT NULL,
         created_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS settings (
+        setting_key VARCHAR(128) PRIMARY KEY,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS bot_config (
+        bot_id VARCHAR(128) PRIMARY KEY,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -778,6 +812,281 @@ async function testDatabaseConnection(opts = {}) {
   }
 
   return { ok: false, driver, error: `Unsupported database driver: ${driver}` };
+}
+
+function safeParseJson(val, fallback = null) {
+  if (!val) return fallback;
+  if (typeof val === 'object') return val;
+  try {
+    return JSON.parse(String(val));
+  } catch {
+    return fallback;
+  }
+}
+
+function maskVal(v) {
+  if (!v || typeof v !== 'string') return '';
+  const t = v.trim();
+  if (!t) return '';
+  if (t.length <= 8) return '••••••••';
+  return `${t.slice(0, 4)}••••••••${t.slice(-4)}`;
+}
+
+async function mirrorSettingSql(settingKey, data) {
+  const now = Date.now();
+  try {
+    if (dbDriver === 'postgres' && pgPool) {
+      await pgPool.query(
+        'INSERT INTO settings (setting_key, data, updated_at) VALUES ($1, $2, $3) ON CONFLICT (setting_key) DO UPDATE SET data = $2, updated_at = $3',
+        [settingKey, data, now]
+      );
+    } else if (dbDriver === 'mysql' && mysqlPool) {
+      await mysqlPool.query(
+        'INSERT INTO settings (setting_key, data, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = VALUES(updated_at)',
+        [settingKey, JSON.stringify(data), now]
+      );
+    } else if (dbDriver === 'sqlite' && sqliteDb) {
+      sqliteDb.prepare(
+        'INSERT INTO settings (setting_key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'
+      ).run(settingKey, JSON.stringify(data), now);
+    }
+  } catch {}
+}
+
+async function mirrorBotConfigSql(botId, data) {
+  const now = Date.now();
+  try {
+    if (dbDriver === 'postgres' && pgPool) {
+      await pgPool.query(
+        'INSERT INTO bot_config (bot_id, data, updated_at) VALUES ($1, $2, $3) ON CONFLICT (bot_id) DO UPDATE SET data = $2, updated_at = $3',
+        [botId, data, now]
+      );
+      await pgPool.query(
+        'INSERT INTO bots (id, name, client_id, status, data, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO UPDATE SET name = $2, client_id = $3, status = $4, data = $5, updated_at = $6',
+        [botId, data.name || null, data.clientId || null, data.status || 'idle', data, now]
+      );
+    } else if (dbDriver === 'mysql' && mysqlPool) {
+      const json = JSON.stringify(data);
+      await mysqlPool.query(
+        'INSERT INTO bot_config (bot_id, data, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = VALUES(updated_at)',
+        [botId, json, now]
+      );
+      await mysqlPool.query(
+        'INSERT INTO bots (id, name, client_id, status, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), client_id = VALUES(client_id), status = VALUES(status), data = VALUES(data), updated_at = VALUES(updated_at)',
+        [botId, data.name || null, data.clientId || null, data.status || 'idle', json, now]
+      );
+    } else if (dbDriver === 'sqlite' && sqliteDb) {
+      const json = JSON.stringify(data);
+      sqliteDb.prepare(
+        'INSERT INTO bot_config (bot_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(bot_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'
+      ).run(botId, json, now);
+      sqliteDb.prepare(
+        'INSERT INTO bots (id, name, client_id, status, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, client_id = excluded.client_id, status = excluded.status, data = excluded.data, updated_at = excluded.updated_at'
+      ).run(botId, data.name || null, data.clientId || null, data.status || 'idle', json, now);
+    }
+  } catch {}
+}
+
+/**
+ * Connect to target DB, run CREATE TABLE IF NOT EXISTS migrations,
+ * and inspect existing settings, bot_config, and guild_settings tables for automatic setup restoration.
+ */
+async function inspectDatabaseConnection(opts = {}) {
+  const setupState = require('./setupState');
+  const { decrypt } = require('./config');
+  const driver = (opts.driver || 'sqlite').toLowerCase();
+
+  let connType = driver;
+  let sqliteConn = null;
+  let pgPoolTmp = null;
+  let pgClient = null;
+  let mysqlPoolTmp = null;
+
+  try {
+    if (driver === 'sqlite' || driver === 'local') {
+      connType = 'sqlite';
+      const { DatabaseSync } = require('node:sqlite');
+      const targetPath = opts.sqlitePath || setupState.getDefaultSqlitePath();
+      const targetDir = path.dirname(targetPath);
+      if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+      sqliteConn = new DatabaseSync(targetPath);
+      await ensureSqlSchema('sqlite', sqliteConn);
+    } else {
+      const dbUrl = setupState.buildDatabaseUrl(opts);
+      if (!dbUrl) {
+        return { ok: false, driver, error: 'Database connection details are required.' };
+      }
+      if (driver === 'postgres' || dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
+        connType = 'postgres';
+        const { Pool } = require('pg');
+        pgPoolTmp = new Pool({
+          connectionString: dbUrl,
+          connectionTimeoutMillis: 6000,
+          query_timeout: 6000,
+          ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+        });
+        pgClient = await pgPoolTmp.connect();
+        await ensureSqlSchema('postgres', pgClient);
+      } else if (driver === 'mysql' || dbUrl.startsWith('mysql://')) {
+        connType = 'mysql';
+        const mysql = require('mysql2/promise');
+        mysqlPoolTmp = mysql.createPool({ uri: dbUrl, connectTimeout: 6000 });
+        await ensureSqlSchema('mysql', mysqlPoolTmp);
+      } else {
+        return { ok: false, driver, error: `Unsupported database driver: ${driver}` };
+      }
+    }
+
+    const queryAll = async (sql, params = []) => {
+      if (connType === 'sqlite' && sqliteConn) {
+        return sqliteConn.prepare(sql).all(...params);
+      }
+      if (connType === 'postgres' && pgClient) {
+        const res = await pgClient.query(sql, params);
+        return res.rows || [];
+      }
+      if (connType === 'mysql' && mysqlPoolTmp) {
+        const [rows] = await mysqlPoolTmp.query(sql, params);
+        return rows || [];
+      }
+      return [];
+    };
+
+    // Query existing configuration tables: settings, bot_config, guild_settings, shared_collections, bots, admin_users
+    const [settingsRows, botConfigRows, botRows, guildRows, collRows, adminRows] = await Promise.all([
+      queryAll('SELECT setting_key, data FROM settings').catch(() => []),
+      queryAll('SELECT bot_id, data FROM bot_config').catch(() => []),
+      queryAll('SELECT id, name, client_id, status, data FROM bots').catch(() => []),
+      queryAll('SELECT guild_id, data FROM guild_settings').catch(() => []),
+      queryAll('SELECT collection_name, doc_id, data FROM shared_collections').catch(() => []),
+      queryAll('SELECT username, panel_name FROM admin_users').catch(() => [])
+    ]);
+
+    let instanceCfg = null;
+    let oauthCfg = null;
+    const managedBots = [];
+    const guildConfigs = [];
+    let moduleTogglesCount = 0;
+
+    for (const row of collRows) {
+      const parsed = safeParseJson(row.data);
+      if (!parsed) continue;
+      if (row.collection_name === 'instanceConfig') instanceCfg = parsed;
+      else if (row.collection_name === 'oauthConfig') oauthCfg = parsed;
+      else if (row.collection_name === 'managedBots') managedBots.push(parsed);
+      else if (row.collection_name === 'guildSettings') guildConfigs.push(parsed);
+      else if (row.collection_name === 'commandsConfig') {
+        moduleTogglesCount += Object.keys(parsed.modules || {}).length;
+      }
+    }
+
+    // Merge normalized settings rows
+    for (const row of settingsRows) {
+      const parsed = safeParseJson(row.data);
+      if (!parsed) continue;
+      if ((row.setting_key === 'instanceConfig' || row.setting_key === 'instance' || row.setting_key === 'branding') && !instanceCfg) {
+        instanceCfg = parsed;
+      } else if ((row.setting_key === 'oauthConfig' || row.setting_key === 'oauth') && !oauthCfg) {
+        oauthCfg = parsed;
+      }
+    }
+
+    // Merge bot_config / bots rows
+    for (const row of [...botConfigRows, ...botRows]) {
+      const parsed = safeParseJson(row.data);
+      const id = row.bot_id || row.id || parsed?.id;
+      if (parsed && id && !managedBots.some(b => b.id === id)) {
+        managedBots.push({ id, name: row.name || parsed.name, clientId: row.client_id || parsed.clientId, ...parsed });
+      }
+    }
+
+    // Merge normalized guild_settings rows
+    for (const row of guildRows) {
+      const parsed = safeParseJson(row.data);
+      if (parsed && !guildConfigs.some(g => (g.guildId || g.id) === (row.guild_id || parsed.guildId))) {
+        guildConfigs.push(parsed);
+      }
+    }
+    for (const gc of guildConfigs) {
+      if (gc?.modules && typeof gc.modules === 'object') {
+        moduleTogglesCount += Object.values(gc.modules).filter(Boolean).length;
+      }
+    }
+
+    const primaryBot = managedBots.find(b => b.id === 'primary') || managedBots[0] || null;
+    let rawBotToken = '';
+    if (primaryBot?.tokenEncrypted) {
+      rawBotToken = decrypt(primaryBot.tokenEncrypted) || '';
+    } else if (primaryBot?.token) {
+      rawBotToken = String(primaryBot.token);
+    }
+
+    let rawSecret = '';
+    if (oauthCfg?.clientSecret) {
+      rawSecret = decrypt(oauthCfg.clientSecret) || '';
+    } else if (oauthCfg?.clientSecretPlain) {
+      rawSecret = String(oauthCfg.clientSecretPlain);
+    }
+
+    const dashboardTitle = instanceCfg?.branding?.dashboardTitle || instanceCfg?.panelName || adminRows[0]?.panel_name || '';
+    const botDisplayName = instanceCfg?.branding?.botDisplayName || primaryBot?.name || '';
+    const logoUrl = instanceCfg?.branding?.logoUrl || primaryBot?.avatar || '';
+    const themeMode = instanceCfg?.theme?.mode || '';
+    const accentColor = instanceCfg?.theme?.accentColor || '';
+    const accentPreset = instanceCfg?.theme?.accentPreset || '';
+    const density = instanceCfg?.theme?.density || '';
+    const clientId = oauthCfg?.clientId || instanceCfg?.discord?.clientId || primaryBot?.clientId || '';
+    const callbackUrl = oauthCfg?.redirectUri || instanceCfg?.discord?.callbackUrl || '';
+
+    const hasBotCredentials = Boolean(rawBotToken || clientId || rawSecret || managedBots.length > 0);
+    const found = Boolean(
+      hasBotCredentials ||
+      dashboardTitle ||
+      instanceCfg ||
+      guildConfigs.length > 0 ||
+      adminRows.length > 0
+    );
+
+    return {
+      ok: true,
+      driver: connType,
+      message: `Connected successfully to ${connType === 'sqlite' ? 'SQLite' : connType.toUpperCase()}.`,
+      restored: {
+        found,
+        hasAdmin: adminRows.length > 0,
+        adminUsername: adminRows[0]?.username || '',
+        hasBotCredentials,
+        hasBotToken: Boolean(rawBotToken),
+        maskedBotToken: rawBotToken ? maskVal(rawBotToken) : '',
+        botDisplayName,
+        botTag: primaryBot?.tag || '',
+        botAvatar: primaryBot?.avatar || '',
+        dashboardTitle,
+        logoUrl,
+        themeMode,
+        accentColor,
+        accentPreset,
+        density,
+        clientId,
+        hasClientSecret: Boolean(rawSecret),
+        maskedClientSecret: rawSecret ? maskVal(rawSecret) : '',
+        callbackUrl,
+        botsCount: managedBots.length,
+        guildSettingsCount: guildConfigs.length,
+        moduleTogglesCount
+      }
+    };
+  } catch (err) {
+    const msg = err.code === 'MODULE_NOT_FOUND'
+      ? `The optional driver package for ${driver} is not installed on this server.`
+      : (err.message || `Failed to connect to ${driver}.`);
+    return { ok: false, driver: connType, error: msg };
+  } finally {
+    if (sqliteConn) try { sqliteConn.close(); } catch {}
+    if (pgClient) try { pgClient.release(); } catch {}
+    if (pgPoolTmp) try { await pgPoolTmp.end(); } catch {}
+    if (mysqlPoolTmp) try { await mysqlPoolTmp.end(); } catch {}
+  }
 }
 
 let initPromise = null;
@@ -895,6 +1204,7 @@ const db = {
   init: initDatabase,
   reconfigureAndInit: async (overrideUrl) => initDatabase(overrideUrl),
   testConnection: testDatabaseConnection,
+  inspectConnection: inspectDatabaseConnection,
   getDriver: () => dbDriver,
 
   // 1. Guild Settings
@@ -2555,7 +2865,24 @@ const db = {
   // 20. Managed Discord Bots (Multi-Bot Engine)
   managedBots: {
     async list() {
-      return colList('managedBots', null, 'managedBots');
+      const list = await colList('managedBots', null, 'managedBots');
+      if (list && list.length > 0) return list;
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          const rows = sqliteDb.prepare('SELECT id, name, client_id, status, data FROM bots').all();
+          const parsed = rows.map(r => safeParseJson(r.data)).filter(Boolean);
+          if (parsed.length > 0) return parsed;
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const r = await pgPool.query('SELECT data FROM bots');
+          const parsed = r.rows.map(x => safeParseJson(x.data)).filter(Boolean);
+          if (parsed.length > 0) return parsed;
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [rows] = await mysqlPool.query('SELECT data FROM bots');
+          const parsed = (rows || []).map(x => safeParseJson(x.data)).filter(Boolean);
+          if (parsed.length > 0) return parsed;
+        }
+      } catch {}
+      return [];
     },
 
     async get(botId) {
@@ -2565,7 +2892,9 @@ const db = {
     async save(botId, data) {
       const existing = (await this.get(botId)) || {};
       const entry = { ...existing, ...data, id: botId, updatedAt: Date.now() };
-      return colSet('managedBots', botId, entry, 'managedBots');
+      await colSet('managedBots', botId, entry, 'managedBots');
+      await mirrorBotConfigSql(botId, entry);
+      return entry;
     },
 
     async updateStatus(botId, status) {
@@ -2732,6 +3061,7 @@ const db = {
       };
 
       await colSet('oauthConfig', 'global', sanitized, 'oauthConfig');
+      await mirrorSettingSql('oauthConfig', sanitized);
 
       return {
         clientId: sanitized.clientId,
@@ -2754,10 +3084,25 @@ const db = {
   // 22.1 Persistent Instance Configuration (Branding, Theme, Accent, Discord Meta)
   instanceConfig: {
     async get() {
-      return colGet('instanceConfig', 'global', 'instanceConfig');
+      const existing = await colGet('instanceConfig', 'global', 'instanceConfig');
+      if (existing) return existing;
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          const row = sqliteDb.prepare("SELECT data FROM settings WHERE setting_key IN ('instanceConfig', 'instance', 'branding') LIMIT 1").get();
+          if (row) return safeParseJson(row.data);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const r = await pgPool.query("SELECT data FROM settings WHERE setting_key IN ('instanceConfig', 'instance', 'branding') LIMIT 1");
+          if (r.rows[0]) return safeParseJson(r.rows[0].data);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [rows] = await mysqlPool.query("SELECT data FROM settings WHERE setting_key IN ('instanceConfig', 'instance', 'branding') LIMIT 1");
+          if (rows && rows[0]) return safeParseJson(rows[0].data);
+        }
+      } catch {}
+      return null;
     },
     async set(doc) {
       await colSet('instanceConfig', 'global', doc, 'instanceConfig');
+      await mirrorSettingSql('instanceConfig', doc);
       return doc;
     }
   },

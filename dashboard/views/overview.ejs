@@ -25,40 +25,40 @@
 
     <!-- 4 Summary Metrics -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
-      <div class="surface-card p-4 space-y-1">
-        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+      <div class="surface-card density-pad p-4 space-y-1">
+        <div class="flex items-center justify-between text-[var(--text-muted)] text-[11px] uppercase font-medium">
           <span>Total Members</span>
           <i data-lucide="users" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-2xl font-semibold text-[#FAFAFA]"><%= (guild.memberCount || 0).toLocaleString() %></div>
-        <div class="text-[11px] text-[#71717A] font-mono">ID: <%= guild.id %></div>
+        <div class="text-2xl font-semibold text-[var(--text-primary)]" data-countup="<%= guild.memberCount || 0 %>"><%= (guild.memberCount || 0).toLocaleString() %></div>
+        <div class="text-[11px] text-[var(--text-muted)] font-mono">ID: <%= guild.id %></div>
       </div>
 
-      <div class="surface-card p-4 space-y-1">
-        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+      <div class="surface-card density-pad p-4 space-y-1">
+        <div class="flex items-center justify-between text-[var(--text-muted)] text-[11px] uppercase font-medium">
           <span>Open Tickets</span>
           <i data-lucide="ticket" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-2xl font-semibold text-[#10B981]"><%= openTicketsCount %></div>
-        <a href="/dashboard/<%= guild.id %>/tickets" class="text-[11px] text-[#6366F1] hover:underline inline-block">View ticket queue</a>
+        <div class="text-2xl font-semibold text-[#10B981]" data-countup="<%= openTicketsCount %>"><%= openTicketsCount %></div>
+        <a href="/dashboard/<%= guild.id %>/tickets" class="text-[11px] text-[var(--accent)] hover:underline inline-block">View ticket queue</a>
       </div>
 
-      <div class="surface-card p-4 space-y-1">
-        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+      <div class="surface-card density-pad p-4 space-y-1">
+        <div class="flex items-center justify-between text-[var(--text-muted)] text-[11px] uppercase font-medium">
           <span>AutoMod Triggers (24h)</span>
           <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-2xl font-semibold text-[#FAFAFA]"><%= automodTriggersToday %></div>
-        <div class="text-[11px] text-[#71717A]">Blocked violations</div>
+        <div class="text-2xl font-semibold text-[var(--text-primary)]" data-countup="<%= automodTriggersToday %>"><%= automodTriggersToday %></div>
+        <div class="text-[11px] text-[var(--text-muted)]">Blocked violations</div>
       </div>
 
-      <div class="surface-card p-4 space-y-1">
-        <div class="flex items-center justify-between text-[#71717A] text-[11px] uppercase font-medium">
+      <div class="surface-card density-pad p-4 space-y-1">
+        <div class="flex items-center justify-between text-[var(--text-muted)] text-[11px] uppercase font-medium">
           <span>Top XP Leader</span>
           <i data-lucide="award" class="w-3.5 h-3.5"></i>
         </div>
-        <div class="text-base font-semibold text-[#FAFAFA] truncate pt-0.5"><%= topUser ? topUser.name : 'No active users' %></div>
-        <div class="text-[11px] text-[#A1A1AA] font-mono">
+        <div class="text-base font-semibold text-[var(--text-primary)] truncate pt-0.5"><%= topUser ? topUser.name : 'No active users' %></div>
+        <div class="text-[11px] text-[var(--text-secondary)] font-mono">
           <%= topUser ? `Lv.${topUser.level} · ${topUser.xp.toLocaleString()} XP` : 'Waiting for messages' %>
         </div>
       </div>

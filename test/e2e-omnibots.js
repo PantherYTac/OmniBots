@@ -110,12 +110,13 @@ async function runIsolatedSetupTests() {
     assert.strictEqual(r.headers.location, '/setup', `${guarded} redirect target must be /setup`);
   }
 
-  // 3. Setup page renders cleanly (3-step wizard, theme/accent preview, regression checks)
+  // 3. Setup page renders cleanly (reordered 4-step wizard, density + theme preview, regression checks)
   const setupGet = await dispatchHttp(app, 'GET', '/setup');
   assert.strictEqual(setupGet.status, 200, 'GET /setup must return 200 when uninitialized');
   assert(setupGet.text.includes('Initialize Control Plane'), 'Setup page must render wizard heading');
   assert(setupGet.text.includes('Validate Token') && setupGet.text.includes('Test Connection'), 'Setup page must include token & DB tests');
   assert(setupGet.text.includes('Dashboard Appearance'), 'Setup page must include Appearance & Accent picker');
+  assert(setupGet.text.includes('Surface Density'), 'Setup page must include Surface Density toggle');
   assert(setupGet.text.includes('dbPassword:'), 'collectDbPayload must use dbPassword so it never overwrites admin password');
   assert(setupGet.text.includes('break-all') && setupGet.text.includes('min-w-0 flex-1'), 'SQLite path box must wrap cleanly inside container');
 
@@ -126,7 +127,49 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(badValTok.status, 400);
   assert.strictEqual(badValTok.json.success, false);
 
-  // 4. Test DB endpoint (SQLite passes, bogus postgres fails cleanly)
+  // 4. Test DB endpoint & Automatic State Restoration (SQLite pre-seeded with settings, bot_config, guild_settings)
+  const { DatabaseSync } = require('node:sqlite');
+  const { encrypt } = require('../shared/config');
+  const seededDbPath = path.join(process.env.DATA_DIR, 'seeded-restore.db');
+  const seededConn = new DatabaseSync(seededDbPath);
+  seededConn.exec(`
+    CREATE TABLE IF NOT EXISTS settings (setting_key TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS bot_config (bot_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS guild_settings (guild_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER DEFAULT 0);
+  `);
+  seededConn.prepare('INSERT INTO settings (setting_key, data, updated_at) VALUES (?, ?, ?)').run(
+    'instanceConfig',
+    JSON.stringify({ branding: { dashboardTitle: 'RestoredFleet', botDisplayName: 'RestoredBot' }, theme: { mode: 'light', density: 'compact', accentColor: '#10B981' } }),
+    Date.now()
+  );
+  seededConn.prepare('INSERT INTO settings (setting_key, data, updated_at) VALUES (?, ?, ?)').run(
+    'oauthConfig',
+    JSON.stringify({ clientId: '554433221100998877', redirectUri: 'https://bot.example.com/auth/discord/callback' }),
+    Date.now()
+  );
+  seededConn.prepare('INSERT INTO bot_config (bot_id, data, updated_at) VALUES (?, ?, ?)').run(
+    'primary',
+    JSON.stringify({ id: 'primary', name: 'RestoredBot', tag: 'RestoredBot#0001', clientId: '554433221100998877', tokenEncrypted: encrypt('mock.restored.token.value') }),
+    Date.now()
+  );
+  seededConn.prepare('INSERT INTO guild_settings (guild_id, data, updated_at) VALUES (?, ?, ?)').run(
+    'guild_restore_1',
+    JSON.stringify({ guildId: 'guild_restore_1', modules: { automod: true, tickets: true, staff: true } }),
+    Date.now()
+  );
+  seededConn.close();
+
+  const inspectSeeded = await dispatchHttp(app, 'POST', '/api/setup/test-db', {
+    body: { driver: 'sqlite', sqlitePath: seededDbPath }
+  });
+  assert.strictEqual(inspectSeeded.status, 200);
+  assert.strictEqual(inspectSeeded.json.success, true);
+  assert.strictEqual(inspectSeeded.json.restored.found, true, 'test-db must auto-detect existing DB records');
+  assert.strictEqual(inspectSeeded.json.restored.dashboardTitle, 'RestoredFleet');
+  assert.strictEqual(inspectSeeded.json.restored.clientId, '554433221100998877');
+  assert.strictEqual(inspectSeeded.json.restored.hasBotToken, true, 'test-db must detect saved bot token in bot_config');
+  assert.strictEqual(inspectSeeded.json.restored.guildSettingsCount, 1, 'test-db must count restored guild_settings');
+
   const testSqlite = await dispatchHttp(app, 'POST', '/api/setup/test-db', {
     body: { driver: 'sqlite' }
   });
@@ -153,6 +196,7 @@ async function runIsolatedSetupTests() {
       botDisplayName: 'SentinelBot',
       clientId: '998877665544332211',
       themeMode: 'light',
+      density: 'compact',
       accentPreset: 'violet',
       accentColor: '#8B5CF6',
       username: 'rootadmin',
@@ -170,6 +214,7 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(persistedInst.branding.botDisplayName, 'SentinelBot');
   assert.strictEqual(persistedInst.branding.dashboardTitle, 'ObsidianFleet');
   assert.strictEqual(persistedInst.theme.mode, 'light');
+  assert.strictEqual(persistedInst.theme.density, 'compact');
   assert.strictEqual(persistedInst.theme.accentColor, '#8B5CF6');
   assert.strictEqual(persistedInst.discord.clientId, '998877665544332211');
 
@@ -218,10 +263,11 @@ async function runIsolatedSetupTests() {
 
   const themeRes = await dispatchHttp(app, 'POST', '/api/settings/theme', {
     headers: { cookie: sessionCookie },
-    body: { mode: 'system', accentPreset: 'custom', accentColor: '#EC4899' }
+    body: { mode: 'system', density: 'comfortable', accentPreset: 'custom', accentColor: '#EC4899' }
   });
   assert.strictEqual(themeRes.status, 200);
   assert.strictEqual(themeRes.json.theme.mode, 'system');
+  assert.strictEqual(themeRes.json.theme.density, 'comfortable');
   assert.strictEqual(themeRes.json.theme.accentColor, '#EC4899');
   assert(themeRes.json.palette.soft.includes('236, 72, 153'));
 
@@ -298,7 +344,8 @@ async function runIsolatedSetupTests() {
     assert.strictEqual(premRes.status, 200, `GET ${premPath} expected 200, got ${premRes.status}`);
     assert(premRes.text.includes('omnibots-premium-page'), `${premPath} must scope animations inside .omnibots-premium-page`);
     assert(premRes.text.includes('prefers-reduced-motion'), `${premPath} must include prefers-reduced-motion fallback`);
-    assert(premRes.text.includes('&#8377;99') && premRes.text.includes('(or $1/month)'), `${premPath} must show ₹99/month default with (or $1/month)`);
+    assert(premRes.text.includes('&#8377;99') && premRes.text.includes('(&#8377;99/month or $1/month)'), `${premPath} must show ₹99/month default with (₹99/month or $1/month)`);
+    assert(premRes.text.includes('spotlight-card') && premRes.text.includes('Join Early Access'), `${premPath} must include spotlight cards & Join Early Access CTA`);
     assert(premRes.text.includes('AI Assistant &amp; Smart Commands'), `${premPath} must showcase AI Assistant & Smart Commands`);
     assert(premRes.text.includes('Soon') && premRes.text.includes('https://bot.aimsetu.com'), `${premPath} must show Soon badge and Aim Setu CTA`);
   }

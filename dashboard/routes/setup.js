@@ -93,7 +93,7 @@ router.post('/api/setup/validate-token', async (req, res) => {
   }
 });
 
-// Test External or Local SQLite Database Connection
+// Test External or Local SQLite Database Connection + Run Migrations & Inspect Restorable State
 router.post('/api/setup/test-db', async (req, res) => {
   if (await isSetupComplete()) {
     return res.status(403).json({
@@ -105,6 +105,7 @@ router.post('/api/setup/test-db', async (req, res) => {
   try {
     const {
       driver = 'sqlite',
+      sqlitePath = '',
       connectionMode = 'uri',
       connectionUri = '',
       host = '',
@@ -115,22 +116,36 @@ router.post('/api/setup/test-db', async (req, res) => {
       password = ''
     } = req.body || {};
 
-    const result = await db.testConnection({
-      driver,
-      connectionMode,
-      connectionUri,
-      host,
-      port,
-      database,
-      user,
-      password: dbPassword || password
-    });
+    const result = typeof db.inspectConnection === 'function'
+      ? await db.inspectConnection({
+          driver,
+          sqlitePath,
+          connectionMode,
+          connectionUri,
+          host,
+          port,
+          database,
+          user,
+          password: dbPassword || password
+        })
+      : await db.testConnection({
+          driver,
+          sqlitePath,
+          connectionMode,
+          connectionUri,
+          host,
+          port,
+          database,
+          user,
+          password: dbPassword || password
+        });
 
     if (result.ok) {
       return res.json({
         success: true,
         driver: result.driver,
-        message: result.message || 'Connected successfully'
+        message: result.message || 'Connected successfully',
+        restored: result.restored || { found: false }
       });
     }
 
@@ -160,34 +175,41 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
     const confirmPassword = String(body.confirmPassword || '');
+    const useRestoredAdmin = body.useRestoredAdmin === true || body.useRestoredAdmin === 'true';
     const botDisplayName = String(body.botDisplayName || body.panelName || 'OmniBots').trim() || 'OmniBots';
     const panelName = String(body.panelName || botDisplayName || 'OmniBots').trim() || 'OmniBots';
+    const rawLogoUrl = String(body.logoUrl || '').trim();
+    const logoUrl = (/^(https?:\/\/|\/)/i.test(rawLogoUrl)) ? rawLogoUrl : '';
 
-    // Step 1 optional Discord credentials
+    // Step 4 optional Discord credentials
     const botToken = String(body.botToken || '').trim();
     let clientId = String(body.clientId || '').trim();
     const clientSecret = String(body.clientSecret || '').trim();
+    const callbackUrl = String(body.callbackUrl || '').trim();
 
-    // Step 3 Appearance settings
+    // Step 1/2 Identity & Appearance settings
     const themeMode = ['dark', 'light', 'system'].includes(body.themeMode) ? body.themeMode : 'dark';
+    const surfaceDensity = ['comfortable', 'compact'].includes(body.density) ? body.density : 'comfortable';
     const accentColor = instanceSettings.normalizeHexColor(body.accentColor || '#6366F1');
     const accentPreset = String(body.accentPreset || 'indigo').toLowerCase();
 
-    // Validate Admin Credentials
-    if (!username || username.length < 3) {
-      return res.status(400).json({ success: false, error: 'Admin username must be at least 3 characters long.' });
-    }
-    if (!/^[a-zA-Z0-9_]{3,32}$/.test(username)) {
-      return res.status(400).json({ success: false, error: 'Username may only contain letters, numbers, and underscores.' });
-    }
-    if (!password || password.length < 8) {
-      return res.status(400).json({ success: false, error: 'Admin password must be at least 8 characters long.' });
-    }
-    if (Buffer.byteLength(password, 'utf8') > 72) {
-      return res.status(400).json({ success: false, error: 'Password exceeds maximum allowable limit of 72 bytes.' });
-    }
-    if (password !== confirmPassword) {
-      return res.status(400).json({ success: false, error: 'Passwords do not match.' });
+    // Pre-validate admin credentials unless explicitly reusing a restored DB admin
+    if (!useRestoredAdmin) {
+      if (!username || username.length < 3) {
+        return res.status(400).json({ success: false, error: 'Admin username must be at least 3 characters long.' });
+      }
+      if (!/^[a-zA-Z0-9_]{3,32}$/.test(username)) {
+        return res.status(400).json({ success: false, error: 'Username may only contain letters, numbers, and underscores.' });
+      }
+      if (!password || password.length < 8) {
+        return res.status(400).json({ success: false, error: 'Admin password must be at least 8 characters long.' });
+      }
+      if (Buffer.byteLength(password, 'utf8') > 72) {
+        return res.status(400).json({ success: false, error: 'Password exceeds maximum allowable limit of 72 bytes.' });
+      }
+      if (password !== confirmPassword) {
+        return res.status(400).json({ success: false, error: 'Passwords do not match.' });
+      }
     }
 
     // Optional live validation when botToken was supplied
@@ -207,7 +229,7 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       }
     }
 
-    // Configure & Initialize Storage Engine
+    // Step 3: Configure & Initialize Storage Engine
     const dbChoice = body.dbChoice === 'external' ? 'external' : 'sqlite';
     const effectiveDriver = dbChoice === 'sqlite' ? 'sqlite' : String(body.driver || 'mysql').toLowerCase();
 
@@ -245,26 +267,47 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
 
       await db.reconfigureAndInit(databaseUrl);
     } else {
-      databaseUrl = `sqlite:${setupState.getDefaultSqlitePath()}`;
+      const customSqlitePath = String(body.sqlitePath || '').trim();
+      databaseUrl = `sqlite:${customSqlitePath || setupState.getDefaultSqlitePath()}`;
       await db.reconfigureAndInit(databaseUrl);
     }
 
-    // Hash Admin Password & Insert into admin_users
-    const passwordHash = await bcrypt.hash(password, 12);
-    await db.admin.createAdmin(username, passwordHash, panelName);
+    // Inspect any existing restored config from connected DB
+    const existingInst = await db.instanceConfig.get().catch(() => null);
+    const existingOAuth = await db.oauthConfig.get().catch(() => ({}));
+    const existingBots = await db.managedBots.list().catch(() => []);
+    const hasExistingAdmin = await db.admin.hasAdmin({ includeEnv: false }).catch(() => false);
 
-    // Save OAuth2 credentials if supplied
-    if (clientId || clientSecret) {
+    let activeUsername = username;
+    if (useRestoredAdmin && !password) {
+      if (!hasExistingAdmin) {
+        return res.status(400).json({
+          success: false,
+          error: 'No existing administrator account was found in the connected database. Please enter an Admin Username & Password.'
+        });
+      }
+      activeUsername = username || 'admin';
+    } else {
+      // Hash Admin Password & Insert into admin_users
+      const passwordHash = await bcrypt.hash(password, 12);
+      await db.admin.createAdmin(username, passwordHash, panelName);
+      activeUsername = username;
+    }
+
+    // Merge / Save OAuth2 credentials (preserving existing DB secret/redirectUri unless explicitly updated)
+    const effectiveClientId = clientId || existingOAuth?.clientId || existingInst?.discord?.clientId || '';
+    const effectiveCallbackUrl = callbackUrl || existingOAuth?.redirectUri || existingInst?.discord?.callbackUrl || '';
+    if (effectiveClientId || clientSecret || effectiveCallbackUrl) {
       await db.oauthConfig.set({
-        clientId,
-        clientSecret,
-        redirectUri: '',
-        botId: validatedSelf?.id || ''
+        clientId: effectiveClientId,
+        clientSecret: clientSecret || undefined,
+        redirectUri: effectiveCallbackUrl,
+        botId: validatedSelf?.id || existingOAuth?.botId || ''
       });
     }
 
-    // Register Bot if token was provided & validated
-    let primaryBotId = '';
+    // Register new Bot if token supplied, OR restore existing bots from DB
+    let primaryBotId = existingInst?.discord?.primaryBotId || existingBots[0]?.id || '';
     if (botToken && validatedSelf) {
       primaryBotId = `bot_${validatedSelf.id}`;
       await db.managedBots.save(primaryBotId, {
@@ -283,28 +326,35 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
         createdAt: Date.now()
       });
 
-      // Boot Discord gateway non-blocking
       const { botManager } = require('../../bot/BotManager');
       botManager.startBotFromToken(primaryBotId, botToken, botDisplayName || validatedSelf.username).catch(() => {});
+    } else if (existingBots.length > 0) {
+      // Automatically boot restored bots saved in the attached database
+      const { botManager } = require('../../bot/BotManager');
+      botManager.init().catch(() => {});
     }
+
+    const effectiveLogoUrl = logoUrl || existingInst?.branding?.logoUrl || (validatedSelf?.avatar
+      ? `https://cdn.discordapp.com/avatars/${validatedSelf.id}/${validatedSelf.avatar}.png?size=128`
+      : '');
 
     // Persist instance configuration (config/instance.json + .env + DB mirror)
     const savedInst = instanceSettings.saveInstanceSettings({
       branding: {
         botDisplayName,
         dashboardTitle: panelName,
-        logoUrl: validatedSelf?.avatar
-          ? `https://cdn.discordapp.com/avatars/${validatedSelf.id}/${validatedSelf.avatar}.png?size=128`
-          : ''
+        logoUrl: effectiveLogoUrl
       },
       theme: {
         mode: themeMode,
+        density: surfaceDensity,
         accentPreset,
         accentColor
       },
       discord: {
-        clientId,
+        clientId: effectiveClientId,
         clientSecret: clientSecret || undefined,
+        callbackUrl: effectiveCallbackUrl,
         primaryBotId
       }
     });
@@ -313,19 +363,20 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
 
     instanceSettings.updateDotEnv({
       ...(botToken ? { DISCORD_TOKEN: botToken } : {}),
-      ...(clientId ? { CLIENT_ID: clientId } : {}),
-      ...(clientSecret ? { CLIENT_SECRET: clientSecret } : {})
+      ...(effectiveClientId ? { CLIENT_ID: effectiveClientId } : {}),
+      ...(clientSecret ? { CLIENT_SECRET: clientSecret } : {}),
+      ...(effectiveCallbackUrl ? { CALLBACK_URL: effectiveCallbackUrl } : {})
     });
 
     // Lock /setup
     setupState.markSetupCompleted({
-      username,
+      username: activeUsername,
       panelName,
       databaseUrl,
       driver: effectiveDriver
     });
 
-    logger.success(`First-time setup completed by "${username}" (driver=${db.getDriver()}, theme=${themeMode}/${accentColor}).`, 'SETUP');
+    logger.success(`First-time setup completed by "${activeUsername}" (driver=${db.getDriver()}, theme=${themeMode}/${surfaceDensity}/${accentColor}).`, 'SETUP');
 
     // Auto-sign newly created admin into session
     req.session.regenerate((err) => {
@@ -338,11 +389,11 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       }
 
       req.session.isAdmin = true;
-      req.session.username = username.toLowerCase();
+      req.session.username = activeUsername.toLowerCase();
       req.session.user = {
         id: 'master_admin',
-        username: username.toLowerCase(),
-        global_name: username
+        username: activeUsername.toLowerCase(),
+        global_name: activeUsername
       };
 
       req.session.save(() => {

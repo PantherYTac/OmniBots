@@ -33,6 +33,17 @@ html[data-theme="dark"] {
   --accent-danger: #EF4444;
 
   --grid-line: rgba(255, 255, 255, 0.03);
+
+  /* Surface Density Defaults (Comfortable) */
+  --space-card: 1.25rem;
+  --row-py: 0.625rem;
+  --nav-py: 0.425rem;
+}
+
+html[data-density="compact"] {
+  --space-card: 0.875rem;
+  --row-py: 0.4rem;
+  --nav-py: 0.3rem;
 }
 
 html[data-theme="light"] {

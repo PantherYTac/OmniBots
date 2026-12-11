@@ -96,6 +96,7 @@ function defaultInstanceSettings() {
     },
     theme: {
       mode: 'dark', // 'dark' | 'light' | 'system'
+      density: 'comfortable', // 'comfortable' | 'compact'
       accentPreset: 'indigo',
       accentColor: defaultHex
     },
@@ -139,6 +140,7 @@ function getInstanceSettings() {
   if (!saved) return base;
 
   const mode = ['dark', 'light', 'system'].includes(saved.theme?.mode) ? saved.theme.mode : base.theme.mode;
+  const density = ['comfortable', 'compact'].includes(saved.theme?.density) ? saved.theme.density : base.theme.density;
   const preset = saved.theme?.accentPreset || 'indigo';
   const color = normalizeHexColor(
     saved.theme?.accentColor || ACCENT_PRESETS[preset] || base.theme.accentColor,
@@ -153,6 +155,7 @@ function getInstanceSettings() {
     },
     theme: {
       mode,
+      density,
       accentPreset: preset,
       accentColor: color
     },
@@ -172,6 +175,10 @@ function saveInstanceSettings(partial = {}) {
   const nextThemeMode = partial.theme?.mode && ['dark', 'light', 'system'].includes(partial.theme.mode)
     ? partial.theme.mode
     : current.theme.mode;
+
+  const nextDensity = partial.theme?.density && ['comfortable', 'compact'].includes(partial.theme.density)
+    ? partial.theme.density
+    : (current.theme.density || 'comfortable');
 
   let nextPreset = partial.theme?.accentPreset !== undefined ? String(partial.theme.accentPreset).toLowerCase() : current.theme.accentPreset;
   let nextColor = partial.theme?.accentColor !== undefined
@@ -199,6 +206,7 @@ function saveInstanceSettings(partial = {}) {
     },
     theme: {
       mode: nextThemeMode,
+      density: nextDensity,
       accentPreset: nextPreset,
       accentColor: nextColor
     },
@@ -249,6 +257,7 @@ function getThemeViewContext() {
   const palette = computeAccentPalette(settings.theme.accentColor);
   return {
     mode: settings.theme.mode,
+    density: settings.theme.density || 'comfortable',
     accentPreset: settings.theme.accentPreset,
     accentColor: palette.hex,
     palette,

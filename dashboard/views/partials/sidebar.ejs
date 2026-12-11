@@ -10,8 +10,8 @@
   function navClass(tabName) {
     const active = currentTab === tabName;
     return active
-      ? 'flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium theme-nav-active transition-colors'
-      : 'flex items-center justify-between px-2.5 py-1.5 rounded-md text-[13px] font-medium theme-nav-item transition-colors';
+      ? 'theme-nav-link flex items-center justify-between px-2.5 rounded-md text-[13px] font-medium theme-nav-active transition-colors'
+      : 'theme-nav-link flex items-center justify-between px-2.5 rounded-md text-[13px] font-medium theme-nav-item transition-colors';
   }
   const sidebarBrandTitle = (typeof panelName !== 'undefined' && panelName) ? panelName : 'OmniBots';
   const sidebarLogoUrl = (typeof customLogoUrl !== 'undefined' && customLogoUrl) ? customLogoUrl : '/images/logo.svg';
@@ -84,7 +84,7 @@
   </div>
 
   <!-- Grouped Navigation -->
-  <nav class="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+  <nav class="sidebar-nav-shell flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
 
     <!-- Group 1: FLEET OVERVIEW -->
     <div class="space-y-0.5">

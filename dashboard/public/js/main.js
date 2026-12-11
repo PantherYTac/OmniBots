@@ -6,9 +6,141 @@
 function refreshIcons() {
   if (window.lucide) {
     window.lucide.createIcons({
-      attrs: { 'stroke-width': 1.5 }
+      attrs: { 'stroke-width': 1.75 }
     });
   }
+}
+
+function prefersReducedMotion() {
+  try {
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sliding Sidebar Active Indicator Pill
+ */
+function initSidebarSlidingPill() {
+  const nav = document.querySelector('#app-sidebar nav');
+  if (!nav) return;
+
+  let pill = document.getElementById('sidebar-active-pill');
+  if (!pill) {
+    pill = document.createElement('div');
+    pill.id = 'sidebar-active-pill';
+    nav.prepend(pill);
+  }
+
+  const activeLink = nav.querySelector('.theme-nav-active');
+  const links = nav.querySelectorAll('a.theme-nav-link');
+  links.forEach(a => a.classList.add('is-pill-tracked'));
+
+  const measureInNav = (el) => {
+    const navRect = nav.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    return {
+      y: Math.round(elRect.top - navRect.top + nav.scrollTop),
+      h: Math.round(elRect.height)
+    };
+  };
+
+  if (activeLink) {
+    const target = measureInNav(activeLink);
+    let prevY = null;
+    let prevH = target.h;
+    try {
+      const savedY = sessionStorage.getItem('omnibots_nav_pill_y');
+      const savedH = sessionStorage.getItem('omnibots_nav_pill_h');
+      if (savedY !== null) prevY = parseFloat(savedY);
+      if (savedH !== null) prevH = parseFloat(savedH);
+    } catch {}
+
+    if (prevY !== null && !prefersReducedMotion()) {
+      pill.style.transition = 'none';
+      pill.style.height = `${prevH}px`;
+      pill.style.transform = `translate3d(0, ${prevY}px, 0)`;
+      pill.style.opacity = '1';
+      void pill.offsetHeight;
+      pill.style.transition = '';
+      requestAnimationFrame(() => {
+        pill.style.height = `${target.h}px`;
+        pill.style.transform = `translate3d(0, ${target.y}px, 0)`;
+      });
+    } else {
+      pill.style.height = `${target.h}px`;
+      pill.style.transform = `translate3d(0, ${target.y}px, 0)`;
+      pill.style.opacity = '1';
+    }
+
+    try {
+      sessionStorage.setItem('omnibots_nav_pill_y', String(target.y));
+      sessionStorage.setItem('omnibots_nav_pill_h', String(target.h));
+    } catch {}
+  }
+
+  links.forEach(link => {
+    link.addEventListener('click', () => {
+      if (prefersReducedMotion()) return;
+      const pos = measureInNav(link);
+      pill.style.opacity = '1';
+      pill.style.height = `${pos.h}px`;
+      pill.style.transform = `translate3d(0, ${pos.y}px, 0)`;
+      try {
+        sessionStorage.setItem('omnibots_nav_pill_y', String(pos.y));
+        sessionStorage.setItem('omnibots_nav_pill_h', String(pos.h));
+      } catch {}
+    });
+  });
+}
+
+/**
+ * Staggered Entrance (30ms increments) for Grid Cards & Table Rows
+ */
+function applyStaggeredEntrances() {
+  if (prefersReducedMotion()) return;
+  document.querySelectorAll('main .grid > .surface-card, main .stagger-group > *').forEach((el, idx) => {
+    el.style.setProperty('--stagger-index', Math.min(idx, 10));
+    el.classList.add('stagger-item');
+  });
+  document.querySelectorAll('main tbody tr').forEach((tr, idx) => {
+    tr.style.setProperty('--stagger-index', Math.min(idx, 12));
+    tr.classList.add('stagger-item');
+  });
+}
+
+/**
+ * Smooth Count-Up Metric Animation for [data-countup] Elements
+ */
+function animateStatCounters() {
+  const els = document.querySelectorAll('[data-countup]');
+  if (!els.length || prefersReducedMotion()) return;
+
+  els.forEach(el => {
+    const target = Number(el.getAttribute('data-countup'));
+    if (!Number.isFinite(target) || target <= 0) return;
+    const prefix = el.getAttribute('data-prefix') || '';
+    const suffix = el.getAttribute('data-suffix') || '';
+    const formatLocale = el.getAttribute('data-locale') !== 'false';
+    const duration = 420;
+    const startTime = performance.now();
+
+    function step(now) {
+      const progress = Math.min(1, (now - startTime) / duration);
+      // easeOutExpo-like curve
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = Math.round(target * eased);
+      const textVal = formatLocale ? current.toLocaleString() : String(current);
+      el.textContent = `${prefix}${textVal}${suffix}`;
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = `${prefix}${formatLocale ? target.toLocaleString() : target}${suffix}`;
+      }
+    }
+    requestAnimationFrame(step);
+  });
 }
 
 function showToast(message, type = 'success') {
@@ -219,6 +351,9 @@ function updateDirtyBarState() {
 
 document.addEventListener('DOMContentLoaded', () => {
   refreshIcons();
+  initSidebarSlidingPill();
+  applyStaggeredEntrances();
+  animateStatCounters();
 
   // Check Aim Setu top notice banner dismissal preference
   try {
