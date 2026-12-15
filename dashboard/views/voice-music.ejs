@@ -1,0 +1,148 @@
+<%- include('partials/head', { title: 'Voice Music - Standard Core Preview' }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'voice-music', guild: typeof guild !== 'undefined' ? guild : null }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+
+    <!-- Page Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-2">
+          <span class="badge font-mono text-[10px] uppercase">Standard Core</span>
+          <span class="badge-pro font-mono">Soon</span>
+          <span class="text-xs text-[var(--text-muted)] font-medium inline-flex items-center gap-1">
+            <i data-lucide="clock" class="w-3 h-3"></i>
+            <span>Included free for all self-hosted bots</span>
+          </span>
+        </div>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+          <i data-lucide="music" class="w-5 h-5 text-[var(--accent)]"></i>
+          <span>Voice Channel Music</span>
+        </h1>
+        <p class="text-sm text-[var(--text-secondary)]">
+          High-efficiency voice channel audio playback, queue management, and filters coming to the open-source OmniBots core without heavy local build dependencies.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <a href="<%= typeof guild !== 'undefined' && guild ? `/dashboard/${guild.id}/general` : '/dashboard' %>" class="btn-secondary text-xs py-2 px-3.5">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>Back to Core Modules</span>
+        </a>
+        <a
+          href="https://bot.aimsetu.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-primary text-xs py-2 px-4"
+        >
+          <span>Use 24/7 Music on Aim Setu</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        </a>
+      </div>
+    </div>
+
+    <!-- Lightweight Runtime Architecture Note -->
+    <div class="surface-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-elevated)]">
+      <div class="flex items-start sm:items-center gap-3">
+        <span class="w-8 h-8 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center flex-shrink-0 text-[var(--accent)]">
+          <i data-lucide="cpu" class="w-4 h-4"></i>
+        </span>
+        <div class="text-xs leading-relaxed">
+          <span class="font-semibold text-[var(--text-primary)]">Voice Music is included in the standard open-source tier (Coming Soon).</span>
+          <span class="text-[var(--text-secondary)]">
+            Native FFmpeg/Lavalink drivers are intentionally omitted right now so deployments stay ultra-lightweight and error-free on shared Node.js hosts.
+          </span>
+        </div>
+      </div>
+      <span class="badge-pro font-mono flex-shrink-0">Zero Native Deps</span>
+    </div>
+
+    <!-- Editorial Preview Surface -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-between">
+        <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)] font-medium">
+          <i data-lucide="music" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+          <span>Upcoming Standard Core Player &amp; Queue Preview</span>
+        </div>
+        <span class="badge-pro font-mono">Soon</span>
+      </div>
+
+      <div class="p-6 space-y-6 bg-[var(--bg-canvas)]">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Mock Now Playing Player -->
+          <div class="lg:col-span-7 surface-card p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Voice Channel Session</span>
+              <span class="badge font-mono text-[10px]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+                <span>#lounge-vc</span>
+              </span>
+            </div>
+
+            <div class="flex items-center gap-4">
+              <div class="w-14 h-14 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)] flex-shrink-0">
+                <i data-lucide="music" class="w-6 h-6"></i>
+              </div>
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="text-sm font-semibold text-[var(--text-primary)] truncate">Community Lo-Fi Stream · 320kbps</div>
+                <div class="text-xs text-[var(--text-secondary)] font-mono">Requested by @moderator &middot; Queue #1 of 6</div>
+              </div>
+            </div>
+
+            <!-- Simulated Scrubber -->
+            <div class="space-y-1.5 pt-1">
+              <div class="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                <div class="h-full w-2/5 rounded-full bg-[var(--accent)]"></div>
+              </div>
+              <div class="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                <span>01:42</span>
+                <span>04:15</span>
+              </div>
+            </div>
+
+            <!-- Player Control Strip -->
+            <div class="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-secondary)]">/play</span>
+                <span class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-secondary)]">/pause</span>
+                <span class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-secondary)]">/skip</span>
+                <span class="px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-secondary)]">/queue</span>
+              </div>
+              <span class="text-[11px] font-mono text-[var(--text-muted)]">Included Free</span>
+            </div>
+          </div>
+
+          <!-- Planned Capabilities -->
+          <div class="lg:col-span-5 surface-card p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[var(--text-primary)]">Included Standard Capabilities</span>
+              <span class="badge-pro">Soon</span>
+            </div>
+            <ul class="space-y-2.5 text-xs text-[var(--text-secondary)] pt-1">
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+                <span>Slash &amp; prefix playback (<code class="font-mono text-[var(--text-primary)]">/play</code>, <code class="font-mono text-[var(--text-primary)]">/skip</code>, <code class="font-mono text-[var(--text-primary)]">/stop</code>)</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+                <span>Interactive queue pagination, loop modes, and DJ role lock</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+                <span>Per-guild default volume cap &amp; idle auto-disconnect timer</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+                <span>100% included in open-source OmniBots (no paywall)</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<%- include('partials/footer', { showSidebar: true }) %>

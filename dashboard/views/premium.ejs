@@ -290,6 +290,13 @@
               <span>SQLite, MySQL &amp; PostgreSQL setup + restore</span>
             </li>
             <li class="flex items-start gap-2.5">
+              <i data-lucide="music" class="w-4 h-4 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
+              <span class="inline-flex items-center flex-wrap gap-1.5">
+                <span>Voice Channel Music (<code class="font-mono text-[var(--text-primary)]">/play</code>, queues)</span>
+                <span class="badge-pro font-mono">Soon</span>
+              </span>
+            </li>
+            <li class="flex items-start gap-2.5">
               <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
               <span>Dynamic Light / Dark / System &amp; Hex accents</span>
             </li>
@@ -343,20 +350,23 @@
 
             <!-- Interactive Feature Bento Grid (4 Cards) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
-              <!-- Bento 1: AI Assistant & Smart Commands -->
+              <!-- Bento 1: AI Assistant & Smart Commands (Exclusive to OmniBots Premium) -->
               <div class="spotlight-card p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--accent-ring)] space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <span class="w-7 h-7 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] flex items-center justify-center text-[var(--accent)]">
                     <i data-lucide="bot" class="w-3.5 h-3.5"></i>
                   </span>
-                  <span class="soon-pill-animated">
-                    <span class="soon-pill-dot"></span>
-                    <span>Soon</span>
-                  </span>
+                  <div class="flex items-center gap-1.5">
+                    <span class="badge font-mono text-[9px] py-0 px-1.5">Premium Only</span>
+                    <span class="soon-pill-animated">
+                      <span class="soon-pill-dot"></span>
+                      <span>Soon</span>
+                    </span>
+                  </div>
                 </div>
                 <h3 class="text-xs font-semibold text-[var(--text-primary)] pt-1">AI Assistant &amp; Smart Commands</h3>
                 <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                  Gemini-powered <code class="font-mono text-[var(--text-primary)]">/ask</code> workflows and smart server tools coming soon (zero broken AI stubs in open-source core).
+                  Exclusive to OmniBots Premium: upcoming AI moderation triage and smart <code class="font-mono text-[var(--text-primary)]">/ask</code> workflows (not bundled in the free open-source runtime).
                 </p>
               </div>
 
@@ -462,7 +472,12 @@
               <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AI Assistant &amp; Gemini Smart Commands</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Voice Channel Music (<code class="font-mono">/play</code>, Queue &amp; Filters)</td>
+              <td class="py-2.5 px-5 text-center"><span class="badge-pro font-mono">Soon</span></td>
+              <td class="py-2.5 px-5 text-center"><span class="badge-pro font-mono">Soon</span></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AI Assistant &amp; Smart Commands <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
               <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
               <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
             </tr>

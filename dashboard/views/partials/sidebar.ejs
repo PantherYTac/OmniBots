@@ -209,6 +209,14 @@
             <span>Custom Commands</span>
           </span>
         </a>
+
+        <a href="/dashboard/<%= gid %>/voice-music" class="<%= navClass('voice-music') %>">
+          <span class="flex items-center gap-2 min-w-0">
+            <i data-lucide="music" class="w-4 h-4 flex-shrink-0"></i>
+            <span class="truncate">Voice Music</span>
+          </span>
+          <span class="badge-pro flex-shrink-0">Soon</span>
+        </a>
       </div>
 
       <!-- Group 3: MODERATION & STAFF -->
@@ -234,6 +242,18 @@
             <i data-lucide="shield-check" class="w-4 h-4 flex-shrink-0"></i>
             <span>Silent Probation</span>
           </span>
+        </a>
+      </div>
+    <% } else { %>
+      <div class="space-y-0.5">
+        <div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">Core Features</div>
+
+        <a href="/dashboard/voice-music" class="<%= navClass('voice-music') %>">
+          <span class="flex items-center gap-2 min-w-0">
+            <i data-lucide="music" class="w-4 h-4 flex-shrink-0"></i>
+            <span class="truncate">Voice Music</span>
+          </span>
+          <span class="badge-pro flex-shrink-0">Soon</span>
         </a>
       </div>
     <% } %>

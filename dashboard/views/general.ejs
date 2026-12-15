@@ -88,6 +88,20 @@
               </label>
             </div>
           <% }); %>
+
+          <!-- Upcoming Standard Core Feature: Voice Music (Soon) -->
+          <a href="/dashboard/<%= guild.id %>/voice-music" class="flex items-center justify-between p-3.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-8 h-8 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex items-center justify-center flex-shrink-0">
+                <i data-lucide="music" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-[var(--text-primary)] truncate">Voice Channel Music</div>
+                <div class="text-[11px] text-[var(--text-muted)] truncate">Audio playback, queues &amp; DJ roles (Included in Free Core)</div>
+              </div>
+            </div>
+            <span class="badge-pro flex-shrink-0 ml-3">Soon</span>
+          </a>
         </div>
       </div>
     </form>

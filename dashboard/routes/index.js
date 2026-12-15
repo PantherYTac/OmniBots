@@ -64,6 +64,12 @@ router.get('/premium-preview/:feature', requireAdminAuth, (req, res) => {
   return res.redirect(`/dashboard/premium-preview/${req.params.feature}`);
 });
 
+router.get('/voice-music', requireAdminAuth, (req, res) => {
+  const targetGuild = res.locals.fallbackGuildId;
+  if (targetGuild) return res.redirect(`/dashboard/${targetGuild}/voice-music`);
+  return res.redirect('/dashboard/voice-music');
+});
+
 // Unauthenticated Healthcheck Endpoint
 router.get('/health', (req, res) => {
   res.json({

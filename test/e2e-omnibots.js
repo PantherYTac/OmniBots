@@ -346,9 +346,15 @@ async function runIsolatedSetupTests() {
     assert(premRes.text.includes('prefers-reduced-motion'), `${premPath} must include prefers-reduced-motion fallback`);
     assert(premRes.text.includes('&#8377;99') && premRes.text.includes('(&#8377;99/month or $1/month)'), `${premPath} must show ₹99/month default with (₹99/month or $1/month)`);
     assert(premRes.text.includes('spotlight-card') && premRes.text.includes('Join Early Access'), `${premPath} must include spotlight cards & Join Early Access CTA`);
-    assert(premRes.text.includes('AI Assistant &amp; Smart Commands'), `${premPath} must showcase AI Assistant & Smart Commands`);
+    assert(premRes.text.includes('AI Assistant &amp; Smart Commands') && premRes.text.includes('Premium Only'), `${premPath} must showcase AI Assistant & Smart Commands as Premium Only`);
+    assert(premRes.text.includes('Voice Channel Music'), `${premPath} must list Voice Channel Music in comparison/free tier`);
     assert(premRes.text.includes('Soon') && premRes.text.includes('https://bot.aimsetu.com'), `${premPath} must show Soon badge and Aim Setu CTA`);
   }
+
+  const vmRes = await dispatchHttp(app, 'GET', '/dashboard/voice-music', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(vmRes.status, 200, `GET /dashboard/voice-music expected 200, got ${vmRes.status}`);
+  assert(vmRes.text.includes('Voice Channel Music') && vmRes.text.includes('data-lucide="music"'), 'Voice Music preview page must render Lucide music icon and title');
+  assert(vmRes.text.includes('Standard Core') && vmRes.text.includes('Soon'), 'Voice Music page must indicate inclusion in Standard Core with Soon badge');
 
   const notifyRes = await dispatchHttp(app, 'POST', '/api/premium/notify', {
     headers: { cookie: sessionCookie },
@@ -920,10 +926,19 @@ async function runTests() {
   assert.strictEqual(PREMIUM_PREVIEW_LIST.length, 6, 'Must define all 6 locked Premium Preview modules including AI Assistant');
   assert(PREMIUM_PREVIEWS['ai-assistant'] && PREMIUM_PREVIEWS['ai-assistant'].badge === 'Soon', 'ai-assistant must be listed as Soon in Premium Previews');
   assert(!fs.existsSync(path.join(__dirname, '..', 'bot', 'commands', 'general', 'ask.js')), '/ask command must be removed from open-source commands');
+  assert(!fs.existsSync(path.join(__dirname, '..', 'bot', 'commands', 'general', 'summarize.js')), '/summarize command must not exist');
+
+  const pkgJsonText = fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8');
+  const pkgLockText = fs.readFileSync(path.join(__dirname, '..', 'package-lock.json'), 'utf8');
+  for (const bannedDep of ['lavalink-client', 'play-dl', '@discordjs/voice', 'libsodium-wrappers', 'ffmpeg-static', '@google/genai']) {
+    assert(!pkgJsonText.includes(bannedDep), `package.json must not include ${bannedDep}`);
+    assert(!pkgLockText.includes(bannedDep), `package-lock.json must not include ${bannedDep}`);
+  }
 
   const sidebarEjs = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'views', 'partials', 'sidebar.ejs'), 'utf8');
   assert(sidebarEjs.includes('https://bot.aimsetu.com'), 'Sidebar must include Aim Setu link');
   assert(sidebarEjs.includes('href="/premium"') && sidebarEjs.includes('AI Assistant') && sidebarEjs.includes('>Soon<'), 'Sidebar must link to /premium and list AI Assistant with Soon badge');
+  assert(sidebarEjs.includes('Voice Music') && sidebarEjs.includes('data-lucide="music"'), 'Sidebar must show Voice Music with Lucide music icon and Soon badge');
 
   // Scan dashboard/ for any forbidden emoji icons
   const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}⚠✓✖✕⟳✨🎫💳🚨🎉👋⭐🪙🚀🤖🛡️📥📤🔒🔓🚪⛔👑💎🔥⚡📦💾💬📢🔔🔍✅❌➖➕⏳🎭🏆👥📨🔗❓✏️🔊🟡🔵🟢🔴👍👎🥇🥈🥉]/gu;

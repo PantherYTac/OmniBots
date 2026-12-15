@@ -174,6 +174,17 @@ router.get('/premium-preview/:feature', requireAdminAuth, async (req, res) => {
   });
 });
 
+// 0.4 Standard Core Feature Preview: Voice Channel Music (Soon)
+router.get('/voice-music', requireAdminAuth, asyncHandler(async (req, res) => {
+  const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
+  const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
+  res.render('voice-music', {
+    user: req.session.user,
+    guild,
+    tab: 'voice-music'
+  });
+}));
+
 // 1. Server Overview & Analytics
 router.get('/:guildId', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
@@ -458,5 +469,13 @@ async function renderProbationPage(req, res, next) {
 
 router.get('/:guildId/modules/probation', requireAdminAuth, canManageGuild, renderProbationPage);
 router.get('/:guildId/probation', requireAdminAuth, canManageGuild, renderProbationPage);
+
+router.get('/:guildId/voice-music', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  res.render('voice-music', {
+    user: req.session.user,
+    guild: req.guild,
+    tab: 'voice-music'
+  });
+}));
 
 module.exports = router;
