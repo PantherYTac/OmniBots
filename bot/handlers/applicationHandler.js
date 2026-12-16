@@ -22,6 +22,9 @@ const logger = require('../../shared/utils/logger');
 // In-memory active DM interviews: Map<userId, { form, currentQuestionIndex, answers: [], dmChannel, timeoutHandle }>
 const activeInterviews = new Map();
 
+// In-memory multi-step Discord Modal sessions: Map<`${guildId}:${userId}:${formId}`, { answers, updatedAt }>
+const activeModalSteps = new Map();
+
 /**
  * Check eligibility for an applicant
  */
@@ -111,81 +114,179 @@ async function checkApplicationEligibility(member, form) {
 
 /**
  * Handle Start of Application (Button Click or /apply)
+ * Dispatches according to form.submission_mode: 'dm' | 'discord_modal' | 'web'
  */
 async function startApplication(interaction, formId) {
   const member = interaction.member;
   const guild = interaction.guild;
-  const user = interaction.user;
 
   const form = await db.applicationForms.get(formId);
   if (!form) {
-    return interaction.reply({ content: '❌ Application form not found.', ephemeral: true });
+    return interaction.reply({ content: 'Application form not found.', ephemeral: true });
   }
 
   // Eligibility check
   const check = await checkApplicationEligibility(member, form);
   if (!check.eligible) {
-    return interaction.reply({ content: `🚫 ${check.reason}`, ephemeral: true });
+    return interaction.reply({ content: check.reason, ephemeral: true });
   }
 
   const questions = form.questions || [];
   if (questions.length === 0) {
-    return interaction.reply({ content: '❌ This application form has no questions configured.', ephemeral: true });
+    return interaction.reply({ content: 'This application form has no questions configured.', ephemeral: true });
   }
 
-  // Delivery method decision:
-  // If <= 5 questions and none are 'choice' -> use Discord Modal
-  const hasChoice = questions.some(q => q.type === 'choice');
-  if (questions.length <= 5 && !hasChoice) {
-    const modal = new ModalBuilder()
-      .setCustomId(`app_modal:${form.id}`)
-      .setTitle(form.name.substring(0, 45));
+  const mode = form.submission_mode || 'discord_modal';
 
-    for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      const textInput = new TextInputBuilder()
-        .setCustomId(`q_${i}`)
-        .setLabel((q.prompt || `Question ${i + 1}`).substring(0, 45))
-        .setStyle(q.type === 'paragraph' ? TextInputStyle.Paragraph : TextInputStyle.Short)
-        .setPlaceholder('Enter your answer here...')
-        .setRequired(true);
-
-      modal.addComponents(new ActionRowBuilder().addComponents(textInput));
+  // MODE 3: Custom Website Form (OmniBots Premium)
+  if (mode === 'web') {
+    const isPremium = await db.premiumStatus.isActive(guild.id);
+    if (!isPremium) {
+      return interaction.reply({
+        content: 'This position uses a Custom Website Form, which requires **OmniBots Premium**. Ask a server administrator to enable Premium or switch this form to Discord Input / DMs.',
+        ephemeral: true
+      });
     }
 
-    return interaction.showModal(modal);
+    const baseUrl = (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const formUrl = `${baseUrl}/apply/${guild.id}/${form.id}`;
+
+    const embed = new EmbedBuilder()
+      .setTitle(form.web_theme_config?.headline || form.name)
+      .setColor(form.web_theme_config?.accentColor || '#6366F1')
+      .setDescription(
+        `Complete your application for **${form.name}** using our branded web portal.\n\n` +
+        'Sign in with Discord on the page to verify your identity automatically.'
+      )
+      .setFooter({ text: `${guild.name} • Web Application` });
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel(form.web_theme_config?.submitText ? 'Open Web Application' : 'Open Website Form')
+        .setStyle(ButtonStyle.Link)
+        .setURL(formUrl)
+    );
+
+    return interaction.reply({ embeds: [embed], components: [row], ephemeral: true });
   }
 
-  // Otherwise, use Interactive DM Step-by-Step Interview
-  return startDmInterview(interaction, form);
+  // MODE 1: Interactive DM Interview (Free Core)
+  if (mode === 'dm') {
+    return startDmInterview(interaction, form);
+  }
+
+  // MODE 2: Discord Input Modal (Free Core — native ModalBuilder with multi-step continuation for >5 questions)
+  return showModalStep(interaction, form, 0);
 }
 
 /**
- * Handle Application Modal Submission
+ * Show a 5-question page of native Discord ModalBuilder inputs
  */
-async function handleApplicationModalSubmit(interaction) {
-  const formId = interaction.customId.split(':')[1];
-  const form = await db.applicationForms.get(formId);
-  if (!form) {
-    return interaction.reply({ content: '❌ Application form not found.', ephemeral: true });
+async function showModalStep(interaction, form, stepIndex = 0) {
+  const questions = form.questions || [];
+  const start = stepIndex * 5;
+  const slice = questions.slice(start, start + 5);
+  if (slice.length === 0) {
+    return interaction.reply({ content: 'No questions available for this step.', ephemeral: true });
   }
 
-  const answers = [];
+  const totalSteps = Math.ceil(questions.length / 5);
+  const titleSuffix = totalSteps > 1 ? ` (${stepIndex + 1}/${totalSteps})` : '';
+  const modal = new ModalBuilder()
+    .setCustomId(`app_modal_step:${form.id}:${stepIndex}`)
+    .setTitle(`${String(form.name || 'Application').substring(0, 36)}${titleSuffix}`);
+
+  for (let i = 0; i < slice.length; i++) {
+    const q = slice[i];
+    const isChoice = q.type === 'choice' && Array.isArray(q.options) && q.options.length > 0;
+    const placeholder = isChoice
+      ? `Options: ${q.options.join(', ')}`.substring(0, 100)
+      : 'Enter your answer here...';
+
+    const textInput = new TextInputBuilder()
+      .setCustomId(`q_${start + i}`)
+      .setLabel((q.prompt || `Question ${start + i + 1}`).substring(0, 45))
+      .setStyle(q.type === 'paragraph' ? TextInputStyle.Paragraph : TextInputStyle.Short)
+      .setPlaceholder(placeholder)
+      .setRequired(q.required !== false);
+
+    modal.addComponents(new ActionRowBuilder().addComponents(textInput));
+  }
+
+  return interaction.showModal(modal);
+}
+
+/**
+ * Handle Application Modal Submission (single-step or multi-step continuation)
+ */
+async function handleApplicationModalSubmit(interaction) {
+  const parts = interaction.customId.split(':');
+  const formId = parts[1];
+  const stepIndex = parts[0] === 'app_modal_step' ? (parseInt(parts[2], 10) || 0) : 0;
+
+  const form = await db.applicationForms.get(formId);
+  if (!form) {
+    return interaction.reply({ content: 'Application form not found.', ephemeral: true });
+  }
+
   const questions = form.questions || [];
-  for (let i = 0; i < questions.length && i < 5; i++) {
+  const start = stepIndex * 5;
+  const end = Math.min(questions.length, start + 5);
+  const stepAnswers = [];
+
+  for (let i = start; i < end; i++) {
     const answer = interaction.fields.getTextInputValue(`q_${i}`) || '';
-    answers.push({
+    stepAnswers.push({
       prompt: questions[i].prompt || `Question ${i + 1}`,
       answer
     });
   }
 
+  const sessionKey = `${interaction.guild.id}:${interaction.user.id}:${form.id}`;
+  const existingState = stepIndex > 0 ? (activeModalSteps.get(sessionKey) || { answers: [] }) : { answers: [] };
+  const mergedAnswers = [...existingState.answers, ...stepAnswers];
+
+  // If more questions remain, prompt user with "Continue to Next Step" button
+  if (end < questions.length) {
+    const nextStep = stepIndex + 1;
+    const totalSteps = Math.ceil(questions.length / 5);
+    activeModalSteps.set(sessionKey, { answers: mergedAnswers, updatedAt: Date.now() });
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`app_modal_next:${form.id}:${nextStep}`)
+        .setLabel(`Continue to Step ${nextStep + 1} of ${totalSteps}`)
+        .setStyle(ButtonStyle.Primary)
+    );
+
+    return interaction.reply({
+      content: `Step ${stepIndex + 1} of ${totalSteps} saved (${mergedAnswers.length}/${questions.length} questions answered). Click below to continue:`,
+      components: [row],
+      ephemeral: true
+    });
+  }
+
+  // Final step completed -> persist submission and notify review channel
+  activeModalSteps.delete(sessionKey);
   await interaction.deferReply({ ephemeral: true });
 
-  const submission = await submitApplication(interaction.guild, interaction.member, form, answers);
+  await submitApplication(interaction.guild, interaction.member, form, mergedAnswers, 'discord_modal');
   return interaction.editReply({
-    content: `✅ Your application for **${form.name}** has been submitted successfully! Staff will review it shortly.`
+    content: `Your application for **${form.name}** has been submitted successfully. Staff will review it shortly.`
   });
+}
+
+/**
+ * Open Next Multi-Step Modal Page when button clicked
+ */
+async function handleModalContinuationButton(interaction) {
+  const [, formId, stepStr] = interaction.customId.split(':');
+  const stepIndex = parseInt(stepStr, 10) || 1;
+  const form = await db.applicationForms.get(formId);
+  if (!form) {
+    return interaction.reply({ content: 'Application form not found.', ephemeral: true });
+  }
+  return showModalStep(interaction, form, stepIndex);
 }
 
 /**
@@ -208,8 +309,11 @@ async function startDmInterview(interaction, form) {
       ]
     });
   } catch (err) {
+    const isClosedDms = err?.code === 50007 || String(err?.message || '').includes('50007');
     return interaction.reply({
-      content: '❌ Could not send you a Direct Message. Please ensure your Discord privacy settings allow Direct Messages from server members, then try again.',
+      content: isClosedDms
+        ? 'Could not send you a Direct Message (Discord error `50007`: closed DMs). Please enable Direct Messages from server members in Privacy Settings, then try again.'
+        : `Could not start DM interview: ${err.message || 'Direct Messages unavailable.'}`,
       ephemeral: true
     });
   }
@@ -365,12 +469,17 @@ async function handleDmInterviewInteraction(interaction) {
 }
 
 /**
- * Submit Completed Application to Database & Staff Review Channel
+ * Submit Completed Application to Database & Staff Review Channel (Discord or Public Web Form)
  */
-async function submitApplication(guild, member, form, answers) {
-  const submissionId = `sub_${Date.now()}`;
-  const user = member.user;
-  const botId = guild.client.botId || 'primary';
+async function submitApplication(guild, member, form, answers, source = 'discord') {
+  const submissionId = `sub_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
+  const user = member.user || member;
+  const botId = guild?.client?.botId || form.botId || 'primary';
+
+  const avatarUrl = typeof user.displayAvatarURL === 'function'
+    ? user.displayAvatarURL({ extension: 'png', size: 128 })
+    : (user.avatarUrl || 'https://cdn.discordapp.com/embed/avatars/0.png');
+  const tagText = user.tag || user.username || 'Applicant';
 
   const submission = await db.applicationSubmissions.create({
     submissionId,
@@ -378,9 +487,10 @@ async function submitApplication(guild, member, form, answers) {
     guildId: guild.id,
     formId: form.id,
     applicantId: user.id,
-    applicantTag: user.tag,
-    applicantAvatar: user.displayAvatarURL({ extension: 'png', size: 128 }),
+    applicantTag: tagText,
+    applicantAvatar: avatarUrl,
     answersJson: answers,
+    source,
     status: 'pending',
     upvotes: [],
     downvotes: [],
@@ -389,53 +499,100 @@ async function submitApplication(guild, member, form, answers) {
 
   // Post in Staff Review Channel
   if (form.reviewChannelId) {
-    const reviewChan = guild.channels.cache.get(form.reviewChannelId);
+    const accountCreated = user.createdTimestamp ? Math.floor(user.createdTimestamp / 1000) : null;
+    const joinedServer = member.joinedTimestamp ? Math.floor(member.joinedTimestamp / 1000) : null;
+    const sourceLabel = source === 'web' ? 'Custom Website Form' : (source === 'dm' ? 'Discord DM' : 'Discord Modal');
+
+    const reviewEmbed = new EmbedBuilder()
+      .setTitle(`New Application: ${form.name}`)
+      .setColor(form.web_theme_config?.accentColor || '#6366F1')
+      .setThumbnail(avatarUrl)
+      .setDescription(
+        `**Applicant:** <@${user.id}> (\`${tagText}\`)\n` +
+        `**User ID:** \`${user.id}\`\n` +
+        (accountCreated ? `**Account Created:** <t:${accountCreated}:R>\n` : '') +
+        (joinedServer ? `**Joined Server:** <t:${joinedServer}:R>\n` : '') +
+        `**Submission Channel:** ${sourceLabel}\n` +
+        `**Position:** ${form.name}`
+      )
+      .addFields(
+        answers.map((a, idx) => ({
+          name: `${idx + 1}. ${a.prompt}`,
+          value: a.answer ? `> ${String(a.answer).substring(0, 1000)}` : '*(No answer)*',
+          inline: false
+        }))
+      )
+      .addFields(
+        { name: 'Status', value: '**Pending Review**', inline: true },
+        { name: 'Tally', value: '0 Upvotes | 0 Downvotes', inline: true }
+      )
+      .setFooter({ text: `Submission ID: ${submissionId}` })
+      .setTimestamp();
+
+    const row1 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`app_vote:${submissionId}:up`).setLabel('Upvote (0)').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`app_vote:${submissionId}:down`).setLabel('Downvote (0)').setStyle(ButtonStyle.Danger)
+    );
+
+    const row2 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`app_accept_prompt:${submissionId}`).setLabel('Approve').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`app_deny_prompt:${submissionId}`).setLabel('Deny').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(`app_interview:${submissionId}`).setLabel('Interview').setStyle(ButtonStyle.Primary)
+    );
+
+    const reviewChan = guild.channels?.cache?.get(form.reviewChannelId);
     if (reviewChan && reviewChan.isTextBased()) {
-      const accountCreated = Math.floor(user.createdTimestamp / 1000);
-      const joinedServer = member.joinedTimestamp ? Math.floor(member.joinedTimestamp / 1000) : null;
-
-      const reviewEmbed = new EmbedBuilder()
-        .setTitle(`📋 New Application: ${form.name}`)
-        .setColor('#5865F2')
-        .setThumbnail(user.displayAvatarURL({ size: 256 }))
-        .setDescription(
-          `**Applicant:** ${user} (\`${user.tag}\`)\n` +
-          `**User ID:** \`${user.id}\`\n` +
-          `**Account Created:** <t:${accountCreated}:R>\n` +
-          (joinedServer ? `**Joined Server:** <t:${joinedServer}:R>\n` : '') +
-          `**Position:** ${form.name}`
-        )
-        .addFields(
-          answers.map((a, idx) => ({
-            name: `${idx + 1}. ${a.prompt}`,
-            value: a.answer ? `> ${a.answer.substring(0, 1000)}` : '*(No answer)*',
-            inline: false
-          }))
-        )
-        .addFields(
-          { name: '📊 Status', value: '🟡 **Pending Review**', inline: true },
-          { name: '🗳️ Tally', value: '👍 0 Upvotes • 👎 0 Downvotes', inline: true }
-        )
-        .setFooter({ text: `Submission ID: ${submissionId}` })
-        .setTimestamp();
-
-      const row1 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`app_vote:${submissionId}:up`).setLabel('0').setEmoji('👍').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`app_vote:${submissionId}:down`).setLabel('0').setEmoji('👎').setStyle(ButtonStyle.Danger)
-      );
-
-      const row2 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`app_accept_prompt:${submissionId}`).setLabel('Accept').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`app_deny_prompt:${submissionId}`).setLabel('Deny').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`app_interview:${submissionId}`).setLabel('Interview Thread').setStyle(ButtonStyle.Primary)
-      );
-
-      const reviewMsg = await reviewChan.send({ embeds: [reviewEmbed], components: [row1, row2] });
-      await db.applicationSubmissions.update(submissionId, { reviewMessageId: reviewMsg.id });
+      const reviewMsg = await reviewChan.send({ embeds: [reviewEmbed], components: [row1, row2] }).catch(() => null);
+      if (reviewMsg) await db.applicationSubmissions.update(submissionId, { reviewMessageId: reviewMsg.id });
+    } else if (guild.restClient) {
+      const { Routes } = require('discord.js');
+      const rawMsg = await guild.restClient.post(Routes.channelMessages(form.reviewChannelId), {
+        body: {
+          embeds: [reviewEmbed.toJSON()],
+          components: [row1.toJSON(), row2.toJSON()]
+        }
+      }).catch(() => null);
+      if (rawMsg?.id) await db.applicationSubmissions.update(submissionId, { reviewMessageId: rawMsg.id });
     }
   }
 
   return submission;
+}
+
+/**
+ * Helper for Public Website Form Submissions (runs cleanly from Express route even in split worker mode)
+ */
+async function submitWebApplication({ guildId, form, discordUser, answers, client = null, restClient = null }) {
+  const liveGuild = client?.guilds?.cache?.get(guildId) || null;
+  let memberObj = null;
+  if (liveGuild) {
+    memberObj = await liveGuild.members.fetch(discordUser.id).catch(() => null);
+  }
+
+  const avatarUrl = discordUser.avatar
+    ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.png?size=128`
+    : 'https://cdn.discordapp.com/embed/avatars/0.png';
+
+  const syntheticGuild = liveGuild || {
+    id: guildId,
+    name: 'Discord Server',
+    client: { botId: form.botId || 'primary' },
+    restClient
+  };
+
+  const syntheticMember = memberObj || {
+    id: discordUser.id,
+    joinedTimestamp: null,
+    user: {
+      id: discordUser.id,
+      username: discordUser.username,
+      tag: discordUser.global_name || discordUser.username,
+      avatarUrl,
+      createdTimestamp: null
+    }
+  };
+
+  return submitApplication(syntheticGuild, syntheticMember, form, answers, 'web');
 }
 
 /**
@@ -450,7 +607,18 @@ async function handleStaffReviewAction(interaction) {
 
   const submission = await db.applicationSubmissions.get(submissionId);
   if (!submission) {
-    return interaction.reply({ content: '❌ Application submission not found.', ephemeral: true });
+    return interaction.reply({ content: 'Application submission not found.', ephemeral: true });
+  }
+
+  // Enforce staff review eligibility (Base Staff Role, Hierarchy Roles, or ManageRoles/Admin)
+  const { hasStaffEligibility } = require('../utils/staffManager');
+  const staffCfg = await db.staffConfig.get(guild.id).catch(() => null);
+  const hierList = await db.staffHierarchy.list(guild.id).catch(() => []);
+  if (!hasStaffEligibility(interaction.member, staffCfg, hierList)) {
+    return interaction.reply({
+      content: 'Only configured Staff members (holding the Base Staff Role, a Staff Hierarchy role, or Manage Roles/Administrator) can review applications.',
+      ephemeral: true
+    });
   }
 
   const form = await db.applicationForms.get(submission.formId);
@@ -489,15 +657,15 @@ async function handleStaffReviewAction(interaction) {
       const oldEmbed = msg.embeds[0];
       const fields = oldEmbed.fields.map(f => {
         if (f.name.includes('Tally') || f.name.includes('Votes')) {
-          return { name: '🗳️ Tally', value: `👍 ${upvotes.length} Upvotes • 👎 ${downvotes.length} Downvotes`, inline: true };
+          return { name: 'Tally', value: `${upvotes.length} Upvotes | ${downvotes.length} Downvotes`, inline: true };
         }
         return f;
       });
 
       const updatedEmbed = EmbedBuilder.from(oldEmbed).setFields(fields);
       const row1 = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`app_vote:${submissionId}:up`).setLabel(String(upvotes.length)).setEmoji('👍').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`app_vote:${submissionId}:down`).setLabel(String(downvotes.length)).setEmoji('👎').setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId(`app_vote:${submissionId}:up`).setLabel(`Upvote (${upvotes.length})`).setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`app_vote:${submissionId}:down`).setLabel(`Downvote (${downvotes.length})`).setStyle(ButtonStyle.Danger)
       );
 
       await interaction.update({ embeds: [updatedEmbed], components: [row1, msg.components[1]] });
@@ -703,9 +871,11 @@ async function handleStaffDecisionModal(interaction) {
 module.exports = {
   startApplication,
   handleApplicationModalSubmit,
+  handleModalContinuationButton,
   handleDmInterviewMessage,
   handleDmInterviewInteraction,
   handleStaffReviewAction,
   handleStaffDecisionModal,
-  submitApplication
+  submitApplication,
+  submitWebApplication
 };

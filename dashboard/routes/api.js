@@ -661,6 +661,8 @@ router.post('/guilds/:guildId/applications/forms', requireAdminAuth, canManageGu
       name,
       description,
       isOpen,
+      submission_mode,
+      web_theme_config,
       title,
       color,
       buttonText,
@@ -686,16 +688,24 @@ router.post('/guilds/:guildId/applications/forms', requireAdminAuth, canManageGu
       return res.status(400).json({ success: false, error: 'Application position title is required.' });
     }
 
+    const validModes = ['dm', 'discord_modal', 'web'];
+    const normalizedMode = validModes.includes(submission_mode) ? submission_mode : 'discord_modal';
+    const parsedWebTheme = typeof web_theme_config === 'string'
+      ? JSON.parse(web_theme_config)
+      : (web_theme_config || {});
+
     const formId = id || `form_${Date.now()}`;
     const saved = await db.applicationForms.save(formId, {
       guildId,
       name: name.trim(),
       description: description || '',
       isOpen: isOpen !== false && isOpen !== 'false',
+      submission_mode: normalizedMode,
+      web_theme_config: parsedWebTheme,
       panelEmbed: {
         title: title || name.trim(),
         description: description || 'Click below to submit your application.',
-        color: color || '#5865F2',
+        color: color || '#6366F1',
         buttonText: buttonText || 'Apply Now',
         bannerUrl: bannerUrl || ''
       },
@@ -769,6 +779,17 @@ router.post('/guilds/:guildId/applications/publish-panel', requireAdminAuth, can
 
     const form = await db.applicationForms.get(formId);
     if (!form) return res.status(404).json({ success: false, error: 'Form configuration not found.' });
+
+    if (form.submission_mode === 'web') {
+      const isPrem = await db.premiumStatus.isActive(guildId);
+      if (!isPrem) {
+        return res.status(403).json({
+          success: false,
+          requiresPremium: true,
+          error: 'Publishing a Custom Website Form requires OmniBots Premium (INR 99/month or $1/month). Enable Premium Preview or upgrade on /premium.'
+        });
+      }
+    }
 
     const published = await publishApplicationPanel(guildId, channelId, form);
 
@@ -854,6 +875,23 @@ router.post('/guilds/:guildId/applications/submissions/:subId/status', requireAd
   } catch (err) {
     logger.error('Failed to update submission status', err, 'API');
     return res.status(500).json({ success: false, error: 'Failed to update submission status.' });
+  }
+});
+
+// Toggle Guild Premium Mode / Preview
+router.post('/guilds/:guildId/premium/toggle', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const current = await db.premiumStatus.isActive(guildId);
+    const next = req.body?.enabled !== undefined ? Boolean(req.body.enabled === true || req.body.enabled === 'true') : !current;
+    await db.premiumStatus.setGuildPremium(guildId, next);
+    return res.json({
+      success: true,
+      isPremium: next || String(process.env.OMNIBOTS_PREMIUM || '').toLowerCase() === 'true',
+      message: next ? 'OmniBots Premium Preview enabled for this server.' : 'OmniBots Premium Preview disabled for this server.'
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating premium toggle.' });
   }
 });
 
@@ -1149,20 +1187,94 @@ router.post('/guilds/:guildId/staff/config', requireAdminAuth, canManageGuild, a
 
     const saved = await db.staffConfig.set(guildId, {
       enabled: req.body.enabled !== undefined ? parseBool(req.body.enabled) : true,
-      onLeaveRoleId: req.body.onLeaveRoleId || '',
-      logChannelId: req.body.logChannelId || '',
+      staffRoleId: req.body.staffRoleId !== undefined ? String(req.body.staffRoleId || '').trim() : undefined,
+      onLeaveRoleId: req.body.onLeaveRoleId !== undefined ? String(req.body.onLeaveRoleId || '').trim() : '',
+      logChannelId: req.body.logChannelId !== undefined ? String(req.body.logChannelId || '').trim() : '',
       ...(hierarchy.length > 0 ? { hierarchy } : {})
     });
+
+    if (hierarchy.length > 0) {
+      await db.staffHierarchy.replaceAll(guildId, hierarchy.map((t, i) => ({
+        id: t.id,
+        roleId: t.roleId,
+        rankTitle: t.name,
+        hierarchyLevel: t.order || (i + 1)
+      })));
+    }
 
     const guildSettings = await db.guilds.get(guildId);
     await db.guilds.update(guildId, {
       modules: { ...(guildSettings.modules || {}), staff: saved.enabled }
     });
 
-    return res.json({ success: true, message: 'Staff hierarchy and LOA configuration saved!', config: saved });
+    return res.json({ success: true, message: 'Staff hierarchy and role settings saved!', config: saved });
   } catch (err) {
     logger.error('Failed to save staff config', err, 'STAFF_API');
     return res.status(500).json({ success: false, error: err.message || 'Failed to save staff configuration.' });
+  }
+});
+
+// 20b. Staff Role Hierarchy Full CRUD & Reorder API (guild_staff_hierarchy)
+router.get('/guilds/:guildId/staff/hierarchy', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const hierarchy = await db.staffHierarchy.list(req.params.guildId);
+    return res.json({ success: true, hierarchy });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading staff hierarchy.' });
+  }
+});
+
+router.post('/guilds/:guildId/staff/hierarchy', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId } = req.params;
+    const { roleId = '', rankTitle = '', hierarchyLevel = null, permissions = [] } = req.body || {};
+    if (!String(rankTitle).trim()) {
+      return res.status(400).json({ success: false, error: 'Rank title is required.' });
+    }
+    const hierarchy = await db.staffHierarchy.add(guildId, {
+      roleId,
+      rankTitle: String(rankTitle).trim(),
+      hierarchyLevel,
+      permissions
+    });
+    return res.json({ success: true, message: 'Staff rank tier added.', hierarchy });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed adding staff tier.' });
+  }
+});
+
+router.put('/guilds/:guildId/staff/hierarchy/:tierId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, tierId } = req.params;
+    const { roleId, rankTitle, hierarchyLevel, permissions } = req.body || {};
+    const hierarchy = await db.staffHierarchy.update(guildId, tierId, { roleId, rankTitle, hierarchyLevel, permissions });
+    if (!hierarchy) {
+      return res.status(404).json({ success: false, error: 'Staff tier not found.' });
+    }
+    return res.json({ success: true, message: 'Staff tier updated.', hierarchy });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating staff tier.' });
+  }
+});
+
+router.post('/guilds/:guildId/staff/hierarchy/:tierId/move', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, tierId } = req.params;
+    const direction = req.body?.direction === 'down' ? 'down' : 'up';
+    const hierarchy = await db.staffHierarchy.move(guildId, tierId, direction);
+    return res.json({ success: true, message: `Tier moved ${direction}.`, hierarchy });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed reordering staff tier.' });
+  }
+});
+
+router.delete('/guilds/:guildId/staff/hierarchy/:tierId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, tierId } = req.params;
+    const hierarchy = await db.staffHierarchy.delete(guildId, tierId);
+    return res.json({ success: true, message: 'Staff tier deleted and levels re-indexed.', hierarchy });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting staff tier.' });
   }
 });
 

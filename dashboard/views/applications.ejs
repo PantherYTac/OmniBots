@@ -1,183 +1,226 @@
-<%- include('partials/head', { title: `${guild.name} • Staff Applications` }) %>
+<%- include('partials/head', { title: `${guild.name} - Applications & Forms` }) %>
 <%- include('partials/navbar', { showSidebar: true }) %>
-
 <%- include('partials/sidebar', { tab: 'applications', guild }) %>
 
+<%
+  const guildPremium = typeof isPremium !== 'undefined' ? Boolean(isPremium) : false;
+  const baseUrl = typeof dashboardBaseUrl !== 'undefined' ? dashboardBaseUrl : '';
+  const guildIconUrl = guild.iconUrl || (guild.icon ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=256` : '');
+  const guildInitials = (guild.name || 'DC').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+%>
+
 <main class="lg:pl-60 flex-1">
-  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
-    <!-- Header Banner -->
-    <div class="border-b border-[#27272A] pb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+  <div class="max-w-7xl mx-auto p-6 sm:p-8 space-y-6">
+
+    <!-- Header -->
+    <div class="border-b border-[var(--border-subtle)] pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-3">
-          <i data-lucide="clipboard-check" class="w-8 h-8 text-emerald-400"></i>
-          <span>Staff & Community Applications</span>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] mb-1">
+          <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+          <span>Multi-Channel Recruitment Forms</span>
+        </div>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+          <i data-lucide="clipboard-check" class="w-5 h-5 text-[var(--accent)]"></i>
+          <span>Forms &amp; Applications</span>
         </h1>
-        <p class="text-slate-400 text-sm mt-1">Multi-position recruitment forms, Discord Modal & interactive DM interviews, and staff review queue.</p>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">
+          Configure DMs, Discord Input Modals, or Custom Website Forms (OmniBots Premium) with staff review queues.
+        </p>
       </div>
 
-      <div class="flex items-center gap-3">
-        <button type="button" id="open-new-form-btn" class="px-4 py-2 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold  flex items-center gap-2 transition">
-          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Premium Mode / Preview Toggle -->
+        <button
+          type="button"
+          id="guild-premium-toggle-btn"
+          onclick="toggleGuildPremium()"
+          class="btn-secondary text-xs px-3 py-2"
+          title="Toggle OmniBots Premium preview for website forms on this guild"
+        >
+          <i data-lucide="crown" class="w-3.5 h-3.5 <%= guildPremium ? 'text-[#F59E0B]' : 'text-[var(--text-muted)]' %>"></i>
+          <span><%= guildPremium ? 'Premium Active' : 'Enable Premium Preview' %></span>
+        </button>
+
+        <button type="button" id="open-new-form-btn" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
           <span>New Position</span>
         </button>
       </div>
     </div>
 
-    <!-- 1. Application Positions Studio -->
-    <div class="surface-card p-6 space-y-6">
-      <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
+    <!-- Configured Positions & Forms Grid -->
+    <section class="surface-card p-5 sm:p-6 space-y-5">
+      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="briefcase" class="w-5 h-5 text-blurple"></i>
-            <span>Configured Positions & Forms</span>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="briefcase" class="w-4 h-4 text-[var(--accent)]"></i>
+            <span>Configured Positions &amp; Forms</span>
           </h2>
-          <p class="text-xs text-slate-400">Manage recruitment positions, toggles, questions, and automated role assignments.</p>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Choose per form whether applicants respond via DMs, Discord Modal Input, or a Custom Website Form.</p>
         </div>
-        <span class="text-xs text-slate-500 font-mono font-semibold"><%= forms.length %> Position(s)</span>
+        <span class="badge font-mono tabular-nums"><%= forms.length %> Position(s)</span>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <% forms.forEach(form => { %>
-          <div class="p-5 rounded-2xl bg-[#09090B] border border-[#27272A] hover:border-[#27272A] transition flex flex-col justify-between space-y-4">
+          <%
+            const mode = form.submission_mode || 'discord_modal';
+            const modeLabel = mode === 'dm' ? 'DMs' : (mode === 'web' ? 'Custom Website Form' : 'Discord Input');
+            const publicUrl = `${baseUrl}/apply/${guild.id}/${form.id}`;
+          %>
+          <div class="p-5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col justify-between space-y-4">
             <div class="space-y-3">
               <div class="flex items-start justify-between gap-3">
-                <div>
-                  <h3 class="text-white font-bold text-sm flex items-center gap-2">
-                    <span><%= form.name %></span>
-                    <% if (form.isOpen) { %>
-                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">OPEN</span>
-                    <% } else { %>
-                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30">CLOSED</span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h3 class="text-sm font-semibold text-[var(--text-primary)] truncate"><%= form.name %></h3>
+                    <span class="badge <%= form.isOpen ? 'badge-success' : 'text-[#EF4444] border-[#EF4444]/30' %> font-mono text-[10px]">
+                      <%= form.isOpen ? 'OPEN' : 'CLOSED' %>
+                    </span>
+                    <% if (mode === 'web') { %>
+                      <span class="badge badge-accent font-mono text-[10px]">Premium</span>
                     <% } %>
-                  </h3>
-                  <span class="text-[11px] font-mono text-slate-500"><%= form.id %></span>
+                  </div>
+                  <div class="text-[11px] font-mono text-[var(--text-muted)] mt-0.5"><%= form.id %></div>
                 </div>
 
-                <!-- Toggle Open/Closed -->
-                <button type="button" class="toggle-form-btn px-3 py-1 rounded-xl text-xs font-bold border transition <%= form.isOpen ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20' : 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20' %>" data-id="<%= form.id %>">
-                  <%= form.isOpen ? 'Accepting Apps' : 'Paused' %>
+                <button type="button" class="toggle-form-btn btn-secondary text-[11px] py-1 px-2.5 flex-shrink-0" data-id="<%= form.id %>">
+                  <%= form.isOpen ? 'Accepting' : 'Paused' %>
                 </button>
               </div>
 
-              <p class="text-xs text-slate-400 line-clamp-2"><%= form.description || 'No description provided.' %></p>
+              <p class="text-xs text-[var(--text-secondary)] line-clamp-2"><%= form.description || 'No description provided.' %></p>
 
-              <div class="text-[11px] space-y-1 text-slate-500 border-t border-[#27272A] pt-2">
-                <div>Questions: <span class="font-bold text-cyan-accent"><%= (form.questions || []).length %> questions</span> (<%= (form.questions || []).some(q => q.type === 'choice') || (form.questions || []).length > 5 ? 'Interactive DM Interview' : 'Discord Modal' %>)</div>
-                <div>Review Channel: <span class="font-mono text-slate-300"><%= form.reviewChannelId ? `<#${form.reviewChannelId}>` : 'None' %></span></div>
-                <div>Requirements: <span class="font-bold text-white"><%= form.minAccountAgeDays || 0 %>d account • <%= form.minServerDays || 0 %>d in server</span></div>
-                <% if (form.panelMessageId) { %>
-                  <div class="text-emerald-400 font-medium">Published live in <#<%= form.panelChannelId %>></div>
-                <% } %>
+              <div class="text-[11px] space-y-1.5 text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-3 font-mono">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[var(--text-muted)]">Channel:</span>
+                  <span class="text-[var(--text-primary)]"><%= modeLabel %></span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[var(--text-muted)]">Questions:</span>
+                  <span class="text-[var(--text-primary)]"><%= (form.questions || []).length %></span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[var(--text-muted)]">Requirements:</span>
+                  <span class="text-[var(--text-primary)]"><%= form.minAccountAgeDays || 0 %>d acc / <%= form.minServerDays || 0 %>d srv</span>
+                </div>
               </div>
+
+              <% if (mode === 'web') { %>
+                <div class="p-2.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <code class="text-[10px] font-mono text-[var(--accent)] truncate"><%= `/apply/${guild.id}/${form.id}` %></code>
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button type="button" onclick="copyTextValue('<%= publicUrl %>')" class="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]" title="Copy public link">
+                      <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <a href="/apply/<%= guild.id %>/<%= form.id %>?preview=1" target="_blank" class="p-1 text-[var(--text-muted)] hover:text-[var(--accent)]" title="Preview web form">
+                      <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    </a>
+                  </div>
+                </div>
+              <% } %>
             </div>
 
-            <div class="flex items-center justify-between pt-3 border-t border-[#27272A] gap-2">
-              <button type="button" class="publish-app-btn px-3 py-1.5 rounded-lg bg-blurple hover:bg-blurple-hover text-white text-xs font-bold transition flex items-center gap-1.5" data-id="<%= form.id %>">
+            <div class="flex items-center justify-between pt-3 border-t border-[var(--border-subtle)] gap-2">
+              <button type="button" class="publish-app-btn btn-primary text-xs py-1.5 px-3" data-id="<%= form.id %>" data-mode="<%= mode %>">
                 <i data-lucide="send" class="w-3.5 h-3.5"></i>
                 <span>Publish Panel</span>
               </button>
 
-              <div class="flex items-center gap-2">
-                <button type="button" class="edit-form-btn px-3 py-1.5 rounded-lg bg-[#111113] hover:bg-[#18181B] text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5" data-form='<%- JSON.stringify(form).replace(/\x27/g, "&apos;") %>'>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="edit-form-btn btn-secondary text-xs py-1.5 px-3" data-form='<%- JSON.stringify(form).replace(/\x27/g, "&apos;") %>'>
                   <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
-                  <span>Edit</span>
+                  <span>Configure</span>
                 </button>
-                <button type="button" class="del-form-btn p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition" data-id="<%= form.id %>">
-                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                <button type="button" class="del-form-btn btn-danger p-1.5" data-id="<%= form.id %>" title="Delete position">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
             </div>
           </div>
         <% }); %>
       </div>
-    </div>
+    </section>
 
-    <!-- 2. Staff Review Queue & Submissions -->
-    <div class="surface-card p-6 space-y-4">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#27272A] pb-4">
+    <!-- Staff Review Queue & Submissions -->
+    <section class="surface-card overflow-hidden">
+      <div class="p-5 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="inbox" class="w-5 h-5 text-cyan-accent"></i>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="inbox" class="w-4 h-4 text-[var(--accent)]"></i>
             <span>Staff Review Queue</span>
           </h2>
-          <p class="text-xs text-slate-400">Review submitted answers, tally staff votes, and accept or reject candidates.</p>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Review Discord and Web Form submissions, tally votes, and accept or deny candidates.</p>
         </div>
 
-        <!-- Filter Pills -->
-        <div class="flex items-center gap-1.5 bg-[#09090B] p-1 rounded-xl border border-[#27272A] text-xs">
-          <button type="button" class="status-filter-btn px-3 py-1 rounded-lg font-bold bg-blurple text-white" data-status="all">All (<%= submissions.length %>)</button>
-          <button type="button" class="status-filter-btn px-3 py-1 rounded-lg font-bold text-slate-400 hover:text-white" data-status="pending">Pending (<%= submissions.filter(s => s.status === 'pending').length %>)</button>
-          <button type="button" class="status-filter-btn px-3 py-1 rounded-lg font-bold text-slate-400 hover:text-white" data-status="accepted">Accepted (<%= submissions.filter(s => s.status === 'accepted').length %>)</button>
-          <button type="button" class="status-filter-btn px-3 py-1 rounded-lg font-bold text-slate-400 hover:text-white" data-status="denied">Denied (<%= submissions.filter(s => s.status === 'denied').length %>)</button>
+        <div class="flex items-center gap-1 p-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs">
+          <button type="button" class="status-filter-btn px-2.5 py-1 rounded text-xs font-medium bg-[var(--accent)] text-[var(--accent-contrast)]" data-status="all">All (<%= submissions.length %>)</button>
+          <button type="button" class="status-filter-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]" data-status="pending">Pending (<%= submissions.filter(s => s.status === 'pending').length %>)</button>
+          <button type="button" class="status-filter-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]" data-status="accepted">Accepted (<%= submissions.filter(s => s.status === 'accepted').length %>)</button>
+          <button type="button" class="status-filter-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]" data-status="denied">Denied (<%= submissions.filter(s => s.status === 'denied').length %>)</button>
         </div>
       </div>
 
       <% if (submissions.length === 0) { %>
-        <div class="text-center py-10 text-slate-500 text-sm">
-          No candidate submissions yet. When members apply via Discord, their answers will appear here!
+        <div class="p-10 text-center text-xs text-[var(--text-muted)]">
+          No candidate submissions yet. Submissions from Discord DMs, Modals, and Custom Website Forms appear here.
         </div>
       <% } else { %>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm" id="subs-table">
+          <table class="w-full text-left text-xs" id="subs-table">
             <thead>
-              <tr class="text-xs text-slate-400 border-b border-[#27272A]">
-                <th class="py-3 px-4">Submission ID</th>
-                <th class="py-3 px-4">Applicant</th>
-                <th class="py-3 px-4">Position</th>
-                <th class="py-3 px-4">Status</th>
-                <th class="py-3 px-4">Staff Votes</th>
-                <th class="py-3 px-4">Applied</th>
-                <th class="py-3 px-4 text-right">Actions</th>
+              <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
+                <th class="py-2.5 px-4 font-medium">Applicant</th>
+                <th class="py-2.5 px-4 font-medium">Position</th>
+                <th class="py-2.5 px-4 font-medium">Source</th>
+                <th class="py-2.5 px-4 font-medium">Status</th>
+                <th class="py-2.5 px-4 font-medium">Votes</th>
+                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-[#1E2538]">
+            <tbody class="divide-y divide-[var(--border-subtle)]">
               <% submissions.forEach(sub => { %>
-                <tr class="hover:bg-[#181F2E]/50 transition sub-row" data-status="<%= sub.status %>">
-                  <td class="py-3 px-4 font-mono text-xs text-blurple font-bold"><%= sub.submissionId || sub.id %></td>
-                  <td class="py-3 px-4">
+                <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors sub-row" data-status="<%= sub.status %>">
+                  <td class="py-2.5 px-4">
                     <div class="flex items-center gap-2.5">
                       <% if (sub.applicantAvatar) { %>
-                        <img src="<%= sub.applicantAvatar %>" alt="" class="w-6 h-6 rounded-full">
+                        <img src="<%= sub.applicantAvatar %>" alt="" class="w-6 h-6 rounded-full border border-[var(--border-subtle)]">
                       <% } %>
                       <div>
-                        <div class="text-white font-medium text-xs"><%= sub.applicantTag %></div>
-                        <div class="text-[10px] font-mono text-slate-500"><%= sub.applicantId %></div>
+                        <div class="text-[var(--text-primary)] font-medium"><%= sub.applicantTag %></div>
+                        <div class="text-[10px] font-mono text-[var(--text-muted)]"><%= sub.applicantId %></div>
                       </div>
                     </div>
                   </td>
-                  <td class="py-3 px-4 text-xs font-semibold text-slate-300">
+                  <td class="py-2.5 px-4 font-medium text-[var(--text-secondary)]">
                     <% const matchedForm = forms.find(f => f.id === sub.formId); %>
                     <%= matchedForm ? matchedForm.name : sub.formId %>
                   </td>
-                  <td class="py-3 px-4">
+                  <td class="py-2.5 px-4 font-mono text-[11px] text-[var(--text-muted)]">
+                    <%= sub.source === 'web' ? 'Web Form' : (sub.source === 'dm' ? 'DM' : 'Discord Modal') %>
+                  </td>
+                  <td class="py-2.5 px-4">
                     <% if (sub.status === 'pending') { %>
-                      <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">Pending</span>
+                      <span class="badge text-[#F59E0B] border-[#F59E0B]/30">Pending</span>
                     <% } else if (sub.status === 'interviewing') { %>
-                      <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">Interviewing</span>
+                      <span class="badge badge-accent">Interviewing</span>
                     <% } else if (sub.status === 'accepted') { %>
-                      <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Accepted</span>
+                      <span class="badge badge-success">Accepted</span>
                     <% } else { %>
-                      <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/20">Denied</span>
+                      <span class="badge text-[#EF4444] border-[#EF4444]/30">Denied</span>
                     <% } %>
                   </td>
-                  <td class="py-3 px-4 text-xs font-mono">
-                    <span class="text-emerald-400 font-bold">Up: <%= (sub.upvotes || []).length %></span> &middot; <span class="text-red-400 font-bold">Down: <%= (sub.downvotes || []).length %></span>
+                  <td class="py-2.5 px-4 font-mono tabular-nums">
+                    <span class="text-[#10B981]">+<%= (sub.upvotes || []).length %></span> / <span class="text-[#EF4444]">-<%= (sub.downvotes || []).length %></span>
                   </td>
-                  <td class="py-3 px-4 text-slate-500 text-xs">
-                    <%= new Date(sub.createdAt).toLocaleDateString() %>
-                  </td>
-                  <td class="py-3 px-4 text-right">
-                    <div class="flex items-center justify-end gap-2">
-                      <button type="button" class="view-answers-btn px-2.5 py-1 rounded-lg bg-blurple/10 hover:bg-blurple text-blurple hover:text-white text-xs font-semibold transition" data-sub='<%- JSON.stringify(sub).replace(/\x27/g, "&apos;") %>'>
-                        View Answers
+                  <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1.5">
+                      <button type="button" class="view-answers-btn btn-secondary text-[11px] py-1 px-2.5" data-sub='<%- JSON.stringify(sub).replace(/\x27/g, "&apos;") %>'>
+                        Answers
                       </button>
                       <% if (sub.status === 'pending' || sub.status === 'interviewing') { %>
-                        <button type="button" class="decision-btn px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-bold transition" data-id="<%= sub.submissionId || sub.id %>" data-action="accepted">
-                          Accept
-                        </button>
-                        <button type="button" class="decision-btn px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-bold transition" data-id="<%= sub.submissionId || sub.id %>" data-action="denied">
-                          Deny
-                        </button>
+                        <button type="button" class="decision-btn btn-primary text-[11px] py-1 px-2.5" data-id="<%= sub.submissionId || sub.id %>" data-action="accepted">Accept</button>
+                        <button type="button" class="decision-btn btn-danger text-[11px] py-1 px-2.5" data-id="<%= sub.submissionId || sub.id %>" data-action="denied">Deny</button>
                       <% } %>
                     </div>
                   </td>
@@ -187,32 +230,36 @@
           </table>
         </div>
       <% } %>
-    </div>
-    </div>
+    </section>
+
+  </div>
 </main>
 
-<!-- MODAL: CREATE / EDIT APPLICATION POSITION -->
-<div id="form-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
-  <div class="surface-card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
-    <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
-      <h3 class="text-lg font-bold text-white flex items-center gap-2" id="form-modal-title">
-        <i data-lucide="clipboard-edit" class="w-5 h-5 text-emerald-400"></i>
-        <span>Configure Application Position</span>
+<!-- MODAL: CREATE / EDIT APPLICATION POSITION + WEB FORM CUSTOMIZER -->
+<div id="form-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 space-y-5">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3.5">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2" id="form-modal-title">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span>Configure Application Form</span>
       </h3>
-      <button type="button" id="close-form-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <button type="button" id="close-form-modal" class="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
     </div>
 
-    <form id="position-form" class="space-y-4">
+    <form id="position-form" class="space-y-5">
       <input type="hidden" id="form-id" name="id">
 
+      <!-- Core Metadata -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Position Title</label>
-          <input type="text" id="form-name" name="name" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="Staff Moderator" required>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Position Title</label>
+          <input type="text" id="form-name" name="name" class="w-full px-3 py-2 text-xs" placeholder="Staff Moderator" required>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Staff Review Channel</label>
-          <select id="form-review-chan" name="reviewChannelId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Staff Review Channel</label>
+          <select id="form-review-chan" name="reviewChannelId" class="w-full px-3 py-2 text-xs">
             <option value="">Select Channel...</option>
             <% channels.forEach(ch => { %>
               <option value="<%= ch.id %>"># <%= ch.name %></option>
@@ -222,39 +269,183 @@
       </div>
 
       <div>
-        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Position Summary</label>
-        <textarea id="form-desc" name="description" rows="2" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="Help monitor server discussions and assist members"></textarea>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Position Summary</label>
+        <textarea id="form-desc" name="description" rows="2" class="w-full px-3 py-2 text-xs" placeholder="Help moderate server channels and support members"></textarea>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <!-- 3-Channel Submission Mode Selector -->
+      <div class="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+        <label class="block text-xs font-semibold text-[var(--text-primary)]">Submission Mode</label>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button type="button" data-sub-mode="dm" onclick="selectSubmissionMode('dm')" class="mode-card p-3 rounded-lg text-left border transition-all">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="flex items-center gap-1.5 text-xs font-semibold">
+                <i data-lucide="mail" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>DMs</span>
+              </span>
+              <span class="badge font-mono text-[9px] py-0 px-1.5">Free Core</span>
+            </div>
+            <div class="text-[11px] text-[var(--text-muted)] mt-1">Bot interviews user sequentially via Direct Messages.</div>
+          </button>
+
+          <button type="button" data-sub-mode="discord_modal" onclick="selectSubmissionMode('discord_modal')" class="mode-card p-3 rounded-lg text-left border transition-all">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="flex items-center gap-1.5 text-xs font-semibold">
+                <i data-lucide="layout-template" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Discord Input</span>
+              </span>
+              <span class="badge font-mono text-[9px] py-0 px-1.5">Free Core</span>
+            </div>
+            <div class="text-[11px] text-[var(--text-muted)] mt-1">Native Modal popup (auto multi-step if &gt;5 questions).</div>
+          </button>
+
+          <button type="button" data-sub-mode="web" onclick="selectSubmissionMode('web')" class="mode-card p-3 rounded-lg text-left border transition-all">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="flex items-center gap-1.5 text-xs font-semibold">
+                <i data-lucide="globe" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
+                <span>Website Form</span>
+              </span>
+              <span class="badge badge-accent font-mono text-[9px] py-0 px-1.5">Premium</span>
+            </div>
+            <div class="text-[11px] text-[var(--text-muted)] mt-1">Custom branded portal with live Discord server logo.</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Custom Website Form UI Customizer + Live Preview (OmniBots Premium) -->
+      <div id="web-customizer-panel" class="hidden p-4 rounded-lg bg-[var(--bg-elevated)] border border-[var(--accent-ring)] space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-[var(--text-primary)]">Website Form UI Customizer</span>
+              <span class="badge badge-accent font-mono text-[9px] py-0 px-1.5">Premium</span>
+            </div>
+            <p class="text-[11px] text-[var(--text-muted)] mt-0.5">Public portal renders your Discord server icon automatically via Discord OAuth.</p>
+          </div>
+          <% if (!guildPremium) { %>
+            <a href="/premium" class="text-[11px] font-mono text-[var(--accent)] hover:underline inline-flex items-center gap-1">
+              <span>Upgrade to publish (&#8377;99/mo or $1/mo)</span>
+              <i data-lucide="external-link" class="w-3 h-3"></i>
+            </a>
+          <% } %>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <!-- Controls -->
+          <div class="lg:col-span-7 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Accent Color</label>
+                <div class="flex items-center gap-1.5">
+                  <input type="color" id="wtc-accent-picker" value="#6366F1" class="w-8 h-8 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer p-0">
+                  <input type="text" id="wtc-accent" value="#6366F1" maxlength="7" class="w-full px-2 py-1.5 text-[11px] font-mono uppercase">
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Surface Style</label>
+                <select id="wtc-surface" class="w-full px-2.5 py-1.5 text-xs">
+                  <option value="elevated">Elevated Solid</option>
+                  <option value="glass">Glass</option>
+                  <option value="minimal">Minimal Bordered</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Page Theme</label>
+                <select id="wtc-page-theme" class="w-full px-2.5 py-1.5 text-xs">
+                  <option value="match">Match User Theme</option>
+                  <option value="dark">Force Dark</option>
+                  <option value="light">Force Light</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Custom Headline</label>
+                <input type="text" id="wtc-headline" placeholder="Leave blank to use Position Title" class="w-full px-2.5 py-1.5 text-xs">
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Submit Button Text</label>
+                <input type="text" id="wtc-submit-text" value="Submit Application" class="w-full px-2.5 py-1.5 text-xs">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Sub-Description</label>
+              <input type="text" id="wtc-subdesc" placeholder="Displayed below the server header..." class="w-full px-2.5 py-1.5 text-xs">
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Banner Image URL (Optional)</label>
+                <input type="url" id="wtc-banner" placeholder="https://..." class="w-full px-2.5 py-1.5 text-xs font-mono">
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Confirmation Message</label>
+                <input type="text" id="wtc-confirm" value="Your application has been recorded and sent to staff." class="w-full px-2.5 py-1.5 text-xs">
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Miniature Preview with Automatic Discord Server Logo -->
+          <div class="lg:col-span-5 space-y-2">
+            <div class="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Live Web Form Preview</div>
+            <div id="wtc-preview-card" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+              <div id="wtc-preview-banner" class="hidden h-14 bg-[var(--bg-canvas)] border-b border-[var(--border-subtle)] overflow-hidden">
+                <img id="wtc-preview-banner-img" src="" alt="" class="w-full h-full object-cover">
+              </div>
+              <div class="p-3.5 space-y-3">
+                <div class="flex items-center gap-2.5">
+                  <% if (guildIconUrl) { %>
+                    <img src="<%= guildIconUrl %>" alt="<%= guild.name %>" class="w-9 h-9 rounded-lg border border-[var(--border-subtle)] object-cover flex-shrink-0">
+                  <% } else { %>
+                    <div class="w-9 h-9 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[var(--accent)] font-bold text-xs flex items-center justify-center flex-shrink-0"><%= guildInitials %></div>
+                  <% } %>
+                  <div class="min-w-0">
+                    <div class="text-[10px] font-mono truncate" id="wtc-preview-guild" style="color: var(--accent);"><%= guild.name %></div>
+                    <div class="text-xs font-semibold text-[var(--text-primary)] truncate" id="wtc-preview-headline">Staff Moderator</div>
+                  </div>
+                </div>
+                <p class="text-[11px] text-[var(--text-secondary)] line-clamp-2" id="wtc-preview-subdesc">Complete all questions below to apply.</p>
+                <div class="h-6 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"></div>
+                <div class="flex justify-end">
+                  <span id="wtc-preview-btn" class="px-3 py-1 rounded text-[11px] font-semibold text-white" style="background-color: #6366F1;">Submit Application</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Eligibility & Requirements -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-[var(--border-subtle)]">
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Min Account Age (Days)</label>
-          <input type="number" id="form-min-age" name="minAccountAgeDays" min="0" value="14" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Min Account Age (Days)</label>
+          <input type="number" id="form-min-age" name="minAccountAgeDays" min="0" value="14" class="w-full px-3 py-2 text-xs font-mono">
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Min Server Days</label>
-          <input type="number" id="form-min-server-days" name="minServerDays" min="0" value="3" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Min Server Days</label>
+          <input type="number" id="form-min-server-days" name="minServerDays" min="0" value="3" class="w-full px-3 py-2 text-xs font-mono">
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Reapply Cooldown (Hours)</label>
-          <input type="number" id="form-cooldown" name="reapplyCooldownHours" min="0" value="72" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Reapply Cooldown (Hours)</label>
+          <input type="number" id="form-cooldown" name="reapplyCooldownHours" min="0" value="72" class="w-full px-3 py-2 text-xs font-mono">
         </div>
       </div>
 
       <!-- Automated Roles -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-[#27272A] pt-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--border-subtle)]">
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Roles to Grant on Accept</label>
-          <select id="form-accept-roles" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" multiple size="3">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Roles to Grant on Accept</label>
+          <select id="form-accept-roles" class="w-full px-3 py-2 text-xs" multiple size="3">
             <% roles.forEach(r => { %>
               <option value="<%= r.id %>">@<%= r.name %></option>
             <% }); %>
           </select>
-          <span class="text-[11px] text-slate-500">Hold Ctrl/Cmd to select multiple</span>
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Roles to Remove on Accept</label>
-          <select id="form-remove-roles" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" multiple size="3">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Roles to Remove on Accept</label>
+          <select id="form-remove-roles" class="w-full px-3 py-2 text-xs" multiple size="3">
             <% roles.forEach(r => { %>
               <option value="<%= r.id %>">@<%= r.name %></option>
             <% }); %>
@@ -263,115 +454,175 @@
       </div>
 
       <!-- Questions Builder -->
-      <div class="border-t border-[#27272A] pt-4 space-y-3">
+      <div class="border-t border-[var(--border-subtle)] pt-4 space-y-3">
         <div class="flex items-center justify-between">
-          <label class="text-xs font-semibold text-white uppercase tracking-wider">Application Questions</label>
-          <button type="button" id="add-app-q-btn" class="text-xs text-emerald-400 hover:underline font-bold flex items-center gap-1">
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Question
+          <label class="text-xs font-semibold text-[var(--text-primary)]">Application Questions</label>
+          <button type="button" id="add-app-q-btn" class="text-xs text-[var(--accent)] hover:underline font-medium inline-flex items-center gap-1">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Question</span>
           </button>
         </div>
-        <p class="text-[11px] text-slate-500">1–5 short/paragraph questions render via Discord Modal; 6+ questions or choice menus deliver step-by-step in DM.</p>
-        <div id="app-questions-container" class="space-y-3"></div>
+        <div id="app-questions-container" class="space-y-2.5"></div>
       </div>
 
-      <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#27272A]">
-        <button type="button" id="cancel-form-btn" class="px-4 py-2 rounded-xl bg-[#111113] text-white text-xs font-semibold">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold ">Save Position</button>
+      <div class="flex items-center justify-end gap-2 pt-4 border-t border-[var(--border-subtle)]">
+        <button type="button" id="cancel-form-btn" class="btn-secondary text-xs px-4 py-2">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-5 py-2">Save Position</button>
       </div>
     </form>
   </div>
 </div>
 
 <!-- MODAL: PUBLISH APPLICATION PANEL -->
-<div id="publish-app-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
-  <div class="surface-card w-full max-w-md p-6 space-y-5">
-    <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
-      <h3 class="text-lg font-bold text-white flex items-center gap-2">
-        <i data-lucide="send" class="w-5 h-5 text-emerald-400"></i>
+<div id="publish-app-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-md p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3.5">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="send" class="w-4 h-4 text-[var(--accent)]"></i>
         <span>Publish Application Panel</span>
       </h3>
-      <button type="button" id="close-publish-app-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <button type="button" id="close-publish-app-modal" class="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+
+    <div id="publish-premium-warning" class="hidden p-3 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-xs space-y-2">
+      <div class="font-semibold text-[var(--text-primary)]">OmniBots Premium Required for Website Forms</div>
+      <p class="text-[var(--text-secondary)]">Enable Premium Preview above or upgrade to OmniBots Premium (&#8377;99/month or $1/month) to publish a Custom Website Form.</p>
+      <a href="/premium" class="inline-flex items-center gap-1 text-[var(--accent)] font-mono hover:underline">View OmniBots Premium &rarr;</a>
     </div>
 
     <form id="publish-app-form" class="space-y-4">
       <input type="hidden" id="publish-app-form-id" name="formId">
 
       <div>
-        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Select Target Channel</label>
-        <select id="publish-app-channel" name="channelId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" required>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Select Target Channel</label>
+        <select id="publish-app-channel" name="channelId" class="w-full px-3 py-2 text-xs" required>
           <% channels.forEach(ch => { %>
             <option value="<%= ch.id %>"># <%= ch.name %></option>
           <% }); %>
         </select>
       </div>
 
-      <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#27272A]">
-        <button type="button" id="cancel-publish-app-btn" class="px-4 py-2 rounded-xl bg-[#111113] text-white text-xs font-semibold">Cancel</button>
-        <button type="submit" id="confirm-publish-app-btn" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold  flex items-center gap-1.5">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i>
-          <span>Publish Now</span>
-        </button>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+        <button type="button" id="cancel-publish-app-btn" class="btn-secondary text-xs px-4 py-2">Cancel</button>
+        <button type="submit" id="confirm-publish-app-btn" class="btn-primary text-xs px-4 py-2">Publish Now</button>
       </div>
     </form>
   </div>
 </div>
 
 <!-- MODAL: VIEW ANSWERS -->
-<div id="answers-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
-  <div class="surface-card w-full max-w-xl max-h-[85vh] overflow-y-auto p-6 space-y-5">
-    <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
-      <h3 class="text-lg font-bold text-white flex items-center gap-2">
-        <i data-lucide="file-text" class="w-5 h-5 text-blurple"></i>
+<div id="answers-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-xl max-h-[85vh] overflow-y-auto p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3.5">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="file-text" class="w-4 h-4 text-[var(--accent)]"></i>
         <span id="answers-modal-title">Application Answers</span>
       </h3>
-      <button type="button" id="close-answers-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <button type="button" id="close-answers-modal" class="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"><i data-lucide="x" class="w-4 h-4"></i></button>
     </div>
 
-    <div id="answers-content" class="space-y-4 text-sm"></div>
+    <div id="answers-content" class="space-y-3 text-xs"></div>
 
-    <div class="flex justify-end pt-3 border-t border-[#27272A]">
-      <button type="button" id="dismiss-answers-btn" class="px-4 py-2 rounded-xl bg-[#111113] text-white text-xs font-semibold">Close</button>
+    <div class="flex justify-end pt-3 border-t border-[var(--border-subtle)]">
+      <button type="button" id="dismiss-answers-btn" class="btn-secondary text-xs px-4 py-2">Close</button>
     </div>
   </div>
 </div>
 
 <!-- MODAL: DECISION (ACCEPT/DENY) -->
-<div id="decision-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
+<div id="decision-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
   <div class="surface-card w-full max-w-md p-6 space-y-4">
-    <h3 class="text-lg font-bold text-white" id="decision-title">Staff Decision</h3>
-    <textarea id="decision-note" rows="3" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" placeholder="Optional note or reason sent directly to applicant via DM..."></textarea>
-    <div class="flex justify-end gap-3 pt-2">
-      <button type="button" id="cancel-decision-btn" class="px-4 py-2 rounded-xl bg-[#111113] text-white text-xs font-semibold">Cancel</button>
-      <button type="button" id="confirm-decision-btn" class="px-5 py-2.5 rounded-xl text-white text-xs font-bold shadow-md"></button>
+    <h3 class="text-sm font-semibold text-[var(--text-primary)]" id="decision-title">Staff Decision</h3>
+    <textarea id="decision-note" rows="3" class="w-full px-3 py-2 text-xs" placeholder="Optional note or reason sent directly to applicant via DM..."></textarea>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" id="cancel-decision-btn" class="btn-secondary text-xs px-4 py-2">Cancel</button>
+      <button type="button" id="confirm-decision-btn" class="btn-primary text-xs px-4 py-2"></button>
     </div>
   </div>
 </div>
 
 <script>
+  let selectedSubMode = 'discord_modal';
+  const guildIsPremium = <%= guildPremium %>;
+
+  function selectSubmissionMode(mode) {
+    selectedSubMode = ['dm', 'discord_modal', 'web'].includes(mode) ? mode : 'discord_modal';
+    document.querySelectorAll('.mode-card').forEach(btn => {
+      const active = btn.getAttribute('data-sub-mode') === selectedSubMode;
+      btn.className = active
+        ? 'mode-card p-3 rounded-lg text-left border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)] transition-all'
+        : 'mode-card p-3 rounded-lg text-left border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-all';
+    });
+    document.getElementById('web-customizer-panel').classList.toggle('hidden', selectedSubMode !== 'web');
+    updateWebPreview();
+  }
+
+  function updateWebPreview() {
+    const accent = document.getElementById('wtc-accent')?.value.trim() || '#6366F1';
+    const headline = document.getElementById('wtc-headline')?.value.trim() || document.getElementById('form-name')?.value.trim() || 'Application Form';
+    const subDesc = document.getElementById('wtc-subdesc')?.value.trim() || document.getElementById('form-desc')?.value.trim() || 'Complete all questions below to apply.';
+    const submitTxt = document.getElementById('wtc-submit-text')?.value.trim() || 'Submit Application';
+    const banner = document.getElementById('wtc-banner')?.value.trim() || '';
+
+    const gEl = document.getElementById('wtc-preview-guild');
+    const hEl = document.getElementById('wtc-preview-headline');
+    const sEl = document.getElementById('wtc-preview-subdesc');
+    const bEl = document.getElementById('wtc-preview-btn');
+    const banWrap = document.getElementById('wtc-preview-banner');
+    const banImg = document.getElementById('wtc-preview-banner-img');
+
+    if (gEl) gEl.style.color = accent;
+    if (hEl) hEl.textContent = headline;
+    if (sEl) sEl.textContent = subDesc;
+    if (bEl) { bEl.style.backgroundColor = accent; bEl.textContent = submitTxt; }
+    if (banWrap && banImg) {
+      if (banner) { banImg.src = banner; banWrap.classList.remove('hidden'); }
+      else banWrap.classList.add('hidden');
+    }
+  }
+
+  async function toggleGuildPremium() {
+    try {
+      const res = await fetch('/api/guilds/<%= guild.id %>/premium/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      const data = await res.json();
+      if (data.success) {
+        if (window.showToast) showToast(data.message, 'success');
+        setTimeout(() => window.location.reload(), 400);
+      } else if (window.showToast) showToast(data.error || 'Failed toggling Premium preview.', 'error');
+    } catch {
+      if (window.showToast) showToast('Network error toggling Premium preview.', 'error');
+    }
+  }
+
+  function copyTextValue(val) {
+    navigator.clipboard?.writeText(val).then(() => {
+      if (window.showToast) showToast('Public web form URL copied!', 'success');
+    }).catch(() => {});
+  }
+
 document.addEventListener('DOMContentLoaded', () => {
   const guildId = '<%= guild.id %>';
-
-  // Questions dynamic builder
   let appQuestions = [];
+
   function renderAppQuestions() {
     const container = document.getElementById('app-questions-container');
     container.innerHTML = '';
     appQuestions.forEach((q, idx) => {
       const div = document.createElement('div');
-      div.className = 'p-3 rounded-xl bg-[#111113] border border-[#27272A] space-y-2';
+      div.className = 'p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2';
       div.innerHTML = `
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-slate-300">Question ${idx + 1}</span>
-          <button type="button" class="text-red-400 hover:text-red-300 text-xs font-semibold" onclick="removeAppQ(${idx})">Remove</button>
+          <span class="text-xs font-medium text-[var(--text-primary)]">Question ${idx + 1}</span>
+          <button type="button" class="text-[#EF4444] hover:underline text-xs" onclick="removeAppQ(${idx})">Remove</button>
         </div>
-        <input type="text" class="w-full bg-[#09090B] border border-[#27272A] rounded-lg px-3 py-1.5 text-xs text-white" placeholder="Question prompt" value="${q.prompt || ''}" onchange="updateAppQPrompt(${idx}, this.value)">
+        <input type="text" class="w-full px-3 py-1.5 text-xs" placeholder="Question prompt" value="${(q.prompt || '').replace(/"/g, '&quot;')}" onchange="updateAppQPrompt(${idx}, this.value)">
         <div class="grid grid-cols-2 gap-2">
-          <select class="bg-[#09090B] border border-[#27272A] rounded-lg px-2 py-1 text-xs text-white" onchange="updateAppQType(${idx}, this.value)">
+          <select class="px-2 py-1 text-xs" onchange="updateAppQType(${idx}, this.value)">
             <option value="paragraph" ${q.type === 'paragraph' ? 'selected' : ''}>Paragraph (Multi-line)</option>
             <option value="short" ${q.type === 'short' ? 'selected' : ''}>Short Text</option>
-            <option value="choice" ${q.type === 'choice' ? 'selected' : ''}>Multiple Choice (DM Only)</option>
+            <option value="choice" ${q.type === 'choice' ? 'selected' : ''}>Multiple Choice</option>
           </select>
-          <input type="text" class="bg-[#09090B] border border-[#27272A] rounded-lg px-2 py-1 text-xs text-white ${q.type === 'choice' ? '' : 'hidden'}" placeholder="Comma-separated options" value="${(q.options || []).join(', ')}" onchange="updateAppQOptions(${idx}, this.value)">
+          <input type="text" class="px-2 py-1 text-xs ${q.type === 'choice' ? '' : 'hidden'}" placeholder="Comma-separated options" value="${(q.options || []).join(', ')}" onchange="updateAppQOptions(${idx}, this.value)">
         </div>
       `;
       container.appendChild(div);
@@ -384,16 +635,11 @@ document.addEventListener('DOMContentLoaded', () => {
   window.updateAppQOptions = (idx, val) => { appQuestions[idx].options = val.split(',').map(s => s.trim()).filter(Boolean); };
 
   document.getElementById('add-app-q-btn').addEventListener('click', () => {
-    appQuestions.push({ prompt: '', type: 'paragraph', options: [] });
+    appQuestions.push({ prompt: '', type: 'paragraph', required: true, options: [] });
     renderAppQuestions();
   });
 
-  // Modal handlers
   const formModal = document.getElementById('form-modal');
-  const openNewFormBtn = document.getElementById('open-new-form-btn');
-  const closeFormModal = document.getElementById('close-form-modal');
-  const cancelFormBtn = document.getElementById('cancel-form-btn');
-
   function showFormModal(form = null) {
     document.getElementById('form-id').value = form ? form.id : '';
     document.getElementById('form-name').value = form ? form.name : '';
@@ -403,26 +649,40 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('form-min-server-days').value = form ? (form.minServerDays || 0) : 3;
     document.getElementById('form-cooldown').value = form ? (form.reapplyCooldownHours || 24) : 72;
 
+    const wtc = form?.web_theme_config || {};
+    document.getElementById('wtc-accent').value = wtc.accentColor || '#6366F1';
+    document.getElementById('wtc-accent-picker').value = wtc.accentColor || '#6366F1';
+    document.getElementById('wtc-surface').value = wtc.surfaceStyle || 'elevated';
+    document.getElementById('wtc-page-theme').value = wtc.pageTheme || 'match';
+    document.getElementById('wtc-headline').value = wtc.headline || '';
+    document.getElementById('wtc-subdesc').value = wtc.subDescription || '';
+    document.getElementById('wtc-banner').value = wtc.bannerUrl || '';
+    document.getElementById('wtc-submit-text').value = wtc.submitText || 'Submit Application';
+    document.getElementById('wtc-confirm').value = wtc.confirmationMessage || 'Your application has been recorded and sent to staff.';
+
+    selectSubmissionMode(form?.submission_mode || 'discord_modal');
+
     appQuestions = form && Array.isArray(form.questions) ? JSON.parse(JSON.stringify(form.questions)) : [];
     renderAppQuestions();
 
     formModal.classList.remove('hidden');
-    if (window.lucide) window.lucide.createIcons();
+    if (window.refreshIcons) refreshIcons();
   }
 
-  if (openNewFormBtn) openNewFormBtn.addEventListener('click', () => showFormModal());
-  if (closeFormModal) closeFormModal.addEventListener('click', () => formModal.classList.add('hidden'));
-  if (cancelFormBtn) cancelFormBtn.addEventListener('click', () => formModal.classList.add('hidden'));
+  document.getElementById('open-new-form-btn')?.addEventListener('click', () => showFormModal());
+  document.getElementById('close-form-modal')?.addEventListener('click', () => formModal.classList.add('hidden'));
+  document.getElementById('cancel-form-btn')?.addEventListener('click', () => formModal.classList.add('hidden'));
+
+  document.getElementById('wtc-accent-picker').addEventListener('input', (e) => {
+    document.getElementById('wtc-accent').value = e.target.value.toUpperCase();
+    updateWebPreview();
+  });
+  ['wtc-accent', 'wtc-headline', 'wtc-subdesc', 'wtc-submit-text', 'wtc-banner', 'form-name', 'form-desc'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', updateWebPreview);
+  });
 
   document.querySelectorAll('.edit-form-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      try {
-        const f = JSON.parse(btn.getAttribute('data-form'));
-        showFormModal(f);
-      } catch (err) {
-        alert('Error: ' + err.message);
-      }
-    });
+    btn.addEventListener('click', () => showFormModal(JSON.parse(btn.getAttribute('data-form'))));
   });
 
   document.getElementById('position-form').addEventListener('submit', async (e) => {
@@ -435,6 +695,17 @@ document.addEventListener('DOMContentLoaded', () => {
       name: document.getElementById('form-name').value,
       description: document.getElementById('form-desc').value,
       reviewChannelId: document.getElementById('form-review-chan').value,
+      submission_mode: selectedSubMode,
+      web_theme_config: {
+        accentColor: document.getElementById('wtc-accent').value.trim() || '#6366F1',
+        surfaceStyle: document.getElementById('wtc-surface').value,
+        pageTheme: document.getElementById('wtc-page-theme').value,
+        headline: document.getElementById('wtc-headline').value.trim(),
+        subDescription: document.getElementById('wtc-subdesc').value.trim(),
+        bannerUrl: document.getElementById('wtc-banner').value.trim(),
+        submitText: document.getElementById('wtc-submit-text').value.trim() || 'Submit Application',
+        confirmationMessage: document.getElementById('wtc-confirm').value.trim()
+      },
       minAccountAgeDays: parseInt(document.getElementById('form-min-age').value, 10),
       minServerDays: parseInt(document.getElementById('form-min-server-days').value, 10),
       reapplyCooldownHours: parseInt(document.getElementById('form-cooldown').value, 10),
@@ -451,195 +722,119 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const data = await res.json();
       if (data.success) window.location.reload();
-      else alert(data.error || 'Failed to save form');
+      else if (window.showToast) showToast(data.error || 'Failed to save form.', 'error');
     } catch {
-      alert('Network error saving form');
+      if (window.showToast) showToast('Network error saving form.', 'error');
     }
   });
 
-  // Toggle Form
   document.querySelectorAll('.toggle-form-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-id');
-      try {
-        const res = await fetch(`/api/guilds/${guildId}/applications/forms/${id}/toggle`, { method: 'POST' });
-        const data = await res.json();
-        if (data.success) window.location.reload();
-        else alert(data.error || 'Failed to toggle status');
-      } catch {
-        alert('Network error');
-      }
+      const res = await fetch(`/api/guilds/${guildId}/applications/forms/${id}/toggle`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) window.location.reload();
     });
   });
 
-  // Delete Form
   document.querySelectorAll('.del-form-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-id');
-      if (!confirm('Are you sure you want to delete this application position?')) return;
-      try {
-        const res = await fetch(`/api/guilds/${guildId}/applications/forms/${id}`, { method: 'DELETE' });
-        const data = await res.json();
-        if (data.success) window.location.reload();
-        else alert(data.error || 'Failed to delete form');
-      } catch {
-        alert('Network error');
-      }
+      if (!confirm('Delete this application position?')) return;
+      const res = await fetch(`/api/guilds/${guildId}/applications/forms/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) window.location.reload();
     });
   });
 
-  // Publish Form Modal
   const pubAppModal = document.getElementById('publish-app-modal');
   const pubAppFormId = document.getElementById('publish-app-form-id');
-  const closePubAppModal = document.getElementById('close-publish-app-modal');
-  const cancelPubAppBtn = document.getElementById('cancel-publish-app-btn');
-
   document.querySelectorAll('.publish-app-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       pubAppFormId.value = btn.getAttribute('data-id');
+      const isWeb = btn.getAttribute('data-mode') === 'web';
+      document.getElementById('publish-premium-warning').classList.toggle('hidden', !(isWeb && !guildIsPremium));
       pubAppModal.classList.remove('hidden');
     });
   });
-  if (closePubAppModal) closePubAppModal.addEventListener('click', () => pubAppModal.classList.add('hidden'));
-  if (cancelPubAppBtn) cancelPubAppBtn.addEventListener('click', () => pubAppModal.classList.add('hidden'));
+  document.getElementById('close-publish-app-modal')?.addEventListener('click', () => pubAppModal.classList.add('hidden'));
+  document.getElementById('cancel-publish-app-btn')?.addEventListener('click', () => pubAppModal.classList.add('hidden'));
 
   document.getElementById('publish-app-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = document.getElementById('confirm-publish-app-btn');
-    btn.disabled = true;
-    btn.innerText = 'Publishing...';
-    try {
-      const res = await fetch(`/api/guilds/${guildId}/applications/publish-panel`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          formId: pubAppFormId.value,
-          channelId: document.getElementById('publish-app-channel').value
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        alert('Application panel published to Discord!');
-        window.location.reload();
-      } else {
-        alert(data.error || 'Failed to publish');
-        btn.disabled = false;
-        btn.innerText = 'Publish Now';
-      }
-    } catch {
-      alert('Network error');
-      btn.disabled = false;
-      btn.innerText = 'Publish Now';
+    const res = await fetch(`/api/guilds/${guildId}/applications/publish-panel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        formId: pubAppFormId.value,
+        channelId: document.getElementById('publish-app-channel').value
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      if (window.showToast) showToast('Panel published live to Discord!', 'success');
+      setTimeout(() => window.location.reload(), 500);
+    } else {
+      if (data.requiresPremium) document.getElementById('publish-premium-warning').classList.remove('hidden');
+      if (window.showToast) showToast(data.error || 'Failed to publish.', 'error');
     }
   });
 
-  // View Answers Modal
   const answersModal = document.getElementById('answers-modal');
-  const answersContent = document.getElementById('answers-content');
-  const closeAnswersModal = document.getElementById('close-answers-modal');
-  const dismissAnswersBtn = document.getElementById('dismiss-answers-btn');
-
   document.querySelectorAll('.view-answers-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const sub = JSON.parse(btn.getAttribute('data-sub'));
       document.getElementById('answers-modal-title').textContent = `Answers: ${sub.applicantTag} (${sub.submissionId})`;
       const answers = sub.answersJson || [];
-      if (answers.length === 0) {
-        answersContent.innerHTML = '<p class="text-slate-400">No responses recorded.</p>';
-      } else {
-        answersContent.innerHTML = answers.map((a, i) => `
-          <div class="p-3 rounded-xl bg-[#09090B] border border-[#27272A] space-y-1">
-            <div class="text-xs font-bold text-blurple">Q${i + 1}: ${a.prompt}</div>
-            <div class="text-xs text-slate-200 whitespace-pre-wrap">${a.answer || '*(Blank)*'}</div>
-          </div>
-        `).join('');
-      }
+      document.getElementById('answers-content').innerHTML = answers.length
+        ? answers.map((a, i) => `
+          <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1">
+            <div class="font-semibold text-[var(--accent)]">Q${i + 1}: ${a.prompt}</div>
+            <div class="text-[var(--text-primary)] whitespace-pre-wrap">${a.answer || '(Blank)'}</div>
+          </div>`).join('')
+        : '<p class="text-[var(--text-muted)]">No responses recorded.</p>';
       answersModal.classList.remove('hidden');
     });
   });
+  document.getElementById('close-answers-modal')?.addEventListener('click', () => answersModal.classList.add('hidden'));
+  document.getElementById('dismiss-answers-btn')?.addEventListener('click', () => answersModal.classList.add('hidden'));
 
-  if (closeAnswersModal) closeAnswersModal.addEventListener('click', () => answersModal.classList.add('hidden'));
-  if (dismissAnswersBtn) dismissAnswersBtn.addEventListener('click', () => answersModal.classList.add('hidden'));
-
-  // Accept / Deny Decision Modal
-  let activeSubId = null;
-  let activeDecision = null;
+  let activeSubId = null, activeDecision = null;
   const decisionModal = document.getElementById('decision-modal');
-  const decisionTitle = document.getElementById('decision-title');
-  const decisionNote = document.getElementById('decision-note');
-  const confirmDecisionBtn = document.getElementById('confirm-decision-btn');
-  const cancelDecisionBtn = document.getElementById('cancel-decision-btn');
-
   document.querySelectorAll('.decision-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       activeSubId = btn.getAttribute('data-id');
       activeDecision = btn.getAttribute('data-action');
-      decisionNote.value = '';
-
-      if (activeDecision === 'accepted') {
-        decisionTitle.textContent = 'Accept Application';
-        confirmDecisionBtn.textContent = 'Confirm Acceptance';
-        confirmDecisionBtn.className = 'px-5 py-2.5 rounded-xl text-white text-xs font-bold bg-emerald-500 hover:bg-emerald-600 shadow-md shadow-emerald-500/20';
-      } else {
-        decisionTitle.textContent = 'Deny Application';
-        confirmDecisionBtn.textContent = 'Confirm Rejection';
-        confirmDecisionBtn.className = 'px-5 py-2.5 rounded-xl text-white text-xs font-bold bg-red-500 hover:bg-red-600 shadow-md shadow-red-500/20';
-      }
-
+      document.getElementById('decision-title').textContent = activeDecision === 'accepted' ? 'Accept Application' : 'Deny Application';
+      document.getElementById('confirm-decision-btn').textContent = activeDecision === 'accepted' ? 'Confirm Acceptance' : 'Confirm Denial';
       decisionModal.classList.remove('hidden');
     });
   });
-
-  if (cancelDecisionBtn) cancelDecisionBtn.addEventListener('click', () => decisionModal.classList.add('hidden'));
-
-  if (confirmDecisionBtn) {
-    confirmDecisionBtn.addEventListener('click', async () => {
-      confirmDecisionBtn.disabled = true;
-      confirmDecisionBtn.innerText = 'Processing...';
-
-      try {
-        const res = await fetch(`/api/guilds/${guildId}/applications/submissions/${activeSubId}/status`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            status: activeDecision,
-            note: decisionNote.value
-          })
-        });
-        const data = await res.json();
-        if (data.success) {
-          window.location.reload();
-        } else {
-          alert(data.error || 'Failed to update status');
-          confirmDecisionBtn.disabled = false;
-        }
-      } catch {
-        alert('Network error');
-        confirmDecisionBtn.disabled = false;
-      }
+  document.getElementById('cancel-decision-btn')?.addEventListener('click', () => decisionModal.classList.add('hidden'));
+  document.getElementById('confirm-decision-btn')?.addEventListener('click', async () => {
+    const res = await fetch(`/api/guilds/${guildId}/applications/submissions/${activeSubId}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: activeDecision, note: document.getElementById('decision-note').value })
     });
-  }
+    const data = await res.json();
+    if (data.success) window.location.reload();
+  });
 
-  // Status Filter in table
   document.querySelectorAll('.status-filter-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.status-filter-btn').forEach(b => {
-        b.className = 'status-filter-btn px-3 py-1 rounded-lg font-bold text-slate-400 hover:text-white';
+        b.className = 'status-filter-btn px-2.5 py-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
       });
-      btn.className = 'status-filter-btn px-3 py-1 rounded-lg font-bold bg-blurple text-white';
-
-      const status = btn.getAttribute('data-status');
-      document.querySelectorAll('.sub-row').forEach(row => {
-        if (status === 'all' || row.getAttribute('data-status') === status) {
-          row.style.display = '';
-        } else {
-          row.style.display = 'none';
-        }
+      btn.className = 'status-filter-btn px-2.5 py-1 rounded text-xs font-medium bg-[var(--accent)] text-[var(--accent-contrast)]';
+      const st = btn.getAttribute('data-status');
+      document.querySelectorAll('.sub-row').forEach(r => {
+        r.style.display = (st === 'all' || r.getAttribute('data-status') === st) ? '' : 'none';
       });
     });
   });
 
-  if (window.lucide) window.lucide.createIcons();
+  if (window.refreshIcons) refreshIcons();
 });
 </script>
 

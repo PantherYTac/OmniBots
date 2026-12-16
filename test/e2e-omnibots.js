@@ -347,8 +347,97 @@ async function runIsolatedSetupTests() {
     assert(premRes.text.includes('&#8377;99') && premRes.text.includes('(&#8377;99/month or $1/month)'), `${premPath} must show ₹99/month default with (₹99/month or $1/month)`);
     assert(premRes.text.includes('spotlight-card') && premRes.text.includes('Join Early Access'), `${premPath} must include spotlight cards & Join Early Access CTA`);
     assert(premRes.text.includes('AI Assistant &amp; Smart Commands') && premRes.text.includes('Premium Only'), `${premPath} must showcase AI Assistant & Smart Commands as Premium Only`);
+    assert(premRes.text.includes('Custom Branded Website Forms'), `${premPath} must showcase Custom Branded Website Forms & Applications`);
     assert(premRes.text.includes('Voice Channel Music'), `${premPath} must list Voice Channel Music in comparison/free tier`);
     assert(premRes.text.includes('Soon') && premRes.text.includes('https://bot.aimsetu.com'), `${premPath} must show Soon badge and Aim Setu CTA`);
+  }
+
+  // Test Multi-Channel Forms API + Web Form UI Customizer + Public /apply/:guildId/:formId Portal + Premium Toggle
+  const webFormGuild = 'guild_web_test_1';
+  const saveWebForm = await dispatchHttp(app, 'POST', `/api/guilds/${webFormGuild}/applications/forms`, {
+    headers: { cookie: sessionCookie },
+    body: {
+      id: 'form_web_mod_1',
+      name: 'Web Portal Moderator',
+      description: 'Apply via our branded web portal',
+      submission_mode: 'web',
+      web_theme_config: {
+        accentColor: '#10B981',
+        surfaceStyle: 'glass',
+        pageTheme: 'dark',
+        headline: 'Join Our Moderation Team',
+        submitText: 'Send Application',
+        confirmationMessage: 'Received via Custom Website Form!'
+      },
+      questions: [{ id: 'wq1', prompt: 'Why moderate?', type: 'paragraph', required: true }]
+    }
+  });
+  assert.strictEqual(saveWebForm.status, 200);
+  assert.strictEqual(saveWebForm.json.form.submission_mode, 'web');
+  assert.strictEqual(saveWebForm.json.form.web_theme_config.accentColor, '#10B981');
+
+  // Non-premium guild cannot publish a public Website Form panel
+  const blockedPublish = await dispatchHttp(app, 'POST', `/api/guilds/${webFormGuild}/applications/publish-panel`, {
+    headers: { cookie: sessionCookie },
+    body: { formId: 'form_web_mod_1', channelId: 'chan_1' }
+  });
+  assert.strictEqual(blockedPublish.status, 403);
+  assert.strictEqual(blockedPublish.json.requiresPremium, true);
+
+  // Enable guild Premium Preview toggle
+  const premToggle = await dispatchHttp(app, 'POST', `/api/guilds/${webFormGuild}/premium/toggle`, {
+    headers: { cookie: sessionCookie },
+    body: { enabled: true }
+  });
+  assert.strictEqual(premToggle.status, 200);
+  assert.strictEqual(premToggle.json.isPremium, true);
+
+  // Public web form /apply/:guildId/:formId renders cleanly with custom headline & Discord server branding
+  const publicApplyGet = await dispatchHttp(app, 'GET', `/apply/${webFormGuild}/form_web_mod_1`);
+  assert.strictEqual(publicApplyGet.status, 200);
+  assert(publicApplyGet.text.includes('Join Our Moderation Team'), 'Public web form must render custom headline');
+  assert(publicApplyGet.text.includes('webform-card-glass'), 'Public web form must apply glass card surface style');
+
+  // Public web form submission test using Admin Preview session fallback
+  const publicSubmit = await dispatchHttp(app, 'POST', `/api/public/apply/${webFormGuild}/form_web_mod_1`, {
+    headers: { cookie: sessionCookie },
+    body: { answers: ['I love helping the community!'], testPreview: true }
+  });
+  assert.strictEqual(publicSubmit.status, 200, `Expected 200 on public web submit, got ${publicSubmit.status}: ${publicSubmit.text}`);
+  assert.strictEqual(publicSubmit.json.success, true);
+  assert(publicSubmit.json.confirmationMessage.includes('Received via Custom Website Form'));
+
+  // Test Staff Hierarchy CRUD & Reorder API + staff_role_id
+  const staffApiGuild = 'guild_staff_api_1';
+  const saveStaffBase = await dispatchHttp(app, 'POST', `/api/guilds/${staffApiGuild}/staff/config`, {
+    headers: { cookie: sessionCookie },
+    body: { enabled: true, staffRoleId: 'role_base_staff_1' }
+  });
+  assert.strictEqual(saveStaffBase.status, 200);
+  assert.strictEqual(saveStaffBase.json.config.staffRoleId, 'role_base_staff_1');
+
+  const addHierRes = await dispatchHttp(app, 'POST', `/api/guilds/${staffApiGuild}/staff/hierarchy`, {
+    headers: { cookie: sessionCookie },
+    body: { rankTitle: 'Owner', roleId: 'role_owner_1', hierarchyLevel: 1 }
+  });
+  assert.strictEqual(addHierRes.status, 200);
+  assert.strictEqual(addHierRes.json.hierarchy[0].rankTitle, 'Owner');
+  assert.strictEqual(addHierRes.json.hierarchy[0].hierarchyLevel, 1);
+
+  const secondTierId = addHierRes.json.hierarchy[1]?.id;
+  if (secondTierId) {
+    const moveUpRes = await dispatchHttp(app, 'POST', `/api/guilds/${staffApiGuild}/staff/hierarchy/${secondTierId}/move`, {
+      headers: { cookie: sessionCookie },
+      body: { direction: 'up' }
+    });
+    assert.strictEqual(moveUpRes.status, 200);
+    assert.strictEqual(moveUpRes.json.hierarchy[0].id, secondTierId, 'Moving tier up must re-index hierarchy_level to #1');
+
+    const delTierRes = await dispatchHttp(app, 'DELETE', `/api/guilds/${staffApiGuild}/staff/hierarchy/${secondTierId}`, {
+      headers: { cookie: sessionCookie }
+    });
+    assert.strictEqual(delTierRes.status, 200);
+    assert.strictEqual(delTierRes.json.hierarchy[0].hierarchyLevel, 1, 'Deleting tier must cleanly re-index remaining levels starting at #1');
   }
 
   const vmRes = await dispatchHttp(app, 'GET', '/dashboard/voice-music', { headers: { cookie: sessionCookie } });
@@ -793,7 +882,66 @@ async function runTests() {
     ]
   });
   const staffCmd = require('../bot/commands/staff/staff');
+  const promoteCmd = require('../bot/commands/staff/promote');
+  const demoteCmd = require('../bot/commands/staff/demote');
+  const stafflistCmd = require('../bot/commands/staff/stafflist');
   assert.strictEqual(staffCmd.data.name, 'staff', 'Staff command must register under /staff');
+  assert.strictEqual(promoteCmd.data.name, 'promote', 'Promote command must register under /promote');
+  assert.strictEqual(demoteCmd.data.name, 'demote', 'Demote command must register under /demote');
+  assert.strictEqual(stafflistCmd.data.name, 'stafflist', 'Stafflist command must register under /stafflist');
+
+  // Test staffHierarchy + changeStaffHierarchyRank + role hierarchy position guard
+  await db.staffConfig.set(staffGuildId, { enabled: true, staffRoleId: 'role_base_staff', onLeaveRoleId: 'role_on_leave' });
+  await db.staffHierarchy.replaceAll(staffGuildId, [
+    { id: 't_head', roleId: 'role_head', rankTitle: 'Head Admin', hierarchyLevel: 1 },
+    { id: 't_mod', roleId: 'role_mod', rankTitle: 'Moderator', hierarchyLevel: 2 },
+    { id: 't_trial', roleId: 'role_trial', rankTitle: 'Trial Staff', hierarchyLevel: 3 }
+  ]);
+  const { changeStaffHierarchyRank } = require('../bot/utils/staffManager');
+  const promoRoles = new Set(['role_trial']);
+  const promoMockMember = {
+    id: 'staff_user_promo',
+    user: { id: 'staff_user_promo', tag: 'PromoUser#0001' },
+    roles: {
+      cache: { has: (id) => promoRoles.has(id) },
+      add: async (id) => promoRoles.add(id),
+      remove: async (id) => promoRoles.delete(id)
+    }
+  };
+  const promoMockGuild = {
+    id: staffGuildId,
+    name: 'Staff Guild',
+    roles: {
+      cache: new Map([
+        ['role_base_staff', { id: 'role_base_staff', name: 'Staff', position: 2 }],
+        ['role_trial', { id: 'role_trial', name: 'Trial Staff', position: 3 }],
+        ['role_mod', { id: 'role_mod', name: 'Moderator', position: 4 }],
+        ['role_head', { id: 'role_head', name: 'Head Admin', position: 15 }] // Higher than bot top role position 10
+      ])
+    },
+    channels: { cache: new Map() },
+    members: { me: { roles: { highest: { position: 10 } } } }
+  };
+
+  const promoOk = await changeStaffHierarchyRank({
+    guild: promoMockGuild,
+    actorUser: { id: 'admin_1', tag: 'Admin#0001' },
+    targetMember: promoMockMember,
+    direction: 'promote',
+    reason: 'Great work'
+  });
+  assert.strictEqual(promoOk.ok, true);
+  assert(promoRoles.has('role_mod') && !promoRoles.has('role_trial'), 'Promote must move Trial Staff -> Moderator');
+  assert(promoRoles.has('role_base_staff'), 'Promote must also grant Base Staff Role if absent');
+
+  const promoBlocked = await changeStaffHierarchyRank({
+    guild: promoMockGuild,
+    actorUser: { id: 'admin_1', tag: 'Admin#0001' },
+    targetMember: promoMockMember,
+    direction: 'promote',
+    reason: 'Attempt above bot role'
+  });
+  assert.strictEqual(promoBlocked.ok, false, 'Promote must refuse modifying a role at/above bot highest role position');
 
   const leaveReq = await db.staffLeaves.create({
     guildId: staffGuildId,

@@ -154,10 +154,15 @@ async function createTicketChannel(interaction, category, answers = []) {
       }
     ];
 
-    // Support Roles
-    const supportRoles = Array.isArray(category.supportRoleIds) && category.supportRoleIds.length > 0
-      ? category.supportRoleIds
+    // Support Roles + Base Staff Role (staff_role_id)
+    const staffCfg = await db.staffConfig.get(guild.id).catch(() => null);
+    const baseRoles = Array.isArray(category.supportRoleIds) && category.supportRoleIds.length > 0
+      ? [...category.supportRoleIds]
       : (ticketsConfig.supportRoleId ? [ticketsConfig.supportRoleId] : []);
+    if (staffCfg?.staffRoleId && !baseRoles.includes(staffCfg.staffRoleId)) {
+      baseRoles.push(staffCfg.staffRoleId);
+    }
+    const supportRoles = baseRoles;
 
     for (const roleId of supportRoles) {
       if (guild.roles.cache.has(roleId)) {

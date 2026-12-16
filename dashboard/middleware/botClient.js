@@ -148,13 +148,22 @@ async function getGuildCategories(guildId) {
  */
 async function getGuildRoles(guildId) {
   const client = getClientForGuild(guildId);
+  const toHex = (c) => (c && Number(c) > 0 ? `#${Number(c).toString(16).padStart(6, '0')}` : '#71717A');
+
   if (client?.guilds?.cache) {
     const guild = client.guilds.cache.get(guildId);
     if (guild) {
       return guild.roles.cache
-        .filter(r => r.id !== guild.id)
+        .filter(r => r.id !== guild.id && !r.managed)
         .sort((a, b) => b.position - a.position)
-        .map(r => ({ id: r.id, name: r.name, color: r.color }));
+        .map(r => ({
+          id: r.id,
+          name: r.name,
+          color: r.color,
+          colorHex: toHex(r.color),
+          position: r.position,
+          managed: Boolean(r.managed)
+        }));
     }
   }
 
@@ -163,9 +172,16 @@ async function getGuildRoles(guildId) {
     if (!rest) return [];
     const roles = await rest.get(Routes.guildRoles(guildId), { signal: discordSignal() });
     return roles
-      .filter(r => r.id !== guildId)
+      .filter(r => r.id !== guildId && !r.managed)
       .sort((a, b) => b.position - a.position)
-      .map(r => ({ id: r.id, name: r.name, color: r.color }));
+      .map(r => ({
+        id: r.id,
+        name: r.name,
+        color: r.color,
+        colorHex: toHex(r.color),
+        position: r.position,
+        managed: Boolean(r.managed)
+      }));
   } catch (err) {
     logger.error(`Error fetching roles for guild ${guildId}`, err, 'DASHBOARD_API');
     return [];
@@ -173,7 +189,7 @@ async function getGuildRoles(guildId) {
 }
 
 /**
- * Fetch guild member count and details
+ * Fetch guild member count and details (including high-res iconUrl)
  */
 async function getGuildDetails(guildId) {
   const client = getClientForGuild(guildId);
@@ -184,6 +200,7 @@ async function getGuildDetails(guildId) {
         id: guild.id,
         name: guild.name,
         icon: guild.icon,
+        iconUrl: guild.iconURL ? guild.iconURL({ extension: 'png', size: 256 }) : (guild.icon ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=256` : null),
         memberCount: guild.memberCount
       };
     }
@@ -200,6 +217,7 @@ async function getGuildDetails(guildId) {
       id: g.id,
       name: g.name,
       icon: g.icon,
+      iconUrl: g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=256` : null,
       memberCount: g.approximate_member_count || 0
     };
   } catch {

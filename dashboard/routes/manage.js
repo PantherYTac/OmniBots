@@ -361,15 +361,23 @@ router.get('/:guildId/applications', requireAdminAuth, canManageGuild, async (re
   const roles = await getGuildRoles(guildId);
   const forms = await db.applicationForms.list(guildId);
   const submissions = await db.applicationSubmissions.list(guildId);
+  const guildDetails = (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null)) || req.guild;
+  if (guildDetails && !guildDetails.iconUrl && guildDetails.icon) {
+    guildDetails.iconUrl = `https://cdn.discordapp.com/icons/${guildDetails.id}/${guildDetails.icon}.png?size=256`;
+  }
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const dashboardBaseUrl = (process.env.DASHBOARD_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
   res.render('applications', {
     user: req.session.user,
-    guild: req.guild,
+    guild: guildDetails,
     settings,
     channels,
     roles,
     forms,
     submissions,
+    isPremium,
+    dashboardBaseUrl,
     tab: 'applications'
   });
 });
@@ -401,6 +409,7 @@ async function renderStaffPage(req, res, next) {
     const channels = await getGuildChannels(guildId);
     const roles = await getGuildRoles(guildId);
     const staffCfg = await db.staffConfig.get(guildId);
+    const hierarchyTiers = await db.staffHierarchy.list(guildId);
     const leaves = await db.staffLeaves.list(guildId);
     const shifts = await db.staffShifts.list(guildId, 50);
     const actions = await db.staffActions.list(guildId, 50);
@@ -408,12 +417,15 @@ async function renderStaffPage(req, res, next) {
     const client = getClientForGuild ? getClientForGuild(guildId) : null;
     const liveGuild = client?.guilds?.cache?.get(guildId) || null;
     let rosterTiers = [];
+    let baseStaffMembers = [];
     if (liveGuild) {
       const rosterData = await getGuildStaffRoster(liveGuild);
       rosterTiers = rosterData.rosterTiers;
+      baseStaffMembers = rosterData.baseStaffMembers || [];
     } else {
-      rosterTiers = (staffCfg.hierarchy || []).slice().sort((a, b) => (b.order || 0) - (a.order || 0)).map(t => ({
+      rosterTiers = hierarchyTiers.map(t => ({
         ...t,
+        name: t.rankTitle,
         members: []
       }));
     }
@@ -425,7 +437,9 @@ async function renderStaffPage(req, res, next) {
       channels,
       roles,
       staffCfg,
+      hierarchyTiers,
       rosterTiers,
+      baseStaffMembers,
       leaves,
       shifts,
       actions,

@@ -4,7 +4,7 @@
  * Shift Clock-In/Out, and Promote/Demote/Warn auditing.
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 
@@ -195,10 +195,25 @@ async function processExpiredLeaves(client) {
 }
 
 /**
- * Build live Staff Roster grouped by configured hierarchy tiers
+ * Check whether a guild member holds staff eligibility (Admin/ManageRoles, Base Staff Role, or Hierarchy Tier Role)
+ */
+function hasStaffEligibility(member, staffCfg = null, hierarchyTiers = []) {
+  if (!member) return false;
+  if (member.guild && member.id === member.guild.ownerId) return true;
+  if (member.permissions?.has?.(PermissionsBitField.Flags.Administrator)) return true;
+  if (member.permissions?.has?.(PermissionsBitField.Flags.ManageRoles)) return true;
+  const rolesCache = member.roles?.cache;
+  if (!rolesCache) return false;
+  if (staffCfg?.staffRoleId && rolesCache.has(staffCfg.staffRoleId)) return true;
+  return (hierarchyTiers || []).some(t => t.roleId && rolesCache.has(t.roleId));
+}
+
+/**
+ * Build live Staff Roster grouped by configured hierarchy tiers (Level 1 = Highest -> Lowest)
  */
 async function getGuildStaffRoster(guild) {
   const staffCfg = await db.staffConfig.get(guild.id);
+  const hierList = await db.staffHierarchy.list(guild.id);
   const leaves = await db.staffLeaves.list(guild.id);
   const shifts = await db.staffShifts.list(guild.id, 200);
   const now = Date.now();
@@ -210,7 +225,6 @@ async function getGuildStaffRoster(guild) {
     shifts.filter(s => s.status === 'active').map(s => s.userId)
   );
 
-  // Sum completed shift minutes per user
   const shiftMsMap = new Map();
   for (const s of shifts) {
     if (s.status === 'completed' && s.durationMs) {
@@ -218,7 +232,14 @@ async function getGuildStaffRoster(guild) {
     }
   }
 
-  const tiers = (staffCfg.hierarchy || []).slice().sort((a, b) => (b.order || 0) - (a.order || 0));
+  // Strictly order Highest (#1) -> Lowest (N)
+  const tiers = (hierList.length > 0 ? hierList : (staffCfg.hierarchy || []).map((t, i) => ({
+    id: t.id || `tier_${i + 1}`,
+    rankTitle: t.name || t.rankTitle || `Tier ${i + 1}`,
+    roleId: t.roleId || '',
+    hierarchyLevel: Number(t.hierarchyLevel || t.order || (i + 1))
+  }))).slice().sort((a, b) => (a.hierarchyLevel || 1) - (b.hierarchyLevel || 1));
+
   const seenMembers = new Set();
   const rosterTiers = [];
 
@@ -241,18 +262,148 @@ async function getGuildStaffRoster(guild) {
       }
     }
     rosterTiers.push({
-      ...tier,
+      id: tier.id,
+      name: tier.rankTitle,
+      rankTitle: tier.rankTitle,
+      hierarchyLevel: tier.hierarchyLevel,
+      roleId: tier.roleId,
       members
     });
   }
 
-  return { config: staffCfg, rosterTiers };
+  // Include Base Staff Role members not assigned to a specific tier
+  const baseStaffMembers = [];
+  if (staffCfg.staffRoleId && guild?.roles?.cache?.has(staffCfg.staffRoleId)) {
+    const baseRole = guild.roles.cache.get(staffCfg.staffRoleId);
+    for (const m of baseRole.members.values()) {
+      if (m.user.bot || seenMembers.has(m.id)) continue;
+      seenMembers.add(m.id);
+      baseStaffMembers.push({
+        userId: m.id,
+        username: m.user.username,
+        tag: m.user.tag,
+        avatar: m.user.displayAvatarURL ? m.user.displayAvatarURL({ size: 64 }) : null,
+        onLeave: activeLeaveUserIds.has(m.id) || (staffCfg.onLeaveRoleId && m.roles.cache.has(staffCfg.onLeaveRoleId)),
+        onShift: activeShiftUserIds.has(m.id),
+        totalShiftFormatted: formatElapsedDuration(shiftMsMap.get(m.id) || 0)
+      });
+    }
+  }
+
+  return { config: staffCfg, rosterTiers, baseStaffMembers };
+}
+
+/**
+ * Promote or Demote a member in guild_staff_hierarchy (Level 1 = highest, N = lowest)
+ * Safely checks the bot's highest role position before modifying Discord roles.
+ */
+async function changeStaffHierarchyRank({ guild, actorUser, targetMember, direction = 'promote', reason = 'No reason provided' }) {
+  const staffCfg = await db.staffConfig.get(guild.id);
+  const hierList = await db.staffHierarchy.list(guild.id);
+  const tiers = hierList.slice().sort((a, b) => a.hierarchyLevel - b.hierarchyLevel);
+  const configuredTiers = tiers.filter(t => t.roleId && guild.roles.cache.has(t.roleId));
+
+  if (configuredTiers.length === 0) {
+    return {
+      ok: false,
+      error: 'No hierarchy Discord roles are mapped yet. Configure Staff Hierarchy roles on the dashboard first.'
+    };
+  }
+
+  // Index 0 = Level 1 (Highest rank); larger index = lower rank
+  let currentIdx = -1;
+  for (let i = 0; i < configuredTiers.length; i++) {
+    if (targetMember.roles.cache.has(configuredTiers[i].roleId)) {
+      currentIdx = i;
+      break;
+    }
+  }
+
+  if (direction === 'promote') {
+    if (currentIdx === 0) {
+      return {
+        ok: false,
+        error: `${targetMember.user.tag} is already at the highest configured staff tier (**#${configuredTiers[0].hierarchyLevel} ${configuredTiers[0].rankTitle}**).`
+      };
+    }
+  } else if (currentIdx === -1) {
+    return {
+      ok: false,
+      error: `${targetMember.user.tag} does not currently hold any mapped staff tier role.`
+    };
+  }
+
+  const nextIdx = direction === 'promote'
+    ? (currentIdx === -1 ? configuredTiers.length - 1 : currentIdx - 1)
+    : (currentIdx + 1 >= configuredTiers.length ? -1 : currentIdx + 1);
+
+  const oldTier = currentIdx >= 0 ? configuredTiers[currentIdx] : null;
+  const newTier = nextIdx >= 0 ? configuredTiers[nextIdx] : null;
+
+  // Enforce bot role position safety check
+  const botMember = guild.members.me || (guild.client?.user ? await guild.members.fetch(guild.client.user.id).catch(() => null) : null);
+  const botTopPos = botMember?.roles?.highest?.position ?? Number.MAX_SAFE_INTEGER;
+
+  for (const t of [oldTier, newTier]) {
+    if (!t) continue;
+    const roleObj = guild.roles.cache.get(t.roleId);
+    if (roleObj && roleObj.position >= botTopPos) {
+      return {
+        ok: false,
+        error: `Cannot update role **@${roleObj.name}** because it is at or above my highest role position. Move my bot role higher in Server Settings > Roles.`
+      };
+    }
+  }
+
+  if (oldTier) {
+    await targetMember.roles.remove(oldTier.roleId, `Staff ${direction} by ${actorUser.tag}`).catch(() => {});
+  }
+  if (newTier) {
+    await targetMember.roles.add(newTier.roleId, `Staff ${direction} by ${actorUser.tag}`).catch(() => {});
+  }
+  // Ensure Base Staff Role is granted on promotion if configured and below bot role
+  if (direction === 'promote' && newTier && staffCfg.staffRoleId && guild.roles.cache.has(staffCfg.staffRoleId)) {
+    const baseRole = guild.roles.cache.get(staffCfg.staffRoleId);
+    if (baseRole && baseRole.position < botTopPos && !targetMember.roles.cache.has(baseRole.id)) {
+      await targetMember.roles.add(baseRole.id, `Base staff role granted on promotion`).catch(() => {});
+    }
+  }
+
+  const oldName = oldTier ? `#${oldTier.hierarchyLevel} ${oldTier.rankTitle}` : 'Member';
+  const newName = newTier ? `#${newTier.hierarchyLevel} ${newTier.rankTitle}` : 'Removed from Staff';
+  const actionType = direction === 'promote' ? 'PROMOTE' : 'DEMOTE';
+
+  await db.staffActions.log({
+    guildId: guild.id,
+    actionType,
+    actorId: actorUser.id,
+    actorTag: actorUser.tag,
+    targetId: targetMember.id,
+    targetTag: targetMember.user.tag,
+    oldRole: oldName,
+    newRole: newName,
+    details: reason
+  });
+
+  await postStaffLogEmbed(guild, staffCfg, {
+    title: direction === 'promote' ? 'Staff Member Promoted' : 'Staff Member Demoted',
+    color: direction === 'promote' ? '#10B981' : '#F59E0B',
+    description: `<@${targetMember.id}> (**${targetMember.user.tag}**) moved from **${oldName}** to **${newName}**.`,
+    fields: [
+      { name: 'Executed By', value: `<@${actorUser.id}>`, inline: true },
+      { name: 'Reason', value: reason, inline: false }
+    ]
+  });
+
+  return { ok: true, oldName, newName, oldTier, newTier };
 }
 
 module.exports = {
   formatElapsedDuration,
+  hasStaffEligibility,
   postStaffLogEmbed,
   reviewLeaveRequest,
   processExpiredLeaves,
-  getGuildStaffRoster
+  getGuildStaffRoster,
+  changeStaffHierarchyRank
 };

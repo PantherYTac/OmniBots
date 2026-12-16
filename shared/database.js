@@ -60,6 +60,7 @@ let memoryStore = {
   applicationSubmissions: [],
   oauthConfig: null,
   staffConfig: {},
+  guildStaffHierarchy: {},
   staffLeaves: [],
   staffShifts: [],
   staffActions: [],
@@ -161,6 +162,7 @@ function createDefaultBotSettings() {
 function createDefaultGuildSettings(guildId) {
   return {
     guildId,
+    is_premium: false,
     prefix: '!',
     language: 'en',
     embedColor: '#5865F2',
@@ -484,8 +486,40 @@ async function ensureSqlSchema(driver, conn) {
 
       CREATE TABLE IF NOT EXISTS staff_config (
         guild_id TEXT PRIMARY KEY,
+        staff_role_id TEXT DEFAULT '',
         data TEXT NOT NULL,
         updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS guild_staff_hierarchy (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        role_id TEXT NOT NULL,
+        rank_title TEXT NOT NULL,
+        hierarchy_level INTEGER NOT NULL DEFAULT 1,
+        permissions_json TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_staff_hier_guild ON guild_staff_hierarchy (guild_id, hierarchy_level);
+
+      CREATE TABLE IF NOT EXISTS application_forms (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        submission_mode TEXT NOT NULL DEFAULT 'discord_modal',
+        web_theme_config TEXT NOT NULL DEFAULT '{}',
+        data TEXT NOT NULL,
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS form_submissions (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        form_id TEXT NOT NULL,
+        applicant_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        source TEXT NOT NULL DEFAULT 'discord',
+        data TEXT NOT NULL,
+        created_at INTEGER DEFAULT 0
       );
 
       CREATE TABLE IF NOT EXISTS staff_leaves (
@@ -548,6 +582,20 @@ async function ensureSqlSchema(driver, conn) {
         updated_at INTEGER DEFAULT 0
       );
     `);
+    // Safe additive column migrations for existing SQLite databases
+    try {
+      const scCols = conn.prepare('PRAGMA table_info(staff_config)').all().map(c => c.name);
+      if (!scCols.includes('staff_role_id')) {
+        conn.exec("ALTER TABLE staff_config ADD COLUMN staff_role_id TEXT DEFAULT ''");
+      }
+      const afCols = conn.prepare('PRAGMA table_info(application_forms)').all().map(c => c.name);
+      if (!afCols.includes('submission_mode')) {
+        conn.exec("ALTER TABLE application_forms ADD COLUMN submission_mode TEXT NOT NULL DEFAULT 'discord_modal'");
+      }
+      if (!afCols.includes('web_theme_config')) {
+        conn.exec("ALTER TABLE application_forms ADD COLUMN web_theme_config TEXT NOT NULL DEFAULT '{}'");
+      }
+    } catch {}
   } else if (driver === 'postgres') {
     await conn.query(`
       CREATE TABLE IF NOT EXISTS shared_collections (
@@ -586,8 +634,40 @@ async function ensureSqlSchema(driver, conn) {
 
       CREATE TABLE IF NOT EXISTS staff_config (
         guild_id VARCHAR(64) PRIMARY KEY,
+        staff_role_id VARCHAR(64) DEFAULT '',
         data JSONB NOT NULL,
         updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS guild_staff_hierarchy (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        role_id VARCHAR(64) NOT NULL,
+        rank_title VARCHAR(128) NOT NULL,
+        hierarchy_level INTEGER NOT NULL DEFAULT 1,
+        permissions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_staff_hier_guild ON guild_staff_hierarchy (guild_id, hierarchy_level);
+
+      CREATE TABLE IF NOT EXISTS application_forms (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal',
+        web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+        data JSONB NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS form_submissions (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        form_id VARCHAR(128) NOT NULL,
+        applicant_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL DEFAULT 'pending',
+        source VARCHAR(32) NOT NULL DEFAULT 'discord',
+        data JSONB NOT NULL,
+        created_at BIGINT DEFAULT 0
       );
 
       CREATE TABLE IF NOT EXISTS staff_leaves (
@@ -649,6 +729,10 @@ async function ensureSqlSchema(driver, conn) {
         data JSONB NOT NULL,
         updated_at BIGINT DEFAULT 0
       );
+
+      ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
+      ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
+      ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
   } else if (driver === 'mysql') {
     const statements = [
@@ -684,8 +768,37 @@ async function ensureSqlSchema(driver, conn) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS staff_config (
         guild_id VARCHAR(64) PRIMARY KEY,
+        staff_role_id VARCHAR(64) DEFAULT '',
         data LONGTEXT NOT NULL,
         updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_staff_hierarchy (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        role_id VARCHAR(64) NOT NULL,
+        rank_title VARCHAR(128) NOT NULL,
+        hierarchy_level INT NOT NULL DEFAULT 1,
+        permissions_json LONGTEXT NOT NULL,
+        created_at BIGINT DEFAULT 0,
+        INDEX idx_staff_hier_guild (guild_id, hierarchy_level)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS application_forms (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal',
+        web_theme_config LONGTEXT NOT NULL,
+        data LONGTEXT NOT NULL,
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS form_submissions (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        form_id VARCHAR(128) NOT NULL,
+        applicant_id VARCHAR(64) NOT NULL,
+        status VARCHAR(32) NOT NULL DEFAULT 'pending',
+        source VARCHAR(32) NOT NULL DEFAULT 'discord',
+        data LONGTEXT NOT NULL,
+        created_at BIGINT DEFAULT 0
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
       `CREATE TABLE IF NOT EXISTS staff_leaves (
         id VARCHAR(128) PRIMARY KEY,
@@ -742,6 +855,23 @@ async function ensureSqlSchema(driver, conn) {
     ];
     for (const sql of statements) {
       await conn.query(sql);
+    }
+    // Safe MySQL additive column migrations for pre-existing tables
+    const mysqlAlters = [
+      ['staff_config', 'staff_role_id', "VARCHAR(64) DEFAULT ''"],
+      ['application_forms', 'submission_mode', "VARCHAR(32) NOT NULL DEFAULT 'discord_modal'"],
+      ['application_forms', 'web_theme_config', 'LONGTEXT']
+    ];
+    for (const [tbl, col, colDef] of mysqlAlters) {
+      try {
+        const [cols] = await conn.query(
+          'SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+          [tbl, col]
+        );
+        if (cols && cols[0] && Number(cols[0].cnt) === 0) {
+          await conn.query(`ALTER TABLE ${tbl} ADD COLUMN ${col} ${colDef}`);
+        }
+      } catch {}
     }
   }
 }
@@ -1855,23 +1985,29 @@ const db = {
     }
   },
 
-  // 7d. Staff & Community Application Forms
+  // 7d. Staff & Community Application Forms (DM, Discord Modal Input, Custom Website Form [Premium])
   applicationForms: {
-    async list(guildId, botId = null) {
-      if (dbDriver === 'postgres' && pgPool) {
-        let query = "SELECT data FROM shared_collections WHERE collection_name = 'applicationForms' AND data->>'guildId' = $1";
-        const params = [guildId];
-        if (botId) {
-          query += " AND (data->>'botId' = $2 OR data->>'botId' IS NULL)";
-          params.push(botId);
-        }
-        const res = await pgPool.query(query, params);
-        if (res.rows.length > 0) return res.rows.map(r => r.data);
-      }
-      const list = Object.values(memoryStore.applicationForms || {})
-        .filter(f => f.guildId === guildId && (!botId || !f.botId || f.botId === botId));
+    defaultWebTheme() {
+      return {
+        accentColor: '#6366F1',
+        surfaceStyle: 'elevated', // 'glass' | 'elevated' | 'minimal'
+        pageTheme: 'match', // 'match' | 'dark' | 'light'
+        bannerUrl: '',
+        headline: '',
+        subDescription: '',
+        submitText: 'Submit Application',
+        confirmationMessage: 'Your application has been recorded and sent to our staff review queue.'
+      };
+    },
 
-      if (list.length === 0) {
+    async list(guildId, botId = null) {
+      const items = await colList(
+        'applicationForms',
+        f => f.guildId === guildId && (!botId || !f.botId || f.botId === botId),
+        'applicationForms'
+      );
+
+      if (items.length === 0) {
         const defaultForm = {
           id: `app_mod_${guildId}`,
           formId: `app_mod_${guildId}`,
@@ -1880,10 +2016,12 @@ const db = {
           name: 'Staff Moderator Application',
           description: 'Apply to join our moderation and community support team!',
           isOpen: true,
+          submission_mode: 'discord_modal',
+          web_theme_config: this.defaultWebTheme(),
           panelEmbed: {
-            title: '🛡️ Server Staff Applications',
-            description: 'We are recruiting passionate, mature, and dedicated community moderators!\nClick the **Apply Now** button below to complete your staff application.',
-            color: '#5865F2',
+            title: 'Server Staff Applications',
+            description: 'We are recruiting passionate, mature, and dedicated community moderators.\nClick the **Apply Now** button below to complete your staff application.',
+            color: '#6366F1',
             bannerUrl: '',
             buttonText: 'Apply for Staff'
           },
@@ -1891,11 +2029,11 @@ const db = {
           panelMessageId: null,
           reviewChannelId: '',
           questions: [
-            { id: 'q1', prompt: 'What is your age and timezone?', type: 'short', options: [] },
-            { id: 'q2', prompt: 'Why do you want to become a moderator on this server?', type: 'paragraph', options: [] },
-            { id: 'q3', prompt: 'What previous staff or moderation experience do you have?', type: 'paragraph', options: [] },
-            { id: 'q4', prompt: 'How many hours per week can you actively dedicate to the server?', type: 'short', options: [] },
-            { id: 'q5', prompt: 'How would you handle a member who is being toxic and harassing others?', type: 'paragraph', options: [] }
+            { id: 'q1', prompt: 'What is your age and timezone?', type: 'short', required: true, options: [] },
+            { id: 'q2', prompt: 'Why do you want to become a moderator on this server?', type: 'paragraph', required: true, options: [] },
+            { id: 'q3', prompt: 'What previous staff or moderation experience do you have?', type: 'paragraph', required: true, options: [] },
+            { id: 'q4', prompt: 'How many hours per week can you actively dedicate to the server?', type: 'short', required: true, options: [] },
+            { id: 'q5', prompt: 'How would you handle a member who is being toxic and harassing others?', type: 'paragraph', required: true, options: [] }
           ],
           requiredRoleIds: [],
           blockedRoleIds: [],
@@ -1905,32 +2043,47 @@ const db = {
           acceptRoleIds: [],
           removeRoleIds: [],
           acceptDmEmbed: {
-            title: '🎉 Congratulations! Your Application Was Accepted',
+            title: 'Congratulations! Your Application Was Accepted',
             description: 'We are thrilled to welcome you to our staff team! Please check the staff channels for your onboarding steps.',
-            color: '#57F287'
+            color: '#10B981'
           },
           denyDmEmbed: {
             title: 'Application Update',
             description: 'Thank you for your interest in joining our staff team. Unfortunately, your application has not been accepted at this time.\nYou may re-apply once your cooldown expires.',
-            color: '#ED4245'
+            color: '#EF4444'
           },
           createdAt: Date.now()
         };
         return [defaultForm];
       }
-      return list;
+      return items.map(f => ({
+        submission_mode: 'discord_modal',
+        ...f,
+        web_theme_config: { ...this.defaultWebTheme(), ...(f.web_theme_config || {}) }
+      }));
     },
 
     async get(formId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'applicationForms' AND doc_id = $1", [formId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.applicationForms?.[formId] || null;
+      const f = await colGet('applicationForms', formId, 'applicationForms');
+      if (!f) return null;
+      return {
+        submission_mode: 'discord_modal',
+        ...f,
+        web_theme_config: { ...this.defaultWebTheme(), ...(f.web_theme_config || {}) }
+      };
     },
 
     async save(formId, data) {
       const existing = (await this.get(formId)) || {};
+      const validModes = ['dm', 'discord_modal', 'web'];
+      const rawMode = data.submission_mode || existing.submission_mode || 'discord_modal';
+      const submission_mode = validModes.includes(rawMode) ? rawMode : 'discord_modal';
+      const mergedWebTheme = {
+        ...this.defaultWebTheme(),
+        ...(existing.web_theme_config || {}),
+        ...(data.web_theme_config || {})
+      };
+
       const entry = {
         id: formId,
         formId,
@@ -1939,10 +2092,12 @@ const db = {
         name: data.name || existing.name || 'Staff Application',
         description: data.description !== undefined ? data.description : (existing.description || ''),
         isOpen: data.isOpen !== undefined ? Boolean(data.isOpen) : (existing.isOpen !== undefined ? existing.isOpen : true),
+        submission_mode,
+        web_theme_config: mergedWebTheme,
         panelEmbed: data.panelEmbed || existing.panelEmbed || {
-          title: '🛡️ Server Staff Applications',
+          title: 'Server Staff Applications',
           description: 'Click below to submit an application.',
-          color: '#5865F2',
+          color: '#6366F1',
           buttonText: 'Apply Now'
         },
         panelChannelId: data.panelChannelId || existing.panelChannelId || '',
@@ -1951,83 +2106,78 @@ const db = {
         questions: Array.isArray(data.questions) ? data.questions : (existing.questions || []),
         requiredRoleIds: Array.isArray(data.requiredRoleIds) ? data.requiredRoleIds : (existing.requiredRoleIds || []),
         blockedRoleIds: Array.isArray(data.blockedRoleIds) ? data.blockedRoleIds : (existing.blockedRoleIds || []),
-        minAccountAgeDays: parseInt(data.minAccountAgeDays, 10) || 0,
-        minServerDays: parseInt(data.minServerDays, 10) || 0,
-        reapplyCooldownHours: parseInt(data.reapplyCooldownHours, 10) || 24,
+        minAccountAgeDays: data.minAccountAgeDays !== undefined ? (parseInt(data.minAccountAgeDays, 10) || 0) : (existing.minAccountAgeDays || 0),
+        minServerDays: data.minServerDays !== undefined ? (parseInt(data.minServerDays, 10) || 0) : (existing.minServerDays || 0),
+        reapplyCooldownHours: data.reapplyCooldownHours !== undefined ? (parseInt(data.reapplyCooldownHours, 10) || 0) : (existing.reapplyCooldownHours ?? 24),
         acceptRoleIds: Array.isArray(data.acceptRoleIds) ? data.acceptRoleIds : (existing.acceptRoleIds || []),
         removeRoleIds: Array.isArray(data.removeRoleIds) ? data.removeRoleIds : (existing.removeRoleIds || []),
         acceptDmEmbed: data.acceptDmEmbed || existing.acceptDmEmbed || {
           title: 'Application Accepted',
           description: 'Your application has been accepted!',
-          color: '#57F287'
+          color: '#10B981'
         },
         denyDmEmbed: data.denyDmEmbed || existing.denyDmEmbed || {
           title: 'Application Denied',
           description: 'Thank you for applying. Unfortunately your application was not accepted at this time.',
-          color: '#ED4245'
+          color: '#EF4444'
         },
         createdAt: existing.createdAt || Date.now(),
         updatedAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('applicationForms', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $2, updated_at = NOW()
-        `, [formId, entry]);
-      } else {
-        if (!memoryStore.applicationForms) memoryStore.applicationForms = {};
-        memoryStore.applicationForms[formId] = entry;
-        saveLocalStore();
-      }
+      await colSet('applicationForms', formId, entry, 'applicationForms');
+
+      // Mirror into normalized application_forms SQL table
+      try {
+        const now = entry.updatedAt;
+        if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query(
+            'INSERT INTO application_forms (id, guild_id, submission_mode, web_theme_config, data, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO UPDATE SET submission_mode = $3, web_theme_config = $4, data = $5, updated_at = $6',
+            [formId, entry.guildId || '', entry.submission_mode, entry.web_theme_config, entry, now]
+          );
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query(
+            'INSERT INTO application_forms (id, guild_id, submission_mode, web_theme_config, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE submission_mode = VALUES(submission_mode), web_theme_config = VALUES(web_theme_config), data = VALUES(data), updated_at = VALUES(updated_at)',
+            [formId, entry.guildId || '', entry.submission_mode, JSON.stringify(entry.web_theme_config), JSON.stringify(entry), now]
+          );
+        } else if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare(
+            'INSERT INTO application_forms (id, guild_id, submission_mode, web_theme_config, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET submission_mode = excluded.submission_mode, web_theme_config = excluded.web_theme_config, data = excluded.data, updated_at = excluded.updated_at'
+          ).run(formId, entry.guildId || '', entry.submission_mode, JSON.stringify(entry.web_theme_config), JSON.stringify(entry), now);
+        }
+      } catch {}
+
       return entry;
     },
 
     async delete(formId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'applicationForms' AND doc_id = $1", [formId]);
-      } else {
-        if (memoryStore.applicationForms) delete memoryStore.applicationForms[formId];
-        saveLocalStore();
-      }
+      await colDelete('applicationForms', formId, 'applicationForms');
+      try {
+        if (dbDriver === 'postgres' && pgPool) await pgPool.query('DELETE FROM application_forms WHERE id = $1', [formId]);
+        else if (dbDriver === 'mysql' && mysqlPool) await mysqlPool.query('DELETE FROM application_forms WHERE id = ?', [formId]);
+        else if (dbDriver === 'sqlite' && sqliteDb) sqliteDb.prepare('DELETE FROM application_forms WHERE id = ?').run(formId);
+      } catch {}
       return true;
     }
   },
 
-  // 7e. Application Submissions
+  // 7e. Application Submissions (Discord + Public Website Submissions)
   applicationSubmissions: {
     async list(guildId, formId = null, status = null) {
-      if (dbDriver === 'postgres' && pgPool) {
-        let query = "SELECT data FROM shared_collections WHERE collection_name = 'applicationSubmissions' AND data->>'guildId' = $1";
-        const params = [guildId];
-        if (formId) {
-          query += " AND data->>'formId' = $" + (params.length + 1);
-          params.push(formId);
-        }
-        if (status) {
-          query += " AND data->>'status' = $" + (params.length + 1);
-          params.push(status);
-        }
-        query += " ORDER BY (data->>'createdAt')::bigint DESC";
-        const res = await pgPool.query(query, params);
-        return res.rows.map(r => r.data);
-      }
-      return (memoryStore.applicationSubmissions || [])
-        .filter(s => s.guildId === guildId && (!formId || s.formId === formId) && (!status || s.status === status))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const items = await colList(
+        'applicationSubmissions',
+        s => s.guildId === guildId && (!formId || s.formId === formId) && (!status || s.status === status),
+        'applicationSubmissions'
+      );
+      return items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     },
 
     async get(submissionId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'applicationSubmissions' AND (doc_id = $1 OR data->>'submissionId' = $1)", [submissionId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return (memoryStore.applicationSubmissions || []).find(s => s.id === submissionId || s.submissionId === submissionId) || null;
+      return colGet('applicationSubmissions', submissionId, 'applicationSubmissions');
     },
 
     async create(data) {
-      const submissionId = data.submissionId || `sub_${Date.now()}`;
+      const submissionId = data.submissionId || `sub_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
       const entry = {
         id: submissionId,
         submissionId,
@@ -2038,6 +2188,7 @@ const db = {
         applicantTag: data.applicantTag || 'Unknown#0000',
         applicantAvatar: data.applicantAvatar || '',
         answersJson: data.answersJson || [],
+        source: data.source || 'discord', // 'dm' | 'discord_modal' | 'web' | 'discord'
         status: data.status || 'pending',
         upvotes: Array.isArray(data.upvotes) ? data.upvotes : [],
         downvotes: Array.isArray(data.downvotes) ? data.downvotes : [],
@@ -2050,13 +2201,26 @@ const db = {
         reviewedAt: null
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("INSERT INTO shared_collections (collection_name, doc_id, data, updated_at) VALUES ('applicationSubmissions', $1, $2, NOW())", [submissionId, entry]);
-      } else {
-        if (!Array.isArray(memoryStore.applicationSubmissions)) memoryStore.applicationSubmissions = [];
-        memoryStore.applicationSubmissions.unshift(entry);
-        saveLocalStore();
-      }
+      await colSet('applicationSubmissions', submissionId, entry, 'applicationSubmissions');
+
+      try {
+        if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query(
+            'INSERT INTO form_submissions (id, guild_id, form_id, applicant_id, status, source, data, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO UPDATE SET status = $5, data = $7',
+            [submissionId, entry.guildId, entry.formId, entry.applicantId, entry.status, entry.source, entry, entry.createdAt]
+          );
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query(
+            'INSERT INTO form_submissions (id, guild_id, form_id, applicant_id, status, source, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = VALUES(status), data = VALUES(data)',
+            [submissionId, entry.guildId, entry.formId, entry.applicantId, entry.status, entry.source, JSON.stringify(entry), entry.createdAt]
+          );
+        } else if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare(
+            'INSERT INTO form_submissions (id, guild_id, form_id, applicant_id, status, source, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data'
+          ).run(submissionId, entry.guildId, entry.formId, entry.applicantId, entry.status, entry.source, JSON.stringify(entry), entry.createdAt);
+        }
+      } catch {}
+
       return entry;
     },
 
@@ -2064,28 +2228,26 @@ const db = {
       const current = await this.get(submissionId);
       if (!current) return null;
       const updated = { ...current, ...partial, updatedAt: Date.now() };
-
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("UPDATE shared_collections SET data = $1, updated_at = NOW() WHERE collection_name = 'applicationSubmissions' AND (doc_id = $2 OR data->>'submissionId' = $2)", [updated, submissionId]);
-      } else {
-        const idx = (memoryStore.applicationSubmissions || []).findIndex(s => s.id === submissionId || s.submissionId === submissionId);
-        if (idx >= 0) {
-          memoryStore.applicationSubmissions[idx] = updated;
-          saveLocalStore();
+      await colSet('applicationSubmissions', submissionId, updated, 'applicationSubmissions');
+      try {
+        if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query('UPDATE form_submissions SET status = $1, data = $2 WHERE id = $3', [updated.status, updated, submissionId]);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query('UPDATE form_submissions SET status = ?, data = ? WHERE id = ?', [updated.status, JSON.stringify(updated), submissionId]);
+        } else if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare('UPDATE form_submissions SET status = ?, data = ? WHERE id = ?').run(updated.status, JSON.stringify(updated), submissionId);
         }
-      }
+      } catch {}
       return updated;
     },
 
     async delete(submissionId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'applicationSubmissions' AND (doc_id = $1 OR data->>'submissionId' = $1)", [submissionId]);
-      } else {
-        if (Array.isArray(memoryStore.applicationSubmissions)) {
-          memoryStore.applicationSubmissions = memoryStore.applicationSubmissions.filter(s => s.id !== submissionId && s.submissionId !== submissionId);
-          saveLocalStore();
-        }
-      }
+      await colDelete('applicationSubmissions', submissionId, 'applicationSubmissions');
+      try {
+        if (dbDriver === 'postgres' && pgPool) await pgPool.query('DELETE FROM form_submissions WHERE id = $1', [submissionId]);
+        else if (dbDriver === 'mysql' && mysqlPool) await mysqlPool.query('DELETE FROM form_submissions WHERE id = ?', [submissionId]);
+        else if (dbDriver === 'sqlite' && sqliteDb) sqliteDb.prepare('DELETE FROM form_submissions WHERE id = ?').run(submissionId);
+      } catch {}
       return true;
     }
   },
@@ -3136,18 +3298,19 @@ const db = {
     }
   },
 
-  // 24. Essential Staff Management (Hierarchy, Roster, LOA, Shifts, Audit)
+  // 24. Essential Staff Management (Base Staff Role, Custom Role Hierarchy, Roster, LOA, Shifts, Audit)
   staffConfig: {
     async get(guildId) {
       const def = {
         guildId,
         enabled: true,
+        staffRoleId: '',
         onLeaveRoleId: '',
         logChannelId: '',
         hierarchy: [
-          { id: 'trial_mod', name: 'Trial Mod', order: 1, roleId: '' },
-          { id: 'moderator', name: 'Moderator', order: 2, roleId: '' },
-          { id: 'admin', name: 'Admin', order: 3, roleId: '' }
+          { id: 'admin', name: 'Admin', order: 1, hierarchyLevel: 1, roleId: '' },
+          { id: 'moderator', name: 'Moderator', order: 2, hierarchyLevel: 2, roleId: '' },
+          { id: 'trial_mod', name: 'Trial Mod', order: 3, hierarchyLevel: 3, roleId: '' }
         ],
         updatedAt: Date.now()
       };
@@ -3156,8 +3319,9 @@ const db = {
         return {
           ...def,
           ...existing,
+          staffRoleId: existing.staffRoleId || existing.staff_role_id || '',
           hierarchy: Array.isArray(existing.hierarchy) && existing.hierarchy.length > 0
-            ? existing.hierarchy.sort((a, b) => (a.order || 0) - (b.order || 0))
+            ? existing.hierarchy.sort((a, b) => (a.hierarchyLevel || a.order || 1) - (b.hierarchyLevel || b.order || 1))
             : def.hierarchy
         };
       }
@@ -3170,9 +3334,216 @@ const db = {
         ...current,
         ...data,
         guildId,
+        staffRoleId: data.staffRoleId !== undefined ? String(data.staffRoleId || '').trim() : (current.staffRoleId || ''),
         updatedAt: Date.now()
       };
-      return colSet('staffConfig', guildId, updated, 'staffConfig');
+      await colSet('staffConfig', guildId, updated, 'staffConfig');
+
+      try {
+        if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query(
+            'INSERT INTO staff_config (guild_id, staff_role_id, data, updated_at) VALUES ($1, $2, $3, $4) ON CONFLICT (guild_id) DO UPDATE SET staff_role_id = $2, data = $3, updated_at = $4',
+            [guildId, updated.staffRoleId, updated, updated.updatedAt]
+          );
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query(
+            'INSERT INTO staff_config (guild_id, staff_role_id, data, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE staff_role_id = VALUES(staff_role_id), data = VALUES(data), updated_at = VALUES(updated_at)',
+            [guildId, updated.staffRoleId, JSON.stringify(updated), updated.updatedAt]
+          );
+        } else if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare(
+            'INSERT INTO staff_config (guild_id, staff_role_id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(guild_id) DO UPDATE SET staff_role_id = excluded.staff_role_id, data = excluded.data, updated_at = excluded.updated_at'
+          ).run(guildId, updated.staffRoleId, JSON.stringify(updated), updated.updatedAt);
+        }
+      } catch {}
+
+      return updated;
+    }
+  },
+
+  // 24b. Custom Staff Role Hierarchy (guild_staff_hierarchy SQL table, hierarchy_level 1 = highest)
+  staffHierarchy: {
+    async list(guildId) {
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT id, guild_id, role_id, rank_title, hierarchy_level, permissions_json, created_at FROM guild_staff_hierarchy WHERE guild_id = ? ORDER BY hierarchy_level ASC, created_at ASC').all(guildId);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const r = await pgPool.query('SELECT id, guild_id, role_id, rank_title, hierarchy_level, permissions_json, created_at FROM guild_staff_hierarchy WHERE guild_id = $1 ORDER BY hierarchy_level ASC, created_at ASC', [guildId]);
+          rows = r.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [r] = await mysqlPool.query('SELECT id, guild_id, role_id, rank_title, hierarchy_level, permissions_json, created_at FROM guild_staff_hierarchy WHERE guild_id = ? ORDER BY hierarchy_level ASC, created_at ASC', [guildId]);
+          rows = r || [];
+        } else {
+          rows = (memoryStore.guildStaffHierarchy?.[guildId] || []).slice().sort((a, b) => (a.hierarchy_level || 1) - (b.hierarchy_level || 1));
+        }
+      } catch {}
+
+      if (rows && rows.length > 0) {
+        return rows.map((r, idx) => ({
+          id: r.id,
+          guildId: r.guild_id || r.guildId || guildId,
+          roleId: r.role_id || r.roleId || '',
+          rankTitle: r.rank_title || r.rankTitle || 'Staff',
+          hierarchyLevel: Number(r.hierarchy_level || r.hierarchyLevel || (idx + 1)),
+          permissions: Array.isArray(r.permissions_json) ? r.permissions_json : (Array.isArray(r.permissions) ? r.permissions : (safeParseJson(r.permissions_json, []) || [])),
+          createdAt: Number(r.created_at || r.createdAt || Date.now())
+        })).sort((a, b) => a.hierarchyLevel - b.hierarchyLevel);
+      }
+
+      // Bootstrap seamlessly from existing staffConfig.hierarchy if table is empty
+      const cfg = await db.staffConfig.get(guildId);
+      const seeded = (cfg.hierarchy || []).filter(t => t.roleId || t.name);
+      if (seeded.length > 0) {
+        const mapped = seeded.map((t, idx) => ({
+          id: t.id || `hier_${guildId}_${idx + 1}`,
+          guildId,
+          roleId: t.roleId || '',
+          rankTitle: t.name || `Tier ${idx + 1}`,
+          hierarchyLevel: Number(t.hierarchyLevel || t.order || (idx + 1)),
+          permissions: Array.isArray(t.permissions) ? t.permissions : [],
+          createdAt: Date.now()
+        })).sort((a, b) => a.hierarchyLevel - b.hierarchyLevel);
+        return this.replaceAll(guildId, mapped);
+      }
+      return [];
+    },
+
+    async replaceAll(guildId, items = []) {
+      const normalized = items
+        .slice()
+        .sort((a, b) => Number(a.hierarchyLevel || 999) - Number(b.hierarchyLevel || 999))
+        .map((item, idx) => ({
+          id: item.id || `hier_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 5)}`,
+          guildId,
+          roleId: String(item.roleId || '').trim(),
+          rankTitle: String(item.rankTitle || 'Staff').trim() || 'Staff',
+          hierarchyLevel: idx + 1, // Strict 1..N re-indexing (1 = highest)
+          permissions: Array.isArray(item.permissions) ? item.permissions : [],
+          createdAt: Number(item.createdAt || Date.now())
+        }));
+
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare('DELETE FROM guild_staff_hierarchy WHERE guild_id = ?').run(guildId);
+          const stmt = sqliteDb.prepare('INSERT INTO guild_staff_hierarchy (id, guild_id, role_id, rank_title, hierarchy_level, permissions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+          for (const it of normalized) {
+            stmt.run(it.id, guildId, it.roleId, it.rankTitle, it.hierarchyLevel, JSON.stringify(it.permissions), it.createdAt);
+          }
+        } else if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query('DELETE FROM guild_staff_hierarchy WHERE guild_id = $1', [guildId]);
+          for (const it of normalized) {
+            await pgPool.query(
+              'INSERT INTO guild_staff_hierarchy (id, guild_id, role_id, rank_title, hierarchy_level, permissions_json, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+              [it.id, guildId, it.roleId, it.rankTitle, it.hierarchyLevel, JSON.stringify(it.permissions), it.createdAt]
+            );
+          }
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query('DELETE FROM guild_staff_hierarchy WHERE guild_id = ?', [guildId]);
+          for (const it of normalized) {
+            await mysqlPool.query(
+              'INSERT INTO guild_staff_hierarchy (id, guild_id, role_id, rank_title, hierarchy_level, permissions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [it.id, guildId, it.roleId, it.rankTitle, it.hierarchyLevel, JSON.stringify(it.permissions), it.createdAt]
+            );
+          }
+        }
+      } catch {}
+
+      if (!memoryStore.guildStaffHierarchy) memoryStore.guildStaffHierarchy = {};
+      memoryStore.guildStaffHierarchy[guildId] = normalized.map(it => ({
+        id: it.id,
+        guild_id: guildId,
+        role_id: it.roleId,
+        rank_title: it.rankTitle,
+        hierarchy_level: it.hierarchyLevel,
+        permissions_json: it.permissions,
+        created_at: it.createdAt
+      }));
+      if (dbDriver === 'local') saveLocalStore();
+
+      // Keep staffConfig.hierarchy synchronized
+      await db.staffConfig.set(guildId, {
+        hierarchy: normalized.map(it => ({
+          id: it.id,
+          name: it.rankTitle,
+          roleId: it.roleId,
+          hierarchyLevel: it.hierarchyLevel,
+          order: it.hierarchyLevel,
+          permissions: it.permissions
+        }))
+      });
+
+      return normalized;
+    },
+
+    async add(guildId, { roleId, rankTitle, hierarchyLevel = null, permissions = [] }) {
+      const current = await this.list(guildId);
+      const targetPos = hierarchyLevel != null ? Math.max(1, Math.min(current.length + 1, parseInt(hierarchyLevel, 10) || (current.length + 1))) : (current.length + 1);
+      const created = {
+        id: `hier_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        guildId,
+        roleId: String(roleId || '').trim(),
+        rankTitle: String(rankTitle || 'Staff').trim(),
+        hierarchyLevel: targetPos - 0.5,
+        permissions: Array.isArray(permissions) ? permissions : [],
+        createdAt: Date.now()
+      };
+      return this.replaceAll(guildId, [...current, created]);
+    },
+
+    async update(guildId, id, { roleId, rankTitle, hierarchyLevel, permissions }) {
+      const current = await this.list(guildId);
+      const targetIdx = current.findIndex(t => t.id === id);
+      if (targetIdx === -1) return null;
+
+      const item = { ...current[targetIdx] };
+      if (roleId !== undefined) item.roleId = String(roleId).trim();
+      if (rankTitle !== undefined) item.rankTitle = String(rankTitle).trim() || item.rankTitle;
+      if (Array.isArray(permissions)) item.permissions = permissions;
+
+      const remaining = current.filter(t => t.id !== id);
+      if (hierarchyLevel !== undefined && hierarchyLevel !== null && hierarchyLevel !== '') {
+        const clamped = Math.max(1, Math.min(current.length, parseInt(hierarchyLevel, 10) || item.hierarchyLevel));
+        remaining.splice(clamped - 1, 0, item);
+        return this.replaceAll(guildId, remaining.map((r, i) => ({ ...r, hierarchyLevel: i + 1 })));
+      }
+      remaining.splice(targetIdx, 0, item);
+      return this.replaceAll(guildId, remaining);
+    },
+
+    async move(guildId, id, direction) {
+      const current = await this.list(guildId);
+      const idx = current.findIndex(t => t.id === id);
+      if (idx === -1) return current;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= current.length) return current;
+      const copy = [...current];
+      const temp = copy[idx];
+      copy[idx] = copy[swapIdx];
+      copy[swapIdx] = temp;
+      return this.replaceAll(guildId, copy.map((r, i) => ({ ...r, hierarchyLevel: i + 1 })));
+    },
+
+    async delete(guildId, id) {
+      const current = await this.list(guildId);
+      return this.replaceAll(guildId, current.filter(t => t.id !== id));
+    }
+  },
+
+  // 25. Premium Mode / License Check (ENV OMNIBOTS_PREMIUM=true or Guild is_premium toggle)
+  premiumStatus: {
+    async isActive(guildId = null) {
+      if (String(process.env.OMNIBOTS_PREMIUM || '').toLowerCase() === 'true') {
+        return true;
+      }
+      if (guildId) {
+        const g = await db.guilds.get(guildId).catch(() => null);
+        if (g && (g.is_premium === true || g.isPremium === true)) return true;
+      }
+      return false;
+    },
+    async setGuildPremium(guildId, enabled) {
+      return db.guilds.update(guildId, { is_premium: Boolean(enabled), isPremium: Boolean(enabled) });
     }
   },
 

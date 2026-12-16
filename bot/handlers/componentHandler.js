@@ -26,6 +26,7 @@ const {
 const {
   startApplication,
   handleApplicationModalSubmit,
+  handleModalContinuationButton,
   handleDmInterviewInteraction,
   handleStaffReviewAction,
   handleStaffDecisionModal
@@ -130,6 +131,10 @@ async function handleInteraction(interaction) {
     if (customId.startsWith('app_apply:')) {
       const formId = customId.split(':')[1];
       return startApplication(interaction, formId);
+    }
+
+    if (customId.startsWith('app_modal_next:')) {
+      return handleModalContinuationButton(interaction);
     }
 
     if (customId === 'app_select_position' && interaction.isStringSelectMenu()) {
@@ -392,7 +397,7 @@ async function handleInteraction(interaction) {
     }
 
     // Applications Modals
-    if (customId.startsWith('app_modal:')) {
+    if (customId.startsWith('app_modal:') || customId.startsWith('app_modal_step:')) {
       return handleApplicationModalSubmit(interaction);
     }
     if (customId.startsWith('app_accept_modal:') || customId.startsWith('app_deny_modal:')) {

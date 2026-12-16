@@ -16,8 +16,10 @@ const { db } = require('../../../shared');
 const { parseDuration } = require('../../../shared/utils/helpers');
 const {
   formatElapsedDuration,
+  hasStaffEligibility,
   postStaffLogEmbed,
-  getGuildStaffRoster
+  getGuildStaffRoster,
+  changeStaffHierarchyRank
 } = require('../../utils/staffManager');
 
 module.exports = {
@@ -86,7 +88,7 @@ module.exports = {
 
     // 1. /staff roster
     if (!group && sub === 'roster') {
-      const { rosterTiers } = await getGuildStaffRoster(ctx.guild);
+      const { config, rosterTiers, baseStaffMembers } = await getGuildStaffRoster(ctx.guild);
       const embed = new EmbedBuilder()
         .setTitle(`${ctx.guild.name} — Staff Roster`)
         .setColor('#6366F1')
@@ -96,7 +98,7 @@ module.exports = {
       for (const tier of rosterTiers) {
         if (tier.members.length === 0) {
           embed.addFields({
-            name: `${tier.name} (0)`,
+            name: `#${tier.hierarchyLevel} ${tier.name} (0)`,
             value: tier.roleId ? 'No active members in this tier.' : '*Role not mapped in dashboard.*',
             inline: false
           });
@@ -111,14 +113,35 @@ module.exports = {
           return `- <@${m.userId}> (\`${m.tag}\`)${statusSuffix}`;
         });
         embed.addFields({
-          name: `${tier.name} (${tier.members.length})`,
+          name: `#${tier.hierarchyLevel} ${tier.name} (${tier.members.length})`,
           value: lines.join('\n'),
+          inline: false
+        });
+      }
+
+      if (baseStaffMembers.length > 0 && config.staffRoleId) {
+        totalStaff += baseStaffMembers.length;
+        const baseLines = baseStaffMembers.slice(0, 15).map(m => `- <@${m.userId}> (\`${m.tag}\`)`);
+        embed.addFields({
+          name: `Base Staff Role (${baseStaffMembers.length})`,
+          value: baseLines.join('\n'),
           inline: false
         });
       }
 
       embed.setFooter({ text: `Total Mapped Staff: ${totalStaff}` });
       return ctx.reply({ embeds: [embed] });
+    }
+
+    // Staff LOA & Shifts require staff eligibility (Base Staff Role, Hierarchy Role, or ManageRoles/Admin)
+    if (group === 'leave' || group === 'shift') {
+      const hierList = await db.staffHierarchy.list(ctx.guild.id);
+      if (!hasStaffEligibility(ctx.member, staffCfg, hierList)) {
+        return ctx.reply({
+          content: 'This command is restricted to configured Staff members (holding the Base Staff Role or a Hierarchy Role).',
+          ephemeral: true
+        });
+      }
     }
 
     // 2. /staff leave request <duration> <reason>
@@ -285,85 +308,25 @@ module.exports = {
       ? (ctx.interaction.options.getString('reason') || 'No reason provided')
       : (ctx.args.slice(2).join(' ').trim() || 'No reason provided');
 
-    const tiers = (staffCfg.hierarchy || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
-
     if (sub === 'promote' || sub === 'demote') {
-      const configuredTiers = tiers.filter(t => t.roleId && ctx.guild.roles.cache.has(t.roleId));
-      if (configuredTiers.length === 0) {
-        return ctx.reply({
-          content: 'No hierarchy Discord roles are mapped yet. Configure Staff Hierarchy roles on the dashboard first.',
-          ephemeral: true
-        });
-      }
-
-      // Find highest tier currently held by target
-      let currentIdx = -1;
-      for (let i = configuredTiers.length - 1; i >= 0; i--) {
-        if (targetMember.roles.cache.has(configuredTiers[i].roleId)) {
-          currentIdx = i;
-          break;
-        }
-      }
-
-      const nextIdx = sub === 'promote'
-        ? Math.min(configuredTiers.length - 1, currentIdx + 1)
-        : Math.max(-1, currentIdx - 1);
-
-      if (sub === 'promote' && currentIdx === configuredTiers.length - 1) {
-        return ctx.reply({
-          content: `${targetMember.user.tag} is already at the highest configured staff tier (**${configuredTiers[currentIdx].name}**).`,
-          ephemeral: true
-        });
-      }
-      if (sub === 'demote' && currentIdx === -1) {
-        return ctx.reply({
-          content: `${targetMember.user.tag} does not currently hold any mapped staff tier role.`,
-          ephemeral: true
-        });
-      }
-
-      const oldTier = currentIdx >= 0 ? configuredTiers[currentIdx] : null;
-      const newTier = nextIdx >= 0 ? configuredTiers[nextIdx] : null;
-
-      if (oldTier) {
-        await targetMember.roles.remove(oldTier.roleId, `Staff ${sub} by ${ctx.user.tag}`).catch(() => {});
-      }
-      if (newTier) {
-        await targetMember.roles.add(newTier.roleId, `Staff ${sub} by ${ctx.user.tag}`).catch(() => {});
-      }
-
-      const actionType = sub === 'promote' ? 'PROMOTE' : 'DEMOTE';
-      const oldName = oldTier ? oldTier.name : 'Member';
-      const newName = newTier ? newTier.name : 'Removed from Staff';
-
-      await db.staffActions.log({
-        guildId: ctx.guild.id,
-        actionType,
-        actorId: ctx.user.id,
-        actorTag: ctx.user.tag,
-        targetId: targetMember.id,
-        targetTag: targetMember.user.tag,
-        oldRole: oldName,
-        newRole: newName,
-        details: reason
+      const res = await changeStaffHierarchyRank({
+        guild: ctx.guild,
+        actorUser: ctx.user,
+        targetMember,
+        direction: sub,
+        reason
       });
 
-      await postStaffLogEmbed(ctx.guild, staffCfg, {
-        title: sub === 'promote' ? 'Staff Member Promoted' : 'Staff Member Demoted',
-        color: sub === 'promote' ? '#10B981' : '#F59E0B',
-        description: `<@${targetMember.id}> (**${targetMember.user.tag}**) moved from **${oldName}** to **${newName}**.`,
-        fields: [
-          { name: 'Executed By', value: `<@${ctx.user.id}>`, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        ]
-      });
+      if (!res.ok) {
+        return ctx.reply({ content: res.error, ephemeral: true });
+      }
 
       return ctx.reply({
         embeds: [
           new EmbedBuilder()
             .setTitle(sub === 'promote' ? 'Staff Promotion Recorded' : 'Staff Demotion Recorded')
             .setColor(sub === 'promote' ? '#10B981' : '#F59E0B')
-            .setDescription(`<@${targetMember.id}> updated: **${oldName}** -> **${newName}**\nReason: ${reason}`)
+            .setDescription(`<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`)
             .setTimestamp()
         ]
       });

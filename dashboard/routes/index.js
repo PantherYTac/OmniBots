@@ -6,9 +6,10 @@ const express = require('express');
 const router = express.Router();
 const { db } = require('../../shared');
 const { getLevelProgress } = require('../../shared/utils/helpers');
-const { getGuildDetails } = require('../middleware/botClient');
+const { getGuildDetails, getClientForGuild } = require('../middleware/botClient');
 const { requireAdminAuth } = require('../middleware/auth');
 const { asyncHandler, withTimeout } = require('../middleware/asyncHandler');
+const { REST } = require('discord.js');
 
 // Root Route: Redirects to /setup if not configured, /dashboard if logged in, otherwise /login gate
 router.get('/', asyncHandler(async (req, res) => {
@@ -159,5 +160,148 @@ router.get('/transcript/:ticketId', requireAdminAuth, async (req, res) => {
 
   return res.render('transcript', { ticket });
 });
+
+// Public Branded Website Application / Form Portal (OmniBots Premium Feature)
+async function renderPublicApplicationForm(req, res) {
+  const { guildId, formId } = req.params;
+  let form = await db.applicationForms.get(formId);
+  if (!form) {
+    const list = await db.applicationForms.list(guildId);
+    form = list.find(f => f.id === formId || f.formId === formId) || null;
+  }
+
+  if (!form || form.guildId !== guildId) {
+    return res.status(404).render('error', {
+      status: 404,
+      message: 'Application form not found or no longer exists.',
+      user: req.session?.user || null
+    });
+  }
+
+  const guildDetails = (await withTimeout(getGuildDetails(guildId).catch(() => null), 2500, null)) || {
+    id: guildId,
+    name: 'Discord Community',
+    icon: null,
+    iconUrl: null
+  };
+  if (!guildDetails.iconUrl && guildDetails.icon) {
+    guildDetails.iconUrl = `https://cdn.discordapp.com/icons/${guildDetails.id}/${guildDetails.icon}.png?size=256`;
+  }
+
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const isAdminPreview = req.query.preview === '1' && req.session?.isAdmin === true;
+  const oauth = await db.oauthConfig.get().catch(() => ({}));
+  const applicantUser = req.session?.applicantDiscordUser || null;
+
+  return res.render('public-apply', {
+    form,
+    guild: guildDetails,
+    isPremium,
+    isAdminPreview,
+    isAdminSession: req.session?.isAdmin === true,
+    oauthReady: Boolean(oauth.isConfigured),
+    applicantUser,
+    oauthError: req.query.oauth_error ? String(req.query.oauth_error) : null,
+    returnPath: req.path
+  });
+}
+
+router.get('/apply/:guildId/:formId', asyncHandler(renderPublicApplicationForm));
+router.get('/forms/:guildId/:formId', asyncHandler(renderPublicApplicationForm));
+
+router.post('/api/public/apply/:guildId/:formId', asyncHandler(async (req, res) => {
+  const { guildId, formId } = req.params;
+  let form = await db.applicationForms.get(formId);
+  if (!form) {
+    const list = await db.applicationForms.list(guildId);
+    form = list.find(f => f.id === formId || f.formId === formId) || null;
+  }
+
+  if (!form || form.guildId !== guildId) {
+    return res.status(404).json({ success: false, error: 'Application form not found.' });
+  }
+
+  if (form.isOpen === false) {
+    return res.status(403).json({ success: false, error: 'Applications for this position are currently closed.' });
+  }
+
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const isAdminPreview = req.body?.testPreview === true && req.session?.isAdmin === true;
+
+  if (!isPremium && !isAdminPreview) {
+    return res.status(403).json({
+      success: false,
+      requiresPremium: true,
+      error: 'Custom Website Forms require OmniBots Premium.'
+    });
+  }
+
+  if (form.submission_mode !== 'web' && !isAdminPreview) {
+    return res.status(400).json({
+      success: false,
+      error: 'This form is configured for in-Discord submission rather than a public website form.'
+    });
+  }
+
+  const applicant = req.session?.applicantDiscordUser || (isAdminPreview ? {
+    id: req.session?.user?.id || 'admin_preview',
+    username: req.session?.user?.username || 'AdminPreview',
+    global_name: req.session?.user?.global_name || 'Admin Preview',
+    avatar: req.session?.user?.avatar || null
+  } : null);
+
+  if (!applicant) {
+    return res.status(401).json({
+      success: false,
+      error: 'Please sign in with Discord first to verify your identity before submitting.'
+    });
+  }
+
+  const rawAnswers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+  const questions = form.questions || [];
+  const validatedAnswers = [];
+
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i];
+    const submitted = rawAnswers[i] !== undefined ? String(rawAnswers[i]).trim() : '';
+    const isReq = q.required !== false;
+    if (isReq && !submitted) {
+      return res.status(400).json({
+        success: false,
+        error: `Please provide an answer for Question ${i + 1}: "${q.prompt}"`
+      });
+    }
+    validatedAnswers.push({
+      prompt: q.prompt || `Question ${i + 1}`,
+      answer: submitted
+    });
+  }
+
+  const client = getClientForGuild(guildId);
+  let restClient = null;
+  if (!client) {
+    const bots = await db.managedBots.list().catch(() => []);
+    const activeBot = bots.find(b => b.tokenEncrypted) || bots[0];
+    const { decrypt } = require('../../shared/config');
+    const tok = activeBot?.tokenEncrypted ? decrypt(activeBot.tokenEncrypted) : (process.env.DISCORD_TOKEN || '');
+    if (tok) restClient = new REST({ version: '10', timeout: 8000, retries: 1 }).setToken(tok);
+  }
+
+  const { submitWebApplication } = require('../../bot/handlers/applicationHandler');
+  const submission = await submitWebApplication({
+    guildId,
+    form,
+    discordUser: applicant,
+    answers: validatedAnswers,
+    client,
+    restClient
+  });
+
+  return res.json({
+    success: true,
+    submissionId: submission.submissionId,
+    confirmationMessage: form.web_theme_config?.confirmationMessage || 'Your application has been submitted and sent to staff for review.'
+  });
+}));
 
 module.exports = router;

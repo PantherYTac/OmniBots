@@ -173,16 +173,67 @@ router.get('/auth/discord', requireAdminAuth, async (req, res) => {
   }
 });
 
+// Public Applicant Discord OAuth2 Initiation for /apply/:guildId/:formId
+router.get('/auth/discord/applicant', async (req, res) => {
+  try {
+    const rawReturn = String(req.query.returnTo || '/');
+    const safeReturn = /^\/(apply|forms)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(rawReturn) ? rawReturn : '/';
+    const oauth = await db.oauthConfig.get();
+    const clientId = oauth.clientId;
+    const redirectUri = oauth.redirectUri || process.env.CALLBACK_URL || `${req.protocol}://${req.get('host')}/auth/discord/callback`;
+
+    if (!clientId || !oauth.hasSecret) {
+      return res.redirect(`${safeReturn}${safeReturn.includes('?') ? '&' : '?'}oauth_error=` + encodeURIComponent('Discord OAuth2 credentials (Client ID & Secret) must be configured in Dashboard Settings before public web forms can authenticate applicants.'));
+    }
+
+    req.session.applicantReturnTo = safeReturn;
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'identify',
+      state: `apply:${Buffer.from(safeReturn).toString('base64url')}`,
+      prompt: 'none'
+    });
+
+    return req.session.save(() => {
+      res.redirect(`https://discord.com/oauth2/authorize?${params.toString()}`);
+    });
+  } catch (err) {
+    logger.error('Error starting applicant Discord OAuth flow', err, 'AUTH');
+    return res.redirect('/?error=oauth_failed');
+  }
+});
+
+router.post('/auth/discord/applicant/logout', (req, res) => {
+  const rawReturn = String(req.body?.returnTo || '/');
+  const safeReturn = /^\/(apply|forms)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(rawReturn) ? rawReturn : '/';
+  if (req.session) delete req.session.applicantDiscordUser;
+  return res.redirect(safeReturn);
+});
+
 router.get('/auth/discord/callback', async (req, res) => {
   const code = req.query.code;
   const flowState = String(req.query.state || 'link');
   const isLoginFlow = flowState === 'login';
+  const isApplicantFlow = flowState.startsWith('apply:');
 
-  if (!isLoginFlow && (!req.session || req.session.isAdmin !== true)) {
+  if (!isLoginFlow && !isApplicantFlow && (!req.session || req.session.isAdmin !== true)) {
     return requireAdminAuth(req, res, () => {});
   }
 
+  let applicantReturn = req.session?.applicantReturnTo || '/';
+  if (isApplicantFlow) {
+    try {
+      const decoded = Buffer.from(flowState.slice('apply:'.length), 'base64url').toString('utf8');
+      if (/^\/(apply|forms)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(decoded)) {
+        applicantReturn = decoded;
+      }
+    } catch {}
+  }
+
   if (!code) {
+    if (isApplicantFlow) return res.redirect(`${applicantReturn}?oauth_error=no_code`);
     return res.redirect(isLoginFlow ? '/login?error=no_code' : '/dashboard?error=no_code');
   }
 
@@ -225,6 +276,18 @@ router.get('/auth/discord/callback', async (req, res) => {
       signal: AbortSignal.timeout(8000)
     });
     const discordUser = await userRes.json();
+
+    if (isApplicantFlow) {
+      req.session.applicantDiscordUser = {
+        id: discordUser.id,
+        username: discordUser.username,
+        global_name: discordUser.global_name || discordUser.username,
+        avatar: discordUser.avatar || null
+      };
+      return req.session.save(() => {
+        res.redirect(applicantReturn);
+      });
+    }
 
     const guildsRes = await fetch(`${DISCORD_API_ENDPOINT}/users/@me/guilds`, {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
