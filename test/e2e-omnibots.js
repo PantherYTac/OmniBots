@@ -493,6 +493,87 @@ async function runIsolatedSetupTests() {
     );
     assert(out.includes('xl:col-span-7') && out.includes('xl:col-span-5'), `${tpl} must implement 2-column desktop split-pane layout`);
   }
+
+  const socialViewHtml = ejs.render(
+    fs.readFileSync(path.join(viewsDir, 'social-alerts.ejs'), 'utf8'),
+    {
+      ...mockLocals,
+      alerts: [],
+      isPremium: false,
+      freeLimit: 3,
+      activeCount: 0,
+      platformMeta: require('../modules/socialAlerts').PLATFORM_META,
+      tab: 'social-alerts'
+    },
+    { filename: path.join(viewsDir, 'social-alerts.ejs') }
+  );
+  assert(socialViewHtml.includes('Add Notification Feed') && socialViewHtml.includes('Live Embed Preview'), 'social-alerts.ejs must render feed form and live embed preview');
+
+  // Verify /dashboard/:guildId/social-alerts and Free 3-feed cap vs Premium unlock over Express + SQLite
+  const saGuildId = 'g_social_e2e_1';
+  await db.guilds.update(saGuildId, { guildId: saGuildId, name: 'Social Test Guild', modules: { socialAlerts: true } });
+
+  const saPageRes = await dispatchHttp(app, 'GET', `/dashboard/${saGuildId}/social-alerts`, { headers: { cookie: sessionCookie } });
+  assert.strictEqual(saPageRes.status, 200, `GET /dashboard/:guildId/social-alerts must render 200, got ${saPageRes.status}`);
+  assert(saPageRes.text.includes('Add Notification Feed'), 'Rendered social-alerts page must include Add Notification Feed');
+
+  const createdIds = [];
+  for (let i = 1; i <= 3; i++) {
+    const cr = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/social-alerts`, {
+      headers: { cookie: sessionCookie },
+      body: {
+        platform: i === 1 ? 'youtube' : i === 2 ? 'twitch' : 'kick',
+        creatorIdentifier: `creator_${i}`,
+        targetChannelId: 'ch_ann_1',
+        pingRoleId: 'everyone',
+        alertTypes: 'all',
+        skipSeed: true
+      }
+    });
+    assert.strictEqual(cr.status, 201, `Creating free alert #${i} must return 201, got ${cr.status}: ${cr.text}`);
+    createdIds.push(cr.json.alert.id);
+  }
+
+  const fourthBlocked = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/social-alerts`, {
+    headers: { cookie: sessionCookie },
+    body: {
+      platform: 'rss',
+      creatorIdentifier: 'https://example.com/feed.xml',
+      targetChannelId: 'ch_ann_1',
+      skipSeed: true
+    }
+  });
+  assert.strictEqual(fourthBlocked.status, 403, '4th active feed in Free core must return 403');
+  assert.strictEqual(fourthBlocked.json.requiresPremium, true, '4th feed block must signal requiresPremium: true');
+
+  await db.premiumStatus.setGuildPremium(saGuildId, true);
+  const fourthPremium = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/social-alerts`, {
+    headers: { cookie: sessionCookie },
+    body: {
+      platform: 'rss',
+      creatorIdentifier: 'https://example.com/feed.xml',
+      targetChannelId: 'ch_ann_1',
+      customEmbedColor: '#123456',
+      customBrandTitle: 'VIP Alerts',
+      skipSeed: true
+    }
+  });
+  assert.strictEqual(fourthPremium.status, 201, '4th feed must succeed once OmniBots Premium is enabled');
+  createdIds.push(fourthPremium.json.alert.id);
+
+  const toggleRes = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/social-alerts/${createdIds[0]}/toggle`, {
+    headers: { cookie: sessionCookie },
+    body: { enabled: false }
+  });
+  assert.strictEqual(toggleRes.status, 200);
+  assert.strictEqual(toggleRes.json.alert.enabled, false);
+
+  for (const id of createdIds) {
+    const delRes = await dispatchHttp(app, 'DELETE', `/api/guilds/${saGuildId}/social-alerts/${id}`, {
+      headers: { cookie: sessionCookie }
+    });
+    assert.strictEqual(delRes.status, 200);
+  }
 }
 
 async function runTests() {
@@ -1116,8 +1197,119 @@ async function runTests() {
   }
   console.log('First-Time Setup Wizard, Setup Lock (403) & Account Settings: PASSED');
 
+  // 15. Multi-Platform Social Post & Live Stream Notifications (YouTube, Twitch, Kick, RSS)
+  console.log('\n[15/15] Testing Social Post & Live Stream Notifications Module...');
+  const socialAlertsMod = require('../modules/socialAlerts');
+  const sampleYtXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+      <title>OmniCreator</title>
+      <entry>
+        <id>yt:video:dQw4w9WgXcQ</id>
+        <yt:videoId>dQw4w9WgXcQ</yt:videoId>
+        <title>Launching OmniBots v4 &amp; Social Alerts</title>
+        <link rel="alternate" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"/>
+        <author><name>OmniCreator</name></author>
+        <published>2026-12-01T12:00:00+00:00</published>
+        <media:group><media:description>Automated updates without quota limits.</media:description></media:group>
+      </entry>
+    </feed>`;
+  const ytParsed = socialAlertsMod.parseYouTubeFeedXml(sampleYtXml);
+  assert.strictEqual(ytParsed.item.itemId, 'dQw4w9WgXcQ');
+  assert.strictEqual(ytParsed.item.title, 'Launching OmniBots v4 & Social Alerts');
+  assert.strictEqual(ytParsed.item.thumbnailUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg');
+
+  const sampleRssXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+      <channel>
+        <title>Engineering Changelog</title>
+        <item>
+          <guid>post-2026-12</guid>
+          <title><![CDATA[Release 4.2 Notes]]></title>
+          <link>https://example.com/changelog/4-2</link>
+          <description><![CDATA[<p>Zero dependency social polling is live.</p>]]></description>
+          <media:thumbnail url="https://example.com/thumb.png" />
+        </item>
+      </channel>
+    </rss>`;
+  const rssParsed = socialAlertsMod.parseRssOrAtomXml(sampleRssXml, 'https://example.com/rss');
+  assert.strictEqual(rssParsed.item.itemId, 'post-2026-12');
+  assert.strictEqual(rssParsed.item.title, 'Release 4.2 Notes');
+  assert.strictEqual(rssParsed.item.thumbnailUrl, 'https://example.com/thumb.png');
+
+  const builtYt = socialAlertsMod.buildSocialAlertPayload(
+    {
+      guildId: 'g_social_unit',
+      platform: 'twitch',
+      creatorIdentifier: 'shroud',
+      creatorName: 'Shroud',
+      pingRoleId: '987654321098765432',
+      customMessage: '{creator} started streaming "{title}" on {platform}: {url}',
+      customEmbedColor: '#10B981',
+      customBrandTitle: 'Custom VIP Header'
+    },
+    {
+      itemId: 'stream_99',
+      title: 'Ranked Grind',
+      url: 'https://www.twitch.tv/shroud',
+      author: 'Shroud',
+      category: 'Valorant',
+      isLive: true,
+      thumbnailUrl: 'https://example.com/stream.jpg',
+      publishedAt: new Date().toISOString()
+    },
+    { isPremium: false }
+  );
+  assert(builtYt.content.includes('<@&987654321098765432>'), 'Payload content must include selected role mention');
+  assert(builtYt.content.includes('Shroud started streaming "Ranked Grind" on Twitch: https://www.twitch.tv/shroud'), 'Payload must interpolate variables cleanly');
+  const ytJsonEmbed = builtYt.embeds[0].toJSON();
+  assert.strictEqual(ytJsonEmbed.color, 0x9146FF, 'Free tier must use standard Twitch purple accent #9146FF');
+  const btnJson = builtYt.components[0].toJSON();
+  assert.strictEqual(btnJson.components[0].label, 'Watch Now');
+  assert.strictEqual(btnJson.components[0].url, 'https://www.twitch.tv/shroud');
+
+  const builtPremium = socialAlertsMod.buildSocialAlertPayload(
+    {
+      guildId: 'g_social_unit',
+      platform: 'twitch',
+      creatorIdentifier: 'shroud',
+      creatorName: 'Shroud',
+      customEmbedColor: '#10B981',
+      customBrandTitle: 'Custom VIP Header'
+    },
+    {
+      itemId: 'stream_99',
+      title: 'Ranked Grind',
+      url: 'https://www.twitch.tv/shroud',
+      author: 'Shroud'
+    },
+    { isPremium: true }
+  );
+  assert.strictEqual(builtPremium.embeds[0].toJSON().color, 0x10B981, 'Premium tier must honor customEmbedColor');
+  assert.strictEqual(builtPremium.embeds[0].toJSON().author.name, 'Custom VIP Header', 'Premium tier must honor customBrandTitle');
+
+  // Verify DB socialAlerts CRUD directly
+  const unitAlert = await db.socialAlerts.create({
+    guildId: 'g_social_unit',
+    platform: 'kick',
+    creatorIdentifier: 'xqc',
+    creatorName: 'xQc',
+    targetChannelId: '1122334455',
+    lastItemId: 'kick_seed_1',
+    isLive: false,
+    enabled: true
+  });
+  assert.strictEqual(unitAlert.platform, 'kick');
+  assert.strictEqual(await db.socialAlerts.countEnabled('g_social_unit'), 1);
+  await db.socialAlerts.update(unitAlert.id, { isLive: true, lastItemId: 'kick_seed_2' });
+  const updatedUnitAlert = await db.socialAlerts.get(unitAlert.id);
+  assert.strictEqual(updatedUnitAlert.isLive, true);
+  assert.strictEqual(updatedUnitAlert.lastItemId, 'kick_seed_2');
+  await db.socialAlerts.delete(unitAlert.id);
+  assert.strictEqual(await db.socialAlerts.countEnabled('g_social_unit'), 0);
+  console.log('Social Post & Live Stream Notifications: PASSED');
+
   console.log('\n========================================');
-  console.log('ALL 14 TEST SUITES PASSED FLAWLESSLY!');
+  console.log('ALL 15 TEST SUITES PASSED FLAWLESSLY!');
   console.log('========================================');
 }
 

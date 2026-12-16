@@ -1,0 +1,643 @@
+<%- include('partials/head', { title: `${guild.name} - Social & Live Alerts` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'social-alerts', guild }) %>
+
+<%
+  const textChannels = (channels || []).filter(c => c.type === 0 || c.type === 5);
+  const channelMap = new Map(textChannels.map(c => [c.id, c]));
+  const roleMap = new Map((roles || []).map(r => [r.id, r]));
+  const currentAlerts = Array.isArray(alerts) ? alerts : [];
+  const usedActive = typeof activeCount === 'number' ? activeCount : currentAlerts.filter(a => a.enabled).length;
+  const maxFree = typeof freeLimit === 'number' ? freeLimit : 3;
+  const limitReached = !isPremium && usedActive >= maxFree;
+%>
+
+<main class="lg:pl-60 flex-1 view-enter">
+  <div class="max-w-7xl mx-auto p-6 sm:p-8 space-y-6">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] mb-1">
+          <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+          <span>3-Minute Non-Blocking Poller &middot; Zero Quota Waste</span>
+        </div>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+          <i data-lucide="radio" class="w-5 h-5 text-[var(--accent)]"></i>
+          <span>Social &amp; Live Alerts</span>
+        </h1>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">
+          Post instant Discord notifications for new YouTube uploads, Twitch &amp; Kick live streams, and custom RSS/Atom feeds.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2.5 flex-wrap tabular-nums">
+        <div id="alerts-quota-pill" class="px-3 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs flex items-center gap-2">
+          <i data-lucide="activity" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+          <% if (isPremium) { %>
+            <span class="text-[var(--text-primary)] font-medium"><%= usedActive %> Active</span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)]">Unlimited</span>
+          <% } else { %>
+            <span class="text-[var(--text-primary)] font-medium"><span id="active-feed-count"><%= usedActive %></span> / <%= maxFree %> Active Feeds</span>
+            <a href="/premium" class="text-[10px] font-mono text-[var(--accent)] hover:underline">Upgrade</a>
+          <% } %>
+        </div>
+      </div>
+    </div>
+
+    <% if (!isPremium && limitReached) { %>
+      <div class="surface-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[var(--accent-ring)]">
+        <div class="flex items-start sm:items-center gap-3">
+          <div class="w-8 h-8 rounded-md bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center flex-shrink-0">
+            <i data-lucide="crown" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <div class="text-xs font-semibold text-[var(--text-primary)]">Free core feed limit reached (<%= usedActive %>/<%= maxFree %> active feeds)</div>
+            <div class="text-xs text-[var(--text-secondary)]">Unlock unlimited social alert feeds across all platforms and custom embed branding with OmniBots Premium.</div>
+          </div>
+        </div>
+        <a href="/premium" class="btn-primary text-xs px-3.5 py-2 flex-shrink-0">
+          <span>View OmniBots Premium</span>
+          <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+        </a>
+      </div>
+    <% } %>
+
+    <!-- Add Notification Feed + Live Embed Preview Split Pane -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left: Add Feed Form (7 cols) -->
+      <section class="lg:col-span-7 surface-card p-5 sm:p-6 space-y-5 stagger-item">
+        <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3.5">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+              <i data-lucide="plus-circle" class="w-4 h-4 text-[var(--accent)]"></i>
+              <span>Add Notification Feed</span>
+            </h2>
+            <p class="text-xs text-[var(--text-muted)] mt-0.5">Initial subscription seeds the latest post automatically to prevent channel spam.</p>
+          </div>
+        </div>
+
+        <form id="add-social-alert-form" class="space-y-4">
+          <!-- Platform Selector -->
+          <div>
+            <label class="block text-xs font-medium text-[var(--text-secondary)] mb-2">Platform</label>
+            <input type="hidden" id="alert-platform" name="platform" value="youtube">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="platform-selector">
+              <button type="button" data-platform="youtube" class="platform-pill active flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)] transition-all">
+                <i data-lucide="youtube" class="w-3.5 h-3.5 text-[#FF0000]"></i>
+                <span>YouTube</span>
+              </button>
+              <button type="button" data-platform="twitch" class="platform-pill flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all">
+                <i data-lucide="tv" class="w-3.5 h-3.5 text-[#9146FF]"></i>
+                <span>Twitch</span>
+              </button>
+              <button type="button" data-platform="kick" class="platform-pill flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all">
+                <i data-lucide="radio" class="w-3.5 h-3.5 text-[#53FC18]"></i>
+                <span>Kick</span>
+              </button>
+              <button type="button" data-platform="rss" class="platform-pill flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all">
+                <i data-lucide="rss" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
+                <span>RSS Feed</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="sm:col-span-2">
+              <label for="alert-identifier" id="identifier-label" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+                YouTube Channel Handle, URL, or UC ID
+              </label>
+              <input
+                type="text"
+                id="alert-identifier"
+                name="creatorIdentifier"
+                required
+                placeholder="https://youtube.com/@mkbhd or UC..."
+                class="input-field w-full text-xs font-mono"
+              >
+              <p id="identifier-hint" class="text-[11px] text-[var(--text-muted)] mt-1">
+                Resolves handles to canonical UC Channel IDs and polls public XML feeds with zero API key needed.
+              </p>
+            </div>
+
+            <div>
+              <label for="alert-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Discord Target Channel</label>
+              <select id="alert-channel" name="targetChannelId" required class="input-field w-full text-xs">
+                <option value="">Select channel...</option>
+                <% textChannels.forEach(ch => { %>
+                  <option value="<%= ch.id %>">#<%= ch.name %></option>
+                <% }); %>
+              </select>
+            </div>
+
+            <div>
+              <label for="alert-ping-role" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Optional Ping Role</label>
+              <select id="alert-ping-role" name="pingRoleId" class="input-field w-full text-xs">
+                <option value="">No Role Ping</option>
+                <option value="everyone">@everyone</option>
+                <option value="here">@here</option>
+                <% (roles || []).forEach(role => { %>
+                  <option value="<%= role.id %>">@<%= role.name %></option>
+                <% }); %>
+              </select>
+            </div>
+
+            <div>
+              <label for="alert-filter" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Alert Filter</label>
+              <select id="alert-filter" name="alertTypes" class="input-field w-full text-xs">
+                <option value="all">Uploads &amp; Live Streams</option>
+                <option value="live_only">Live Streams Only</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="alert-creator-label" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Display Name Override (Optional)</label>
+              <input type="text" id="alert-creator-label" name="creatorName" placeholder="Auto-detected from feed" class="input-field w-full text-xs">
+            </div>
+          </div>
+
+          <!-- Custom Message with variable chips -->
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label for="alert-message" class="block text-xs font-medium text-[var(--text-secondary)]">Custom Notification Text</label>
+              <div class="flex items-center gap-1 flex-wrap">
+                <% ['{creator}', '{title}', '{url}', '{platform}'].forEach(token => { %>
+                  <button type="button" data-insert-var="<%= token %>" class="var-chip px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors">
+                    <%= token %>
+                  </button>
+                <% }); %>
+              </div>
+            </div>
+            <textarea
+              id="alert-message"
+              name="customMessage"
+              rows="2"
+              placeholder="**{creator}** just published a new post on {platform}!"
+              class="input-field w-full text-xs"
+            ></textarea>
+          </div>
+
+          <!-- Custom Embed Branding (OmniBots Premium) -->
+          <div class="p-3.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="palette" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span class="text-xs font-medium text-[var(--text-primary)]">Custom Embed Branding</span>
+                <span class="badge-pro font-mono text-[10px]">Premium</span>
+              </div>
+              <% if (!isPremium) { %>
+                <a href="/premium" class="text-[11px] text-[var(--accent)] hover:underline">Unlock in Premium</a>
+              <% } %>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 <%= !isPremium ? 'opacity-50 pointer-events-none' : '' %>">
+              <div>
+                <label for="alert-custom-color" class="block text-[11px] text-[var(--text-muted)] mb-1">Accent Color Hex</label>
+                <input type="text" id="alert-custom-color" name="customEmbedColor" placeholder="#5865F2 (Default: platform)" class="input-field w-full text-xs font-mono" <%= !isPremium ? 'disabled' : '' %>>
+              </div>
+              <div>
+                <label for="alert-custom-brand" class="block text-[11px] text-[var(--text-muted)] mb-1">Custom Brand Header</label>
+                <input type="text" id="alert-custom-brand" name="customBrandTitle" placeholder="<%= guild.name %> Alerts" class="input-field w-full text-xs" <%= !isPremium ? 'disabled' : '' %>>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 pt-1">
+            <span class="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#10B981]"></i>
+              <span>8s request timeout guard enabled</span>
+            </span>
+            <button type="submit" id="add-alert-submit" class="btn-primary text-xs px-4 py-2">
+              <i data-lucide="bell-plus" class="w-3.5 h-3.5"></i>
+              <span>Subscribe Feed</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right: Live Discord Embed Preview (5 cols) -->
+      <aside class="lg:col-span-5 surface-card p-5 sm:p-6 space-y-4 lg:sticky lg:top-20 stagger-item">
+        <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="eye" class="w-4 h-4 text-[var(--accent)]"></i>
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Live Embed Preview</h2>
+          </div>
+          <span id="preview-platform-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">YouTube &middot; #FF0000</span>
+        </div>
+
+        <div class="rounded-md bg-[#1E1F22] border border-[#2B2D31] p-4 space-y-2.5 text-[#DBDEE1]">
+          <div id="preview-ping-message" class="text-xs leading-relaxed break-words">
+            <span class="font-semibold text-[#F2F3F5]">Creator</span> just posted a new update on YouTube!
+          </div>
+
+          <!-- Discord Embed Card -->
+          <div id="preview-embed-box" class="rounded bg-[#2B2D31] border-l-4 p-3.5 space-y-2" style="border-left-color: #FF0000;">
+            <div id="preview-embed-author" class="text-[11px] font-semibold text-[#F2F3F5]">Creator &bull; YouTube</div>
+            <div id="preview-embed-title" class="text-sm font-semibold text-[#00A8FC] hover:underline">
+              How OmniBots Keeps Your Community Updated Automatically
+            </div>
+            <div class="text-xs text-[#B5BAC1]">
+              Sample stream or upload description synced cleanly from feed metadata.
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <div>
+                <div class="text-[10px] uppercase tracking-wide text-[#949BA4] font-semibold">Platform</div>
+                <div id="preview-field-platform" class="text-xs text-[#F2F3F5]">YouTube</div>
+              </div>
+              <div>
+                <div class="text-[10px] uppercase tracking-wide text-[#949BA4] font-semibold">Category</div>
+                <div id="preview-field-category" class="text-xs text-[#F2F3F5]">Video Upload</div>
+              </div>
+            </div>
+            <div class="rounded bg-[#1E1F22] border border-[#3F4147] h-24 flex items-center justify-center text-[11px] font-mono text-[#949BA4] gap-2">
+              <i data-lucide="image" class="w-4 h-4"></i>
+              <span>16:9 Stream / Video Thumbnail</span>
+            </div>
+            <div class="text-[10px] text-[#949BA4] pt-0.5">OmniBots &bull; Social &amp; Live Alerts</div>
+          </div>
+
+          <!-- Watch Now Button -->
+          <div class="pt-0.5">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#4E5058] text-white text-xs font-medium">
+              <span>Watch Now</span>
+              <i data-lucide="external-link" class="w-3 h-3"></i>
+            </span>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Active Notification Feeds Table -->
+    <section class="surface-card overflow-hidden stagger-item">
+      <div class="p-5 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="list-checks" class="w-4 h-4 text-[var(--accent)]"></i>
+            <span>Configured Notification Feeds</span>
+          </h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Monitored automatically every 3 minutes across YouTube, Twitch, Kick, and RSS.</p>
+        </div>
+        <span class="text-xs font-mono text-[var(--text-secondary)] tabular-nums"><%= currentAlerts.length %> total</span>
+      </div>
+
+      <% if (currentAlerts.length === 0) { %>
+        <div class="p-10 text-center space-y-2">
+          <div class="w-10 h-10 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto">
+            <i data-lucide="radio" class="w-5 h-5"></i>
+          </div>
+          <div class="text-sm font-medium text-[var(--text-primary)]">No social alert feeds configured yet</div>
+          <p class="text-xs text-[var(--text-muted)] max-w-md mx-auto">
+            Add your first YouTube channel, Twitch streamer, Kick channel, or RSS blog feed above to begin monitoring.
+          </p>
+        </div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
+                <th class="py-3 px-4 font-medium">Platform &amp; Creator</th>
+                <th class="py-3 px-4 font-medium">Channel &amp; Ping</th>
+                <th class="py-3 px-4 font-medium">Filter</th>
+                <th class="py-3 px-4 font-medium">Status</th>
+                <th class="py-3 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)]" id="social-alerts-tbody">
+              <% currentAlerts.forEach(alert => { %>
+                <%
+                  const pMeta = platformMeta[alert.platform] || platformMeta.youtube;
+                  const ch = channelMap.get(alert.targetChannelId);
+                  const roleObj = roleMap.get(alert.pingRoleId);
+                  const pingDisplay = alert.pingRoleId === 'everyone' ? '@everyone' : alert.pingRoleId === 'here' ? '@here' : (roleObj ? `@${roleObj.name}` : 'None');
+                %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors" data-alert-row="<%= alert.id %>">
+                  <td class="py-3 px-4">
+                    <div class="flex items-center gap-2.5">
+                      <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: <%= pMeta.color %>;"></span>
+                      <div class="min-w-0">
+                        <div class="font-medium text-[var(--text-primary)] truncate"><%= alert.creatorName || alert.creatorIdentifier %></div>
+                        <div class="text-[11px] font-mono text-[var(--text-muted)] truncate max-w-[230px]">
+                          <%= pMeta.name %> &middot; <%= alert.creatorIdentifier %>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="py-3 px-4">
+                    <div class="font-mono text-[var(--text-primary)]">#<%= ch ? ch.name : alert.targetChannelId %></div>
+                    <div class="text-[11px] text-[var(--text-muted)] font-mono"><%= pingDisplay %></div>
+                  </td>
+                  <td class="py-3 px-4">
+                    <span class="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-secondary)]">
+                      <%= alert.alertTypes === 'live_only' ? 'Live Only' : 'Uploads & Live' %>
+                    </span>
+                  </td>
+                  <td class="py-3 px-4">
+                    <% if (!alert.enabled) { %>
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+                        <span class="w-1.5 h-1.5 rounded-full bg-[#71717A]"></span>
+                        <span>Paused</span>
+                      </span>
+                    <% } else if (alert.isLive) { %>
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#EF4444]">
+                        <span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse"></span>
+                        <span>Live Now</span>
+                      </span>
+                    <% } else if (alert.lastError) { %>
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#F59E0B]" title="<%= alert.lastError %>">
+                        <span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B]"></span>
+                        <span>Retrying</span>
+                      </span>
+                    <% } else { %>
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#10B981]">
+                        <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+                        <span>Monitoring</span>
+                      </span>
+                    <% } %>
+                  </td>
+                  <td class="py-3 px-4">
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onclick="testSocialAlert('<%= alert.id %>', this)"
+                        class="btn-secondary text-[11px] px-2.5 py-1.5 inline-flex items-center gap-1"
+                        title="Send Test Notification"
+                      >
+                        <i data-lucide="send" class="w-3 h-3"></i>
+                        <span>Test Notification</span>
+                      </button>
+
+                      <label class="relative inline-flex items-center cursor-pointer" title="Enable / Disable Feed">
+                        <input
+                          type="checkbox"
+                          class="sr-only peer"
+                          <%= alert.enabled ? 'checked' : '' %>
+                          onchange="toggleSocialAlert('<%= alert.id %>', this)"
+                        >
+                        <div class="w-9 h-5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-full peer peer-checked:after:translate-x-4 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+                      </label>
+
+                      <button
+                        type="button"
+                        onclick="deleteSocialAlert('<%= alert.id %>', this)"
+                        class="p-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[#EF4444] hover:border-[#EF4444]/40 transition-colors"
+                        title="Delete Feed"
+                      >
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </section>
+
+  </div>
+</main>
+
+<script>
+  const PLATFORM_CONFIG = {
+    youtube: {
+      name: 'YouTube',
+      color: '#FF0000',
+      label: 'YouTube Channel Handle, URL, or UC ID',
+      placeholder: 'https://youtube.com/@mkbhd or UC...',
+      hint: 'Resolves handles to canonical UC Channel IDs and polls public XML feeds with zero API key needed.',
+      category: 'Video Upload',
+      sampleTitle: 'New Upload from Creator',
+      defaultMsg: '**{creator}** just posted a new video on {platform}!'
+    },
+    twitch: {
+      name: 'Twitch',
+      color: '#9146FF',
+      label: 'Twitch Username or Channel URL',
+      placeholder: 'shroud or https://twitch.tv/shroud',
+      hint: 'Uses optional Twitch Helix credentials or instant public stream status detection.',
+      category: 'Live Stream',
+      sampleTitle: 'Live Stream Started on Twitch',
+      defaultMsg: '**{creator}** just went live on {platform}!'
+    },
+    kick: {
+      name: 'Kick',
+      color: '#53FC18',
+      label: 'Kick Channel Slug or URL',
+      placeholder: 'xqc or https://kick.com/xqc',
+      hint: 'Polls Kick channel v2 API for live stream transitions and categories.',
+      category: 'Live Stream',
+      sampleTitle: 'Live Stream Started on Kick',
+      defaultMsg: '**{creator}** just went live on {platform}!'
+    },
+    rss: {
+      name: 'RSS Feed',
+      color: '#F59E0B',
+      label: 'RSS 2.0 or Atom XML Feed URL',
+      placeholder: 'https://example.com/blog/feed.xml',
+      hint: 'Detects new articles and changelog entries from any standard RSS/Atom feed.',
+      category: 'RSS Post',
+      sampleTitle: 'New Article Published',
+      defaultMsg: '**{creator}** published a new update: {title}'
+    }
+  };
+
+  const guildId = '<%= guild.id %>';
+  const isPremiumGuild = <%= isPremium ? 'true' : 'false' %>;
+
+  function escapePreviewHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function updateSocialPreview() {
+    const platform = document.getElementById('alert-platform').value || 'youtube';
+    const meta = PLATFORM_CONFIG[platform] || PLATFORM_CONFIG.youtube;
+    const rawId = document.getElementById('alert-identifier').value.trim();
+    const overrideName = document.getElementById('alert-creator-label').value.trim();
+    const creator = overrideName || (rawId ? rawId.replace(/^https?:\/\/(www\.)?/, '').slice(0, 32) : 'Creator');
+    const customMsgInput = document.getElementById('alert-message').value.trim();
+    const pingSel = document.getElementById('alert-ping-role');
+    const pingVal = pingSel.value;
+    const pingText = pingSel.selectedOptions[0] ? pingSel.selectedOptions[0].text : '';
+    const filterVal = document.getElementById('alert-filter').value;
+    const customHexEl = document.getElementById('alert-custom-color');
+    const customBrandEl = document.getElementById('alert-custom-brand');
+
+    const activeColor = (isPremiumGuild && customHexEl && /^#[0-9A-Fa-f]{6}$/.test(customHexEl.value.trim()))
+      ? customHexEl.value.trim()
+      : meta.color;
+    const brandAuthor = (isPremiumGuild && customBrandEl && customBrandEl.value.trim())
+      ? customBrandEl.value.trim()
+      : `${creator} • ${meta.name}`;
+
+    let msgText = customMsgInput || meta.defaultMsg;
+    msgText = msgText
+      .replace(/\{creator\}/gi, creator)
+      .replace(/\{title\}/gi, meta.sampleTitle)
+      .replace(/\{url\}/gi, 'https://example.com')
+      .replace(/\{platform\}/gi, meta.name);
+
+    let pingBadge = '';
+    if (pingVal === 'everyone') pingBadge = '<span class="px-1 rounded bg-[#5865F2]/30 text-[#C9CDFB]">@everyone</span> ';
+    else if (pingVal === 'here') pingBadge = '<span class="px-1 rounded bg-[#5865F2]/30 text-[#C9CDFB]">@here</span> ';
+    else if (pingVal) pingBadge = `<span class="px-1 rounded bg-[#5865F2]/30 text-[#C9CDFB]">${escapePreviewHtml(pingText)}</span> `;
+
+    document.getElementById('preview-platform-badge').textContent = `${meta.name} • ${activeColor.toUpperCase()}`;
+    document.getElementById('preview-embed-box').style.borderLeftColor = activeColor;
+    document.getElementById('preview-ping-message').innerHTML = pingBadge + escapePreviewHtml(msgText);
+    document.getElementById('preview-embed-author').textContent = brandAuthor;
+    document.getElementById('preview-embed-title').textContent = meta.sampleTitle;
+    document.getElementById('preview-field-platform').textContent = meta.name;
+    document.getElementById('preview-field-category').textContent = filterVal === 'live_only' ? 'Live Stream' : meta.category;
+  }
+
+  document.querySelectorAll('.platform-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const platform = btn.getAttribute('data-platform');
+      document.getElementById('alert-platform').value = platform;
+
+      document.querySelectorAll('.platform-pill').forEach(b => {
+        b.classList.remove('border-[var(--accent)]', 'bg-[var(--accent-soft)]', 'text-[var(--text-primary)]');
+        b.classList.add('border-[var(--border-subtle)]', 'bg-[var(--bg-elevated)]', 'text-[var(--text-secondary)]');
+      });
+      btn.classList.remove('border-[var(--border-subtle)]', 'bg-[var(--bg-elevated)]', 'text-[var(--text-secondary)]');
+      btn.classList.add('border-[var(--accent)]', 'bg-[var(--accent-soft)]', 'text-[var(--text-primary)]');
+
+      const meta = PLATFORM_CONFIG[platform] || PLATFORM_CONFIG.youtube;
+      document.getElementById('identifier-label').textContent = meta.label;
+      document.getElementById('alert-identifier').placeholder = meta.placeholder;
+      document.getElementById('identifier-hint').textContent = meta.hint;
+      document.getElementById('alert-message').placeholder = meta.defaultMsg;
+      updateSocialPreview();
+    });
+  });
+
+  document.querySelectorAll('[data-insert-var]').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const token = chip.getAttribute('data-insert-var');
+      const textarea = document.getElementById('alert-message');
+      const start = textarea.selectionStart ?? textarea.value.length;
+      const end = textarea.selectionEnd ?? textarea.value.length;
+      textarea.value = textarea.value.slice(0, start) + token + textarea.value.slice(end);
+      textarea.focus();
+      updateSocialPreview();
+    });
+  });
+
+  document.getElementById('add-social-alert-form').addEventListener('input', updateSocialPreview);
+  document.getElementById('add-social-alert-form').addEventListener('change', updateSocialPreview);
+
+  document.getElementById('add-social-alert-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submitBtn = document.getElementById('add-alert-submit');
+    const origHtml = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span>Subscribing...</span>';
+
+    try {
+      const payload = {
+        platform: document.getElementById('alert-platform').value,
+        creatorIdentifier: document.getElementById('alert-identifier').value.trim(),
+        creatorName: document.getElementById('alert-creator-label').value.trim(),
+        targetChannelId: document.getElementById('alert-channel').value,
+        pingRoleId: document.getElementById('alert-ping-role').value,
+        alertTypes: document.getElementById('alert-filter').value,
+        customMessage: document.getElementById('alert-message').value.trim(),
+        customEmbedColor: document.getElementById('alert-custom-color')?.value.trim() || '',
+        customBrandTitle: document.getElementById('alert-custom-brand')?.value.trim() || ''
+      };
+
+      const res = await fetch(`/api/guilds/${guildId}/social-alerts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Could not subscribe feed.', 'error');
+        return;
+      }
+
+      if (window.showToast) showToast(data.message || 'Feed subscribed!', data.warning ? 'info' : 'success');
+      setTimeout(() => window.location.reload(), 450);
+    } catch (err) {
+      if (window.showToast) showToast('Network error saving feed.', 'error');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = origHtml;
+    }
+  });
+
+  async function toggleSocialAlert(alertId, checkbox) {
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/social-alerts/${alertId}/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: checkbox.checked })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        checkbox.checked = !checkbox.checked;
+        if (window.showToast) showToast(data.error || 'Could not update feed status.', 'error');
+        return;
+      }
+      if (window.showToast) showToast(checkbox.checked ? 'Notification feed enabled.' : 'Notification feed paused.', 'success');
+      setTimeout(() => window.location.reload(), 300);
+    } catch {
+      checkbox.checked = !checkbox.checked;
+      if (window.showToast) showToast('Failed toggling feed.', 'error');
+    }
+  }
+
+  async function testSocialAlert(alertId, btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>Sending...</span>';
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/social-alerts/${alertId}/test`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Test notification failed.', 'error');
+      } else if (window.showToast) {
+        showToast(data.message || 'Test notification sent!', 'success');
+      }
+    } catch {
+      if (window.showToast) showToast('Request error dispatching test notification.', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+  }
+
+  async function deleteSocialAlert(alertId, btn) {
+    if (!confirm('Remove this social notification feed?')) return;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/guilds/${guildId}/social-alerts/${alertId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const row = document.querySelector(`[data-alert-row="${alertId}"]`);
+        if (row) row.remove();
+        if (window.showToast) showToast('Notification feed deleted.', 'success');
+        setTimeout(() => window.location.reload(), 300);
+      } else {
+        if (window.showToast) showToast(data.error || 'Delete failed.', 'error');
+        btn.disabled = false;
+      }
+    } catch {
+      if (window.showToast) showToast('Network error deleting feed.', 'error');
+      btn.disabled = false;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    updateSocialPreview();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  });
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

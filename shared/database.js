@@ -66,7 +66,8 @@ let memoryStore = {
   staffActions: [],
   probationConfig: {},
   probationState: {},
-  probationQueue: []
+  probationQueue: [],
+  socialAlerts: []
 };
 
 // Ensure data directories exist
@@ -581,6 +582,28 @@ async function ensureSqlSchema(driver, conn) {
         data TEXT NOT NULL,
         updated_at INTEGER DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS guild_social_alerts (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        creator_identifier TEXT NOT NULL,
+        creator_name TEXT NOT NULL DEFAULT '',
+        target_channel_id TEXT NOT NULL,
+        ping_role_id TEXT NOT NULL DEFAULT '',
+        custom_message TEXT NOT NULL DEFAULT '',
+        alert_types TEXT NOT NULL DEFAULT 'all',
+        last_item_id TEXT NOT NULL DEFAULT '',
+        is_live INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        custom_embed_color TEXT NOT NULL DEFAULT '',
+        custom_brand_title TEXT NOT NULL DEFAULT '',
+        last_checked_at INTEGER DEFAULT 0,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_social_alerts_guild ON guild_social_alerts (guild_id);
+      CREATE INDEX IF NOT EXISTS idx_social_alerts_enabled ON guild_social_alerts (enabled);
     `);
     // Safe additive column migrations for existing SQLite databases
     try {
@@ -730,6 +753,28 @@ async function ensureSqlSchema(driver, conn) {
         updated_at BIGINT DEFAULT 0
       );
 
+      CREATE TABLE IF NOT EXISTS guild_social_alerts (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        platform VARCHAR(32) NOT NULL,
+        creator_identifier VARCHAR(512) NOT NULL,
+        creator_name VARCHAR(256) NOT NULL DEFAULT '',
+        target_channel_id VARCHAR(64) NOT NULL,
+        ping_role_id VARCHAR(64) NOT NULL DEFAULT '',
+        custom_message TEXT NOT NULL DEFAULT '',
+        alert_types VARCHAR(32) NOT NULL DEFAULT 'all',
+        last_item_id VARCHAR(512) NOT NULL DEFAULT '',
+        is_live BOOLEAN NOT NULL DEFAULT FALSE,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        custom_embed_color VARCHAR(16) NOT NULL DEFAULT '',
+        custom_brand_title VARCHAR(128) NOT NULL DEFAULT '',
+        last_checked_at BIGINT DEFAULT 0,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_social_alerts_guild ON guild_social_alerts (guild_id);
+      CREATE INDEX IF NOT EXISTS idx_social_alerts_enabled ON guild_social_alerts (enabled);
+
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -851,6 +896,27 @@ async function ensureSqlSchema(driver, conn) {
         bot_id VARCHAR(128) PRIMARY KEY,
         data LONGTEXT NOT NULL,
         updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_social_alerts (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        platform VARCHAR(32) NOT NULL,
+        creator_identifier VARCHAR(512) NOT NULL,
+        creator_name VARCHAR(256) NOT NULL DEFAULT '',
+        target_channel_id VARCHAR(64) NOT NULL,
+        ping_role_id VARCHAR(64) NOT NULL DEFAULT '',
+        custom_message LONGTEXT NOT NULL,
+        alert_types VARCHAR(32) NOT NULL DEFAULT 'all',
+        last_item_id VARCHAR(512) NOT NULL DEFAULT '',
+        is_live TINYINT(1) NOT NULL DEFAULT 0,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        custom_embed_color VARCHAR(16) NOT NULL DEFAULT '',
+        custom_brand_title VARCHAR(128) NOT NULL DEFAULT '',
+        last_checked_at BIGINT DEFAULT 0,
+        last_error TEXT,
+        created_at BIGINT DEFAULT 0,
+        INDEX idx_social_alerts_guild (guild_id),
+        INDEX idx_social_alerts_enabled (enabled)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -3768,6 +3834,226 @@ const db = {
 
     async delete(id) {
       return colDelete('probationQueue', id, 'probationQueue');
+    }
+  },
+
+  // 26. Multi-Platform Social Post & Live Stream Notifications
+  socialAlerts: {
+    _normalize(row) {
+      if (!row) return null;
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        platform: String(row.platform || 'youtube').toLowerCase(),
+        creatorIdentifier: String(row.creator_identifier ?? row.creatorIdentifier ?? ''),
+        creatorName: String(row.creator_name ?? row.creatorName ?? ''),
+        targetChannelId: String(row.target_channel_id ?? row.targetChannelId ?? ''),
+        pingRoleId: String(row.ping_role_id ?? row.pingRoleId ?? ''),
+        customMessage: String(row.custom_message ?? row.customMessage ?? ''),
+        alertTypes: String(row.alert_types ?? row.alertTypes ?? 'all') === 'live_only' ? 'live_only' : 'all',
+        lastItemId: String(row.last_item_id ?? row.lastItemId ?? ''),
+        isLive: Boolean(Number(row.is_live ?? row.isLive ?? 0) === 1 || row.is_live === true || row.isLive === true),
+        enabled: row.enabled === undefined ? true : Boolean(Number(row.enabled) === 1 || row.enabled === true),
+        customEmbedColor: String(row.custom_embed_color ?? row.customEmbedColor ?? ''),
+        customBrandTitle: String(row.custom_brand_title ?? row.customBrandTitle ?? ''),
+        lastCheckedAt: Number(row.last_checked_at ?? row.lastCheckedAt ?? 0),
+        lastError: String(row.last_error ?? row.lastError ?? ''),
+        createdAt: Number(row.created_at ?? row.createdAt ?? Date.now())
+      };
+    },
+
+    async list(guildId) {
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT * FROM guild_social_alerts WHERE guild_id = ? ORDER BY created_at DESC').all(String(guildId));
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_social_alerts WHERE guild_id = $1 ORDER BY created_at DESC', [String(guildId)]);
+          rows = res.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_social_alerts WHERE guild_id = ? ORDER BY created_at DESC', [String(guildId)]);
+          rows = res || [];
+        } else {
+          rows = (memoryStore.socialAlerts || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
+        }
+      } catch (err) {
+        logger.warn(`socialAlerts.list fallback (${err.message})`, 'DATABASE');
+        rows = (memoryStore.socialAlerts || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
+      }
+      return rows.map(r => this._normalize(r)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+
+    async listAllEnabled() {
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT * FROM guild_social_alerts WHERE enabled = 1 ORDER BY created_at ASC').all();
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_social_alerts WHERE enabled = TRUE ORDER BY created_at ASC');
+          rows = res.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_social_alerts WHERE enabled = 1 ORDER BY created_at ASC');
+          rows = res || [];
+        } else {
+          rows = (memoryStore.socialAlerts || []).filter(r => r.enabled !== false && r.enabled !== 0);
+        }
+      } catch (err) {
+        logger.warn(`socialAlerts.listAllEnabled fallback (${err.message})`, 'DATABASE');
+        rows = (memoryStore.socialAlerts || []).filter(r => r.enabled !== false && r.enabled !== 0);
+      }
+      return rows.map(r => this._normalize(r));
+    },
+
+    async countEnabled(guildId) {
+      const list = await this.list(guildId);
+      return list.filter(a => a.enabled).length;
+    },
+
+    async get(id) {
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          const row = sqliteDb.prepare('SELECT * FROM guild_social_alerts WHERE id = ?').get(String(id));
+          return this._normalize(row);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_social_alerts WHERE id = $1', [String(id)]);
+          return this._normalize(res.rows[0] || null);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_social_alerts WHERE id = ?', [String(id)]);
+          return this._normalize((res && res[0]) || null);
+        }
+      } catch {}
+      const found = (memoryStore.socialAlerts || []).find(r => String(r.id) === String(id));
+      return this._normalize(found || null);
+    },
+
+    async create(record) {
+      const id = record.id || `salert_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const entry = this._normalize({
+        ...record,
+        id,
+        createdAt: record.createdAt || Date.now()
+      });
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO guild_social_alerts (
+            id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
+            ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
+            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
+          entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
+          entry.lastItemId, entry.isLive ? 1 : 0, entry.enabled ? 1 : 0,
+          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+        );
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO guild_social_alerts (
+            id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
+            ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
+            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+        `, [
+          entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
+          entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
+          entry.lastItemId, entry.isLive, entry.enabled,
+          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+        ]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO guild_social_alerts (
+            id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
+            ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
+            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        `, [
+          entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
+          entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
+          entry.lastItemId, entry.isLive ? 1 : 0, entry.enabled ? 1 : 0,
+          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+        ]);
+      }
+
+      if (!memoryStore.socialAlerts) memoryStore.socialAlerts = [];
+      memoryStore.socialAlerts = [
+        entry,
+        ...memoryStore.socialAlerts.filter(r => String(r.id) !== entry.id)
+      ];
+      if (dbDriver === 'local') saveLocalStore();
+      return entry;
+    },
+
+    async update(id, partial) {
+      const current = await this.get(id);
+      if (!current) return null;
+      const merged = this._normalize({ ...current, ...partial, id: current.id, guildId: current.guildId });
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          UPDATE guild_social_alerts SET
+            platform = ?, creator_identifier = ?, creator_name = ?, target_channel_id = ?,
+            ping_role_id = ?, custom_message = ?, alert_types = ?, last_item_id = ?,
+            is_live = ?, enabled = ?, custom_embed_color = ?, custom_brand_title = ?,
+            last_checked_at = ?, last_error = ?
+          WHERE id = ?
+        `).run(
+          merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
+          merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
+          merged.isLive ? 1 : 0, merged.enabled ? 1 : 0, merged.customEmbedColor, merged.customBrandTitle,
+          merged.lastCheckedAt, merged.lastError, merged.id
+        );
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          UPDATE guild_social_alerts SET
+            platform = $1, creator_identifier = $2, creator_name = $3, target_channel_id = $4,
+            ping_role_id = $5, custom_message = $6, alert_types = $7, last_item_id = $8,
+            is_live = $9, enabled = $10, custom_embed_color = $11, custom_brand_title = $12,
+            last_checked_at = $13, last_error = $14
+          WHERE id = $15
+        `, [
+          merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
+          merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
+          merged.isLive, merged.enabled, merged.customEmbedColor, merged.customBrandTitle,
+          merged.lastCheckedAt, merged.lastError, merged.id
+        ]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          UPDATE guild_social_alerts SET
+            platform = ?, creator_identifier = ?, creator_name = ?, target_channel_id = ?,
+            ping_role_id = ?, custom_message = ?, alert_types = ?, last_item_id = ?,
+            is_live = ?, enabled = ?, custom_embed_color = ?, custom_brand_title = ?,
+            last_checked_at = ?, last_error = ?
+          WHERE id = ?
+        `, [
+          merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
+          merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
+          merged.isLive ? 1 : 0, merged.enabled ? 1 : 0, merged.customEmbedColor, merged.customBrandTitle,
+          merged.lastCheckedAt, merged.lastError, merged.id
+        ]);
+      }
+
+      if (!memoryStore.socialAlerts) memoryStore.socialAlerts = [];
+      const idx = memoryStore.socialAlerts.findIndex(r => String(r.id) === String(id));
+      if (idx >= 0) memoryStore.socialAlerts[idx] = merged;
+      else memoryStore.socialAlerts.unshift(merged);
+      if (dbDriver === 'local') saveLocalStore();
+      return merged;
+    },
+
+    async delete(id) {
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('DELETE FROM guild_social_alerts WHERE id = ?').run(String(id));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('DELETE FROM guild_social_alerts WHERE id = $1', [String(id)]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('DELETE FROM guild_social_alerts WHERE id = ?', [String(id)]);
+      }
+      if (memoryStore.socialAlerts) {
+        memoryStore.socialAlerts = memoryStore.socialAlerts.filter(r => String(r.id) !== String(id));
+      }
+      if (dbDriver === 'local') saveLocalStore();
+      return true;
     }
   }
 };

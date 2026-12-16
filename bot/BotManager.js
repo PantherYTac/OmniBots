@@ -18,6 +18,7 @@ const logger = require('../shared/utils/logger');
 const { loadCommands } = require('./handlers/commandHandler');
 const { loadEvents } = require('./handlers/eventHandler');
 const { applySettings } = require('./utils/presenceManager');
+const { startSocialAlertsScheduler } = require('../modules/socialAlerts');
 
 class BotManager {
   constructor() {
@@ -118,6 +119,13 @@ class BotManager {
       }
     } catch (err) {
       logger.error('Error loading managed bots from database', err, 'BOT_MANAGER');
+    }
+
+    // 4. Start 3-minute Social Post & Live Stream Notification Poller
+    try {
+      startSocialAlertsScheduler();
+    } catch (pollErr) {
+      logger.warn(`Could not start Social Alerts scheduler: ${pollErr.message}`, 'BOT_MANAGER');
     }
   }
 

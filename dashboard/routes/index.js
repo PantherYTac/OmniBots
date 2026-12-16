@@ -71,6 +71,12 @@ router.get('/voice-music', requireAdminAuth, (req, res) => {
   return res.redirect('/dashboard/voice-music');
 });
 
+router.get('/social-alerts', requireAdminAuth, (req, res) => {
+  const targetGuild = res.locals.fallbackGuildId;
+  if (targetGuild) return res.redirect(`/dashboard/${targetGuild}/social-alerts`);
+  return res.redirect('/dashboard?notice=' + encodeURIComponent('Select a server to configure Social & Live Stream Notifications.'));
+});
+
 // Unauthenticated Healthcheck Endpoint
 router.get('/health', (req, res) => {
   res.json({

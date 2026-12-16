@@ -1790,4 +1790,231 @@ router.post('/premium/notify', requireAdminAuth, async (req, res) => {
   }
 });
 
+// 26. Multi-Platform Social Post & Live Stream Notifications
+router.get('/guilds/:guildId/social-alerts', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { FREE_ALERT_LIMIT } = require('../../modules/socialAlerts');
+    const guildId = req.params.guildId;
+    const alerts = await db.socialAlerts.list(guildId);
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    const activeCount = alerts.filter(a => a.enabled).length;
+    res.json({
+      success: true,
+      alerts,
+      isPremium,
+      freeLimit: FREE_ALERT_LIMIT,
+      activeCount
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message || 'Failed loading social alerts.' });
+  }
+});
+
+router.post('/guilds/:guildId/social-alerts', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { FREE_ALERT_LIMIT, PLATFORM_META, seedAlertLatestState } = require('../../modules/socialAlerts');
+    const guildId = req.params.guildId;
+    const body = req.body || {};
+    const platform = String(body.platform || '').trim().toLowerCase();
+    const creatorIdentifier = String(body.creatorIdentifier || '').trim();
+    const targetChannelId = String(body.targetChannelId || '').trim();
+    const pingRoleId = String(body.pingRoleId || '').trim();
+    const customMessage = String(body.customMessage || '').trim().slice(0, 1000);
+    const alertTypes = body.alertTypes === 'live_only' ? 'live_only' : 'all';
+
+    if (!PLATFORM_META[platform]) {
+      return res.status(400).json({ success: false, error: 'Select a valid platform (YouTube, Twitch, Kick, or RSS).' });
+    }
+    if (!creatorIdentifier) {
+      return res.status(400).json({ success: false, error: 'Creator handle, channel ID, or feed URL is required.' });
+    }
+    if (!targetChannelId) {
+      return res.status(400).json({ success: false, error: 'Select a Discord target channel.' });
+    }
+
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    const activeCount = await db.socialAlerts.countEnabled(guildId);
+    if (!isPremium && activeCount >= FREE_ALERT_LIMIT) {
+      return res.status(403).json({
+        success: false,
+        requiresPremium: true,
+        error: `Free open-source core allows up to ${FREE_ALERT_LIMIT} active social feeds per server. Upgrade to OmniBots Premium for unlimited feeds and custom embed branding.`
+      });
+    }
+
+    const customEmbedColor = isPremium && /^#[0-9A-Fa-f]{6}$/.test(body.customEmbedColor || '')
+      ? body.customEmbedColor
+      : '';
+    const customBrandTitle = isPremium
+      ? String(body.customBrandTitle || '').trim().slice(0, 120)
+      : '';
+
+    let seed = {
+      resolvedIdentifier: creatorIdentifier,
+      creatorName: String(body.creatorName || '').trim() || creatorIdentifier,
+      lastItemId: '',
+      isLive: false
+    };
+    let seedWarning = '';
+
+    if (body.skipSeed !== true) {
+      try {
+        const fetchedSeed = await seedAlertLatestState({
+          platform,
+          creatorIdentifier,
+          creatorName: seed.creatorName,
+          alertTypes
+        });
+        seed = {
+          resolvedIdentifier: fetchedSeed.resolvedIdentifier || creatorIdentifier,
+          creatorName: fetchedSeed.creatorName || seed.creatorName,
+          lastItemId: fetchedSeed.lastItemId || '',
+          isLive: Boolean(fetchedSeed.isLive)
+        };
+      } catch (seedErr) {
+        seedWarning = seedErr.message || 'Initial feed check failed; the 3-minute poller will retry automatically.';
+      }
+    }
+
+    const created = await db.socialAlerts.create({
+      guildId,
+      platform,
+      creatorIdentifier: seed.resolvedIdentifier,
+      creatorName: seed.creatorName,
+      targetChannelId,
+      pingRoleId,
+      customMessage,
+      alertTypes,
+      lastItemId: seed.lastItemId,
+      isLive: seed.isLive,
+      enabled: true,
+      customEmbedColor,
+      customBrandTitle,
+      lastCheckedAt: Date.now(),
+      lastError: seedWarning
+    });
+
+    const updatedAlerts = await db.socialAlerts.list(guildId);
+    return res.status(201).json({
+      success: true,
+      alert: created,
+      activeCount: updatedAlerts.filter(a => a.enabled).length,
+      freeLimit: FREE_ALERT_LIMIT,
+      isPremium,
+      warning: seedWarning || undefined,
+      message: seed.lastItemId
+        ? `Subscribed cleanly. Seeded latest item to prevent startup spam.`
+        : `Notification feed saved. Polling every 3 minutes.`
+    });
+  } catch (err) {
+    logger.error('Failed creating social alert', err, 'SOCIAL_ALERTS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed creating notification feed.' });
+  }
+});
+
+router.post('/guilds/:guildId/social-alerts/:alertId/toggle', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { FREE_ALERT_LIMIT } = require('../../modules/socialAlerts');
+    const guildId = req.params.guildId;
+    const alert = await db.socialAlerts.get(req.params.alertId);
+    if (!alert || alert.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'Notification feed not found.' });
+    }
+
+    const nextEnabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : !alert.enabled;
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    if (nextEnabled && !alert.enabled && !isPremium) {
+      const activeCount = await db.socialAlerts.countEnabled(guildId);
+      if (activeCount >= FREE_ALERT_LIMIT) {
+        return res.status(403).json({
+          success: false,
+          requiresPremium: true,
+          error: `Free open-source core allows up to ${FREE_ALERT_LIMIT} active feeds per server. Disable another feed or upgrade to OmniBots Premium.`
+        });
+      }
+    }
+
+    const updated = await db.socialAlerts.update(alert.id, { enabled: nextEnabled });
+    const allAlerts = await db.socialAlerts.list(guildId);
+    return res.json({
+      success: true,
+      alert: updated,
+      activeCount: allAlerts.filter(a => a.enabled).length,
+      freeLimit: FREE_ALERT_LIMIT
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed toggling notification feed.' });
+  }
+});
+
+router.post('/guilds/:guildId/social-alerts/:alertId/test', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { fetchLatestFeedState, sendSocialAlertNotification, PLATFORM_META } = require('../../modules/socialAlerts');
+    const guildId = req.params.guildId;
+    const alert = await db.socialAlerts.get(req.params.alertId);
+    if (!alert || alert.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'Notification feed not found.' });
+    }
+
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    let sampleItem = null;
+    try {
+      const latest = await fetchLatestFeedState(alert);
+      if (latest?.item) {
+        sampleItem = latest.item;
+      }
+    } catch {}
+
+    if (!sampleItem) {
+      const meta = PLATFORM_META[alert.platform] || PLATFORM_META.youtube;
+      const fallbackUrl =
+        alert.platform === 'youtube' ? `https://www.youtube.com/channel/${alert.creatorIdentifier}` :
+        alert.platform === 'twitch' ? `https://www.twitch.tv/${alert.creatorIdentifier}` :
+        alert.platform === 'kick' ? `https://kick.com/${alert.creatorIdentifier}` :
+        alert.creatorIdentifier;
+      sampleItem = {
+        itemId: `test_${Date.now()}`,
+        title: `Test ${meta.name} Notification from ${alert.creatorName || alert.creatorIdentifier}`,
+        url: /^https?:\/\//i.test(fallbackUrl) ? fallbackUrl : 'https://discord.com',
+        author: alert.creatorName || alert.creatorIdentifier,
+        thumbnailUrl: '',
+        avatarUrl: '',
+        category: alert.alertTypes === 'live_only' ? 'Live Stream' : 'Latest Update',
+        isLive: alert.platform === 'twitch' || alert.platform === 'kick',
+        summary: 'Sample social alert preview dispatched from the OmniBots dashboard.',
+        publishedAt: new Date().toISOString()
+      };
+    }
+
+    const delivery = await sendSocialAlertNotification(alert, sampleItem, { isTest: true, isPremium });
+    return res.json({
+      success: true,
+      transport: delivery.transport,
+      message: `Test notification sent to <#${alert.targetChannelId}> (${delivery.transport}).`
+    });
+  } catch (err) {
+    return res.status(502).json({ success: false, error: err.message || 'Could not dispatch test notification.' });
+  }
+});
+
+router.delete('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { FREE_ALERT_LIMIT } = require('../../modules/socialAlerts');
+    const guildId = req.params.guildId;
+    const alert = await db.socialAlerts.get(req.params.alertId);
+    if (!alert || alert.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'Notification feed not found.' });
+    }
+    await db.socialAlerts.delete(alert.id);
+    const remaining = await db.socialAlerts.list(guildId);
+    return res.json({
+      success: true,
+      activeCount: remaining.filter(a => a.enabled).length,
+      freeLimit: FREE_ALERT_LIMIT
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting notification feed.' });
+  }
+});
+
 module.exports = router;

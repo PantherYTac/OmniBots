@@ -492,4 +492,30 @@ router.get('/:guildId/voice-music', requireAdminAuth, canManageGuild, asyncHandl
   });
 }));
 
+// 14. Multi-Platform Social Post & Live Stream Notifications
+router.get('/:guildId/social-alerts', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const { FREE_ALERT_LIMIT, PLATFORM_META } = require('../../modules/socialAlerts');
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const roles = await getGuildRoles(guildId);
+  const alerts = await db.socialAlerts.list(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const activeCount = alerts.filter(a => a.enabled).length;
+
+  res.render('social-alerts', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    roles,
+    alerts,
+    isPremium,
+    freeLimit: FREE_ALERT_LIMIT,
+    activeCount,
+    platformMeta: PLATFORM_META,
+    tab: 'social-alerts'
+  });
+}));
+
 module.exports = router;
