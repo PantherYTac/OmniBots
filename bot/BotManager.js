@@ -121,11 +121,16 @@ class BotManager {
       logger.error('Error loading managed bots from database', err, 'BOT_MANAGER');
     }
 
-    // 4. Start 3-minute Social Post & Live Stream Notification Poller
-    try {
-      startSocialAlertsScheduler();
-    } catch (pollErr) {
-      logger.warn(`Could not start Social Alerts scheduler: ${pollErr.message}`, 'BOT_MANAGER');
+    // 4. Start 3-minute Social Post & Live Stream Notification Poller in background after boot
+    const pollerDelay = setTimeout(() => {
+      try {
+        startSocialAlertsScheduler();
+      } catch (pollErr) {
+        logger.warn(`Could not start Social Alerts scheduler: ${pollErr.message}`, 'BOT_MANAGER');
+      }
+    }, 5000);
+    if (typeof pollerDelay.unref === 'function') {
+      pollerDelay.unref();
     }
   }
 

@@ -32,12 +32,31 @@ const app = express();
 // Trust reverse proxy for Hostinger, Nginx, Cloudflare, LiteSpeed & all SSL proxies
 app.set('trust proxy', 1);
 
-// Immediate Lightweight Healthcheck (Zero Middleware / Zero Database / Zero Discord API call)
+// Immediate Lightweight Healthcheck (Zero Middleware / Zero Session / Zero Database / Zero Discord API call)
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
-    uptime: Math.floor(process.uptime())
+    uptime: process.uptime()
   });
+});
+
+// Synchronous Base Locals (ensures error/504 views always have theme tokens even if session/DB stalls)
+app.use((req, res, next) => {
+  const inst = instanceSettings.getInstanceSettings();
+  res.locals.user = null;
+  res.locals.isAdmin = false;
+  res.locals.currentPath = req.path;
+  res.locals.panelName = inst.branding.dashboardTitle || setupState.getPanelName();
+  res.locals.botDisplayName = inst.branding.botDisplayName || 'OmniBots';
+  res.locals.customLogoUrl = inst.branding.logoUrl || '';
+  res.locals.themeConfig = instanceSettings.getThemeViewContext();
+  res.locals.aimSetuUrl = 'https://bot.aimsetu.com';
+  res.locals.fleetBots = [];
+  res.locals.fleetGuilds = [];
+  res.locals.selectedBotId = 'primary';
+  res.locals.selectedBot = null;
+  res.locals.fallbackGuildId = '';
+  next();
 });
 
 // Global Request Timeout Middleware (15s cap prevents LiteSpeed/lsnode connection hangs)
@@ -55,11 +74,15 @@ app.use((req, res, next) => {
         error: 'Upstream request timed out. Please try again cleanly.'
       });
     }
-    return res.status(504).render('error', {
-      status: 504,
-      message: 'The request took too long to complete while waiting for an upstream service. Please refresh to continue.',
-      user: req.session?.user || null
-    });
+    try {
+      return res.status(504).render('error', {
+        status: 504,
+        message: 'The request took too long to complete while waiting for an upstream service. Please refresh to continue.',
+        user: req.session?.user || null
+      });
+    } catch {
+      return res.status(504).send('<h1>504 Gateway Timeout</h1><p>The request timed out. Please refresh to continue.</p>');
+    }
   }, timeoutMs);
   if (timer.unref) timer.unref();
 
@@ -129,14 +152,16 @@ app.use(async (req, res, next) => {
     if (req.session?.isAdmin === true) {
       const { botManager } = require('../bot/BotManager');
       const { getBotGuilds } = require('./middleware/botClient');
-      const bots = await withTimeout(botManager.listBots().catch(() => []), 2000, []);
+      const [bots, guilds] = await Promise.all([
+        withTimeout(botManager.listBots().catch(() => []), 2000, []),
+        withTimeout(getBotGuilds().catch(() => []), 2000, [])
+      ]);
       res.locals.fleetBots = bots;
       res.locals.selectedBot = bots.find(b => b.id === res.locals.selectedBotId) || bots[0] || null;
       if (res.locals.selectedBot) {
         res.locals.selectedBotId = res.locals.selectedBot.id;
       }
 
-      const guilds = await withTimeout(getBotGuilds().catch(() => []), 2500, []);
       res.locals.fleetGuilds = guilds;
       if (guilds.length > 0) {
         res.locals.fallbackGuildId = guilds[0].id;
@@ -232,8 +257,13 @@ async function startDashboard(options = {}) {
   }
 }
 
-// Auto-start if executed directly (e.g. node dashboard/server.js)
-if (require.main === module) {
+// Auto-start if executed directly (node dashboard/server.js) or loaded by Hostinger LiteSpeed (lsnode)
+const isLiteSpeedEntry = Boolean(
+  process.env.LSNODE ||
+  process.env.PASSENGER_BASE_URI ||
+  typeof globalThis.PhusionPassenger !== 'undefined'
+);
+if (require.main === module || isLiteSpeedEntry) {
   const runDash = process.env.RUN_DASHBOARD !== 'false';
   if (runDash) {
     startDashboard();

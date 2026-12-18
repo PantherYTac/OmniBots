@@ -973,7 +973,9 @@ async function testDatabaseConnection(opts = {}) {
       const { Pool } = require('pg');
       testPool = new Pool({
         connectionString: dbUrl,
-        connectionTimeoutMillis: 6000,
+        connectionTimeoutMillis: 5000,
+        query_timeout: 5000,
+        max: 5,
         ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
       });
       const client = await testPool.connect();
@@ -993,7 +995,10 @@ async function testDatabaseConnection(opts = {}) {
       const mysql = require('mysql2/promise');
       testPool = mysql.createPool({
         uri: dbUrl,
-        connectTimeout: 6000
+        connectTimeout: 5000,
+        waitForConnections: true,
+        connectionLimit: 5,
+        enableKeepAlive: true
       });
       await testPool.query('SELECT 1');
       return { ok: true, driver: 'mysql', message: 'Connected successfully to MySQL / MariaDB.' };
@@ -1117,8 +1122,9 @@ async function inspectDatabaseConnection(opts = {}) {
         const { Pool } = require('pg');
         pgPoolTmp = new Pool({
           connectionString: dbUrl,
-          connectionTimeoutMillis: 6000,
-          query_timeout: 6000,
+          connectionTimeoutMillis: 5000,
+          query_timeout: 5000,
+          max: 5,
           ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
         });
         pgClient = await pgPoolTmp.connect();
@@ -1126,7 +1132,13 @@ async function inspectDatabaseConnection(opts = {}) {
       } else if (driver === 'mysql' || dbUrl.startsWith('mysql://')) {
         connType = 'mysql';
         const mysql = require('mysql2/promise');
-        mysqlPoolTmp = mysql.createPool({ uri: dbUrl, connectTimeout: 6000 });
+        mysqlPoolTmp = mysql.createPool({
+          uri: dbUrl,
+          connectTimeout: 5000,
+          waitForConnections: true,
+          connectionLimit: 5,
+          enableKeepAlive: true
+        });
         await ensureSqlSchema('mysql', mysqlPoolTmp);
       } else {
         return { ok: false, driver, error: `Unsupported database driver: ${driver}` };
@@ -1323,43 +1335,59 @@ async function initDatabase(overrideUrl = null) {
         const { Pool } = require('pg');
         pgPool = new Pool({
           connectionString: dbUrl,
-          connectionTimeoutMillis: 8000,
-          query_timeout: 8000,
+          connectionTimeoutMillis: 5000,
+          query_timeout: 5000,
+          max: 5,
           ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
         });
-        const client = await pgPool.connect();
-        await ensureSqlSchema('postgres', client);
-        client.release();
+        await Promise.race([
+          (async () => {
+            const client = await pgPool.connect();
+            try {
+              await ensureSqlSchema('postgres', client);
+            } finally {
+              client.release();
+            }
+          })(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('PostgreSQL connection timed out after 5000ms')), 5500))
+        ]);
         dbDriver = 'postgres';
         logger.success('Connected successfully to PostgreSQL Database', 'DATABASE');
         return;
       } catch (err) {
-        logger.error('PostgreSQL connection failed. Falling back cleanly.', err, 'DATABASE');
+        if (pgPool) { try { await pgPool.end(); } catch {} pgPool = null; }
+        logger.error(`PostgreSQL connection failed (${err.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
       }
     } else if (dbUrl.startsWith('mysql://') || explicitDriver === 'mysql') {
       try {
         const mysql = require('mysql2/promise');
         mysqlPool = mysql.createPool(dbUrl ? {
           uri: dbUrl,
-          connectTimeout: 8000,
+          connectTimeout: 5000,
           waitForConnections: true,
-          connectionLimit: 10
+          connectionLimit: 5,
+          enableKeepAlive: true
         } : {
           host: process.env.MYSQL_HOST || '127.0.0.1',
           port: parseInt(process.env.MYSQL_PORT || '3306', 10),
           user: process.env.MYSQL_USER || 'root',
           password: process.env.MYSQL_PASSWORD || '',
           database: process.env.MYSQL_DATABASE || 'omnibots',
-          connectTimeout: 8000,
+          connectTimeout: 5000,
           waitForConnections: true,
-          connectionLimit: 10
+          connectionLimit: 5,
+          enableKeepAlive: true
         });
-        await ensureSqlSchema('mysql', mysqlPool);
+        await Promise.race([
+          ensureSqlSchema('mysql', mysqlPool),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('MySQL connection timed out after 5000ms')), 5500))
+        ]);
         dbDriver = 'mysql';
         logger.success('Connected successfully to MySQL Database', 'DATABASE');
         return;
       } catch (err) {
-        logger.error('MySQL connection failed. Falling back to local SQLite.', err, 'DATABASE');
+        if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
+        logger.error(`MySQL connection failed (${err.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
       }
     }
 

@@ -95,13 +95,26 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(healthRes.json.status, 'ok');
   assert.strictEqual(typeof healthRes.json.uptime, 'number');
 
-  // Verify LiteSpeed timeout protections exist in server.js, auth.js, botClient.js, index.js
+  // Verify LiteSpeed timeout protections exist in server.js, app.js, database.js, BotManager.js, auth.js, botClient.js
   const srvSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'server.js'), 'utf8');
   const authSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'routes', 'auth.js'), 'utf8');
   const bcSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'middleware', 'botClient.js'), 'utf8');
+  const dbSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'database.js'), 'utf8');
+  const bmSrc = fs.readFileSync(path.join(__dirname, '..', 'bot', 'BotManager.js'), 'utf8');
+  assert(fs.existsSync(path.join(__dirname, '..', 'app.js')), 'Root app.js entrypoint must exist for Hostinger lsnode');
   assert(srvSrc.includes('timeoutMs = 15000') && srvSrc.includes('504'), 'server.js must include 15s global request timeout middleware');
+  assert(srvSrc.includes('LSNODE'), 'server.js must detect Hostinger LSNODE environment for auto-start');
   assert(authSrc.includes('AbortSignal.timeout(8000)'), 'auth.js OAuth fetches must use 8s AbortSignal.timeout');
   assert(bcSrc.includes('timeout: 8000') && bcSrc.includes('AbortSignal.timeout(8000)'), 'botClient REST calls must enforce 8s timeout');
+  assert(
+    dbSrc.includes('connectTimeout: 5000') &&
+    dbSrc.includes('waitForConnections: true') &&
+    dbSrc.includes('connectionLimit: 5') &&
+    dbSrc.includes('enableKeepAlive: true') &&
+    dbSrc.includes('connectionTimeoutMillis: 5000'),
+    'database.js must configure 5s MySQL & PostgreSQL connection timeouts and keep-alive pools'
+  );
+  assert(bmSrc.includes('setTimeout') && bmSrc.includes('startSocialAlertsScheduler'), 'BotManager must start socialAlerts poller asynchronously via setTimeout');
 
   // 2. Global setup guard redirects uninitialized web & API routes to /setup
   for (const guarded of ['/', '/login', '/dashboard', '/dashboard/bots', '/api/bots']) {

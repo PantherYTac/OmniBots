@@ -24,8 +24,11 @@ if (fs.existsSync(tarPath)) fs.unlinkSync(tarPath);
 
 // Items to include
 const includeItems = [
+  'app.js',
+  'index.js',
   'bot',
   'dashboard',
+  'modules',
   'shared',
   'test',
   'scripts',
