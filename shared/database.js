@@ -67,7 +67,8 @@ let memoryStore = {
   probationConfig: {},
   probationState: {},
   probationQueue: [],
-  socialAlerts: []
+  socialAlerts: [],
+  systemLicense: null
 };
 
 // Ensure data directories exist
@@ -600,10 +601,26 @@ async function ensureSqlSchema(driver, conn) {
         custom_brand_title TEXT NOT NULL DEFAULT '',
         last_checked_at INTEGER DEFAULT 0,
         last_error TEXT NOT NULL DEFAULT '',
+        paused_reason TEXT NOT NULL DEFAULT '',
         created_at INTEGER DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_social_alerts_guild ON guild_social_alerts (guild_id);
       CREATE INDEX IF NOT EXISTS idx_social_alerts_enabled ON guild_social_alerts (enabled);
+
+      CREATE TABLE IF NOT EXISTS system_license (
+        id TEXT PRIMARY KEY DEFAULT 'primary',
+        license_key TEXT NOT NULL DEFAULT '',
+        tier TEXT NOT NULL DEFAULT 'free',
+        status TEXT NOT NULL DEFAULT 'inactive',
+        expires_at INTEGER DEFAULT 0,
+        last_verified_at INTEGER DEFAULT 0,
+        warnings_sent_json TEXT NOT NULL DEFAULT '{}',
+        plan_label TEXT NOT NULL DEFAULT 'Free Core',
+        currency TEXT NOT NULL DEFAULT 'INR',
+        owner_id TEXT NOT NULL DEFAULT '',
+        downgraded_at INTEGER DEFAULT 0,
+        updated_at INTEGER DEFAULT 0
+      );
     `);
     // Safe additive column migrations for existing SQLite databases
     try {
@@ -617,6 +634,10 @@ async function ensureSqlSchema(driver, conn) {
       }
       if (!afCols.includes('web_theme_config')) {
         conn.exec("ALTER TABLE application_forms ADD COLUMN web_theme_config TEXT NOT NULL DEFAULT '{}'");
+      }
+      const saCols = conn.prepare('PRAGMA table_info(guild_social_alerts)').all().map(c => c.name);
+      if (!saCols.includes('paused_reason')) {
+        conn.exec("ALTER TABLE guild_social_alerts ADD COLUMN paused_reason TEXT NOT NULL DEFAULT ''");
       }
     } catch {}
   } else if (driver === 'postgres') {
@@ -770,14 +791,31 @@ async function ensureSqlSchema(driver, conn) {
         custom_brand_title VARCHAR(128) NOT NULL DEFAULT '',
         last_checked_at BIGINT DEFAULT 0,
         last_error TEXT NOT NULL DEFAULT '',
+        paused_reason VARCHAR(64) NOT NULL DEFAULT '',
         created_at BIGINT DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_social_alerts_guild ON guild_social_alerts (guild_id);
       CREATE INDEX IF NOT EXISTS idx_social_alerts_enabled ON guild_social_alerts (enabled);
 
+      CREATE TABLE IF NOT EXISTS system_license (
+        id VARCHAR(32) PRIMARY KEY DEFAULT 'primary',
+        license_key TEXT NOT NULL DEFAULT '',
+        tier VARCHAR(32) NOT NULL DEFAULT 'free',
+        status VARCHAR(32) NOT NULL DEFAULT 'inactive',
+        expires_at BIGINT DEFAULT 0,
+        last_verified_at BIGINT DEFAULT 0,
+        warnings_sent_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        plan_label VARCHAR(128) NOT NULL DEFAULT 'Free Core',
+        currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+        owner_id VARCHAR(64) NOT NULL DEFAULT '',
+        downgraded_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0
+      );
+
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE guild_social_alerts ADD COLUMN IF NOT EXISTS paused_reason VARCHAR(64) NOT NULL DEFAULT '';
     `);
   } else if (driver === 'mysql') {
     const statements = [
@@ -914,9 +952,24 @@ async function ensureSqlSchema(driver, conn) {
         custom_brand_title VARCHAR(128) NOT NULL DEFAULT '',
         last_checked_at BIGINT DEFAULT 0,
         last_error TEXT,
+        paused_reason VARCHAR(64) NOT NULL DEFAULT '',
         created_at BIGINT DEFAULT 0,
         INDEX idx_social_alerts_guild (guild_id),
         INDEX idx_social_alerts_enabled (enabled)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS system_license (
+        id VARCHAR(32) PRIMARY KEY,
+        license_key TEXT NOT NULL,
+        tier VARCHAR(32) NOT NULL DEFAULT 'free',
+        status VARCHAR(32) NOT NULL DEFAULT 'inactive',
+        expires_at BIGINT DEFAULT 0,
+        last_verified_at BIGINT DEFAULT 0,
+        warnings_sent_json LONGTEXT NOT NULL,
+        plan_label VARCHAR(128) NOT NULL DEFAULT 'Free Core',
+        currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+        owner_id VARCHAR(64) NOT NULL DEFAULT '',
+        downgraded_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -926,7 +979,8 @@ async function ensureSqlSchema(driver, conn) {
     const mysqlAlters = [
       ['staff_config', 'staff_role_id', "VARCHAR(64) DEFAULT ''"],
       ['application_forms', 'submission_mode', "VARCHAR(32) NOT NULL DEFAULT 'discord_modal'"],
-      ['application_forms', 'web_theme_config', 'LONGTEXT']
+      ['application_forms', 'web_theme_config', 'LONGTEXT'],
+      ['guild_social_alerts', 'paused_reason', "VARCHAR(64) NOT NULL DEFAULT ''"]
     ];
     for (const [tbl, col, colDef] of mysqlAlters) {
       try {
@@ -3624,11 +3678,17 @@ const db = {
     }
   },
 
-  // 25. Premium Mode / License Check (ENV OMNIBOTS_PREMIUM=true or Guild is_premium toggle)
+  // 25. Premium Mode / License Check (ENV OMNIBOTS_PREMIUM=true, Active System License, or Guild toggle)
   premiumStatus: {
     async isActive(guildId = null) {
       if (String(process.env.OMNIBOTS_PREMIUM || '').toLowerCase() === 'true') {
         return true;
+      }
+      const lic = await db.systemLicense.get().catch(() => null);
+      if (lic && lic.tier === 'premium' && ['active', 'offline_grace'].includes(lic.status)) {
+        if (!lic.expiresAt || lic.expiresAt > Date.now()) {
+          return true;
+        }
       }
       if (guildId) {
         const g = await db.guilds.get(guildId).catch(() => null);
@@ -3638,6 +3698,145 @@ const db = {
     },
     async setGuildPremium(guildId, enabled) {
       return db.guilds.update(guildId, { is_premium: Boolean(enabled), isPremium: Boolean(enabled) });
+    }
+  },
+
+  // 27. System License Storage (Single-ZIP Free -> OmniBots Premium Activation)
+  systemLicense: {
+    _normalize(row) {
+      const def = {
+        id: 'primary',
+        licenseKey: '',
+        tier: 'free',
+        status: 'inactive',
+        expiresAt: 0,
+        lastVerifiedAt: 0,
+        warningsSent: {},
+        planLabel: 'Free Core',
+        currency: 'INR',
+        ownerId: '',
+        downgradedAt: 0,
+        updatedAt: 0
+      };
+      if (!row) return def;
+      let warnings = row.warningsSent || row.warnings_sent_json || {};
+      if (typeof warnings === 'string') {
+        try { warnings = JSON.parse(warnings) || {}; } catch { warnings = {}; }
+      }
+      return {
+        id: 'primary',
+        licenseKey: String(row.license_key ?? row.licenseKey ?? ''),
+        tier: String(row.tier || 'free').toLowerCase() === 'premium' ? 'premium' : 'free',
+        status: String(row.status || 'inactive').toLowerCase(),
+        expiresAt: Number(row.expires_at ?? row.expiresAt ?? 0),
+        lastVerifiedAt: Number(row.last_verified_at ?? row.lastVerifiedAt ?? 0),
+        warningsSent: (warnings && typeof warnings === 'object') ? warnings : {},
+        planLabel: String(row.plan_label ?? row.planLabel ?? 'Free Core'),
+        currency: String(row.currency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR',
+        ownerId: String(row.owner_id ?? row.ownerId ?? ''),
+        downgradedAt: Number(row.downgraded_at ?? row.downgradedAt ?? 0),
+        updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0)
+      };
+    },
+
+    async get() {
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          const row = sqliteDb.prepare("SELECT * FROM system_license WHERE id = 'primary'").get();
+          return this._normalize(row || memoryStore.systemLicense);
+        }
+        if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query("SELECT * FROM system_license WHERE id = 'primary'");
+          return this._normalize(res.rows[0] || memoryStore.systemLicense);
+        }
+        if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query("SELECT * FROM system_license WHERE id = 'primary'");
+          return this._normalize((res && res[0]) || memoryStore.systemLicense);
+        }
+      } catch {}
+      return this._normalize(memoryStore.systemLicense);
+    },
+
+    async set(partial) {
+      const current = await this.get();
+      const entry = this._normalize({
+        ...current,
+        ...partial,
+        id: 'primary',
+        updatedAt: Date.now()
+      });
+      const warningsJson = JSON.stringify(entry.warningsSent || {});
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO system_license (
+            id, license_key, tier, status, expires_at, last_verified_at, warnings_sent_json,
+            plan_label, currency, owner_id, downgraded_at, updated_at
+          ) VALUES ('primary', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            license_key = excluded.license_key,
+            tier = excluded.tier,
+            status = excluded.status,
+            expires_at = excluded.expires_at,
+            last_verified_at = excluded.last_verified_at,
+            warnings_sent_json = excluded.warnings_sent_json,
+            plan_label = excluded.plan_label,
+            currency = excluded.currency,
+            owner_id = excluded.owner_id,
+            downgraded_at = excluded.downgraded_at,
+            updated_at = excluded.updated_at
+        `).run(
+          entry.licenseKey, entry.tier, entry.status, entry.expiresAt, entry.lastVerifiedAt,
+          warningsJson, entry.planLabel, entry.currency, entry.ownerId, entry.downgradedAt, entry.updatedAt
+        );
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO system_license (
+            id, license_key, tier, status, expires_at, last_verified_at, warnings_sent_json,
+            plan_label, currency, owner_id, downgraded_at, updated_at
+          ) VALUES ('primary', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          ON CONFLICT (id) DO UPDATE SET
+            license_key = $1, tier = $2, status = $3, expires_at = $4, last_verified_at = $5,
+            warnings_sent_json = $6, plan_label = $7, currency = $8, owner_id = $9,
+            downgraded_at = $10, updated_at = $11
+        `, [
+          entry.licenseKey, entry.tier, entry.status, entry.expiresAt, entry.lastVerifiedAt,
+          warningsJson, entry.planLabel, entry.currency, entry.ownerId, entry.downgradedAt, entry.updatedAt
+        ]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO system_license (
+            id, license_key, tier, status, expires_at, last_verified_at, warnings_sent_json,
+            plan_label, currency, owner_id, downgraded_at, updated_at
+          ) VALUES ('primary', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            license_key = VALUES(license_key), tier = VALUES(tier), status = VALUES(status),
+            expires_at = VALUES(expires_at), last_verified_at = VALUES(last_verified_at),
+            warnings_sent_json = VALUES(warnings_sent_json), plan_label = VALUES(plan_label),
+            currency = VALUES(currency), owner_id = VALUES(owner_id),
+            downgraded_at = VALUES(downgraded_at), updated_at = VALUES(updated_at)
+        `, [
+          entry.licenseKey, entry.tier, entry.status, entry.expiresAt, entry.lastVerifiedAt,
+          warningsJson, entry.planLabel, entry.currency, entry.ownerId, entry.downgradedAt, entry.updatedAt
+        ]);
+      }
+
+      memoryStore.systemLicense = entry;
+      if (dbDriver === 'local') saveLocalStore();
+      return entry;
+    },
+
+    async clear() {
+      return this.set({
+        licenseKey: '',
+        tier: 'free',
+        status: 'inactive',
+        expiresAt: 0,
+        lastVerifiedAt: 0,
+        warningsSent: {},
+        planLabel: 'Free Core',
+        downgradedAt: 0
+      });
     }
   },
 
@@ -3886,8 +4085,29 @@ const db = {
         customBrandTitle: String(row.custom_brand_title ?? row.customBrandTitle ?? ''),
         lastCheckedAt: Number(row.last_checked_at ?? row.lastCheckedAt ?? 0),
         lastError: String(row.last_error ?? row.lastError ?? ''),
+        pausedReason: String(row.paused_reason ?? row.pausedReason ?? ''),
         createdAt: Number(row.created_at ?? row.createdAt ?? Date.now())
       };
+    },
+
+    async listAll() {
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT * FROM guild_social_alerts ORDER BY created_at ASC').all();
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_social_alerts ORDER BY created_at ASC');
+          rows = res.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_social_alerts ORDER BY created_at ASC');
+          rows = res || [];
+        } else {
+          rows = memoryStore.socialAlerts || [];
+        }
+      } catch {
+        rows = memoryStore.socialAlerts || [];
+      }
+      return rows.map(r => this._normalize(r)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     },
 
     async list(guildId) {
@@ -3967,39 +4187,39 @@ const db = {
           INSERT INTO guild_social_alerts (
             id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
             ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
-            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            custom_embed_color, custom_brand_title, last_checked_at, last_error, paused_reason, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
           entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
           entry.lastItemId, entry.isLive ? 1 : 0, entry.enabled ? 1 : 0,
-          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.pausedReason, entry.createdAt
         );
       } else if (dbDriver === 'postgres' && pgPool) {
         await pgPool.query(`
           INSERT INTO guild_social_alerts (
             id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
             ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
-            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+            custom_embed_color, custom_brand_title, last_checked_at, last_error, paused_reason, created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
         `, [
           entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
           entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
           entry.lastItemId, entry.isLive, entry.enabled,
-          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.pausedReason, entry.createdAt
         ]);
       } else if (dbDriver === 'mysql' && mysqlPool) {
         await mysqlPool.query(`
           INSERT INTO guild_social_alerts (
             id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
             ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
-            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            custom_embed_color, custom_brand_title, last_checked_at, last_error, paused_reason, created_at
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         `, [
           entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
           entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
           entry.lastItemId, entry.isLive ? 1 : 0, entry.enabled ? 1 : 0,
-          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.pausedReason, entry.createdAt
         ]);
       }
 
@@ -4023,13 +4243,13 @@ const db = {
             platform = ?, creator_identifier = ?, creator_name = ?, target_channel_id = ?,
             ping_role_id = ?, custom_message = ?, alert_types = ?, last_item_id = ?,
             is_live = ?, enabled = ?, custom_embed_color = ?, custom_brand_title = ?,
-            last_checked_at = ?, last_error = ?
+            last_checked_at = ?, last_error = ?, paused_reason = ?
           WHERE id = ?
         `).run(
           merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
           merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
           merged.isLive ? 1 : 0, merged.enabled ? 1 : 0, merged.customEmbedColor, merged.customBrandTitle,
-          merged.lastCheckedAt, merged.lastError, merged.id
+          merged.lastCheckedAt, merged.lastError, merged.pausedReason, merged.id
         );
       } else if (dbDriver === 'postgres' && pgPool) {
         await pgPool.query(`
@@ -4037,13 +4257,13 @@ const db = {
             platform = $1, creator_identifier = $2, creator_name = $3, target_channel_id = $4,
             ping_role_id = $5, custom_message = $6, alert_types = $7, last_item_id = $8,
             is_live = $9, enabled = $10, custom_embed_color = $11, custom_brand_title = $12,
-            last_checked_at = $13, last_error = $14
-          WHERE id = $15
+            last_checked_at = $13, last_error = $14, paused_reason = $15
+          WHERE id = $16
         `, [
           merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
           merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
           merged.isLive, merged.enabled, merged.customEmbedColor, merged.customBrandTitle,
-          merged.lastCheckedAt, merged.lastError, merged.id
+          merged.lastCheckedAt, merged.lastError, merged.pausedReason, merged.id
         ]);
       } else if (dbDriver === 'mysql' && mysqlPool) {
         await mysqlPool.query(`
@@ -4051,13 +4271,13 @@ const db = {
             platform = ?, creator_identifier = ?, creator_name = ?, target_channel_id = ?,
             ping_role_id = ?, custom_message = ?, alert_types = ?, last_item_id = ?,
             is_live = ?, enabled = ?, custom_embed_color = ?, custom_brand_title = ?,
-            last_checked_at = ?, last_error = ?
+            last_checked_at = ?, last_error = ?, paused_reason = ?
           WHERE id = ?
         `, [
           merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
           merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
           merged.isLive ? 1 : 0, merged.enabled ? 1 : 0, merged.customEmbedColor, merged.customBrandTitle,
-          merged.lastCheckedAt, merged.lastError, merged.id
+          merged.lastCheckedAt, merged.lastError, merged.pausedReason, merged.id
         ]);
       }
 

@@ -59,6 +59,10 @@
         <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
         <span>Admin Security</span>
       </button>
+      <button type="button" onclick="activateSettingsTab('license')" data-stab="license" class="stab-btn px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+        <span>License &amp; Plan</span>
+      </button>
     </div>
 
     <!-- ==========================================================
@@ -394,6 +398,60 @@
       </form>
     </section>
 
+    <!-- ==========================================================
+         TAB 6: LICENSE & PLAN (Single-ZIP Free <-> Premium)
+         ========================================================== -->
+    <% const sLic = (typeof licenseStatus !== 'undefined' && licenseStatus) ? licenseStatus : { isPremiumActive: false, tier: 'free', status: 'inactive', maskedKey: '', hasKey: false, expiresAt: 0, remainingDays: 0, planLabel: 'Free Core', showExpiredBanner: false }; %>
+    <section id="settings-panel-license" class="settings-panel hidden surface-card p-6 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="key-round" class="w-4 h-4 text-[var(--accent)]"></i>
+            <span>License Key &amp; Subscription Plan</span>
+          </h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Unlock OmniBots Premium (&#8377;99/month or $1/month) directly on this installation without changing archives.</p>
+        </div>
+        <span class="badge <%= sLic.isPremiumActive ? 'badge-success' : 'font-mono' %> font-mono text-[10px]">
+          <%= sLic.isPremiumActive ? 'OmniBots Premium Active' : (sLic.showExpiredBanner ? 'Expired (Free Tier)' : 'Free Core') %>
+        </span>
+      </div>
+
+      <form id="settings-license-form" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="settings-license-key" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">LICENSE_KEY</label>
+            <input type="text" id="settings-license-key" placeholder="<%= sLic.maskedKey || 'OBPRO-XXXX-XXXX-XXXX' %>" class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+          <div class="p-3 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs space-y-1 tabular-nums">
+            <div class="text-[var(--text-muted)] font-mono text-[10px] uppercase">Current Status</div>
+            <div class="text-[var(--text-primary)] font-medium">
+              <%= sLic.planLabel %> &bull; <%= sLic.status %>
+            </div>
+            <% if (sLic.expiresAt > 0) { %>
+              <div class="text-[11px] text-[var(--text-secondary)]">
+                Expires: <%= new Date(sLic.expiresAt).toLocaleDateString() %> (<%= sLic.remainingDays %> day(s) left)
+              </div>
+            <% } %>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
+          <a href="/premium" class="text-xs text-[var(--accent)] hover:underline">Manage full plan details on /premium</a>
+          <div class="flex items-center gap-2">
+            <% if (sLic.hasKey) { %>
+              <button type="button" onclick="deactivateSettingsLicense()" class="btn-secondary text-xs px-3 py-2 text-[#EF4444]">
+                <span>Deactivate / Switch to Free</span>
+              </button>
+            <% } %>
+            <button type="submit" class="btn-primary text-xs px-4 py-2">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i>
+              <span>Save &amp; Activate License</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
   </div>
 </main>
 
@@ -670,7 +728,39 @@
         if (window.showToast) showToast('Network error updating credentials.', 'error');
       }
     });
+
+    const settingsLicForm = document.getElementById('settings-license-form');
+    if (settingsLicForm) {
+      settingsLicForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const key = document.getElementById('settings-license-key').value.trim();
+        if (!key) {
+          if (window.showToast) showToast('Enter a license key first.', 'error');
+          return;
+        }
+        try {
+          const res = await fetch('/api/license/activate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ licenseKey: key })
+          });
+          const data = await res.json();
+          if (window.showToast) showToast(data.message || data.error, data.success ? 'success' : 'error');
+          if (data.success) setTimeout(() => window.location.reload(), 500);
+        } catch {
+          if (window.showToast) showToast('Failed verifying license key.', 'error');
+        }
+      });
+    }
   });
+
+  async function deactivateSettingsLicense() {
+    if (!confirm('Deactivate license key and revert to Free Core tier? Bots stay online and saved data remains intact.')) return;
+    const res = await fetch('/api/license/deactivate', { method: 'POST' });
+    const data = await res.json();
+    if (window.showToast) showToast(data.message || 'Switched to Free Core.', data.success ? 'success' : 'error');
+    if (data.success) setTimeout(() => window.location.reload(), 450);
+  }
 </script>
 
 <%- include('partials/footer', { showSidebar: true }) %>

@@ -587,6 +587,93 @@ async function runIsolatedSetupTests() {
     });
     assert.strictEqual(delRes.status, 200);
   }
+
+  // Verify Single-ZIP License Activation via /api/license/* and Expired Paused State on /premium & /apply
+  const crypto = require('crypto');
+  process.env.LICENSE_VERIFY_SECRET = 'test_omnibots_hmac_secret_2026';
+  const licGuildId = 'guild_lic_web_1';
+  await db.guilds.update(licGuildId, { guildId: licGuildId, name: 'License Test Guild', is_premium: false, isPremium: false });
+  await db.applicationForms.save('form_lic_web', {
+    id: 'form_lic_web',
+    guildId: licGuildId,
+    name: 'Event Staff',
+    submission_mode: 'web',
+    questions: [{ id: 'lq1', prompt: 'Experience?', type: 'paragraph', required: true }]
+  });
+  for (let i = 1; i <= 4; i++) {
+    await db.socialAlerts.create({
+      guildId: licGuildId,
+      platform: 'youtube',
+      creatorIdentifier: `UC_lic_${i}`,
+      creatorName: `Creator ${i}`,
+      targetChannelId: 'ch_lic_1',
+      enabled: true
+    });
+  }
+
+  const licPayload = Buffer.from(JSON.stringify({
+    tier: 'premium',
+    expiresAt: Date.now() + 2 * 86400000, // 2 days remaining
+    planLabel: 'OmniBots Premium',
+    currency: 'INR'
+  })).toString('base64url');
+  const licSig = crypto.createHmac('sha256', process.env.LICENSE_VERIFY_SECRET).update(licPayload).digest('hex');
+  const signedKey = `OB1.${licPayload}.${licSig}`;
+
+  const actHttp = await dispatchHttp(app, 'POST', '/api/license/activate', {
+    headers: { cookie: sessionCookie },
+    body: { licenseKey: signedKey }
+  });
+  assert.strictEqual(actHttp.status, 200, `License activate must return 200, got ${actHttp.status}: ${actHttp.text}`);
+  assert.strictEqual(actHttp.json.license.isPremiumActive, true);
+
+  const premActivePage = await dispatchHttp(app, 'GET', '/premium', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(premActivePage.status, 200);
+  assert(premActivePage.text.includes('Activate License Key') && premActivePage.text.includes('Premium Active'));
+
+  const settingsLicPage = await dispatchHttp(app, 'GET', '/dashboard/settings', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(settingsLicPage.status, 200);
+  assert(settingsLicPage.text.includes('License &amp; Plan') && settingsLicPage.text.includes('LICENSE_KEY'));
+
+  // Simulate non-destructive expiration downgrade via licenseManager
+  const licMgr = require('../services/licenseManager');
+  await db.systemLicense.set({ expiresAt: Date.now() - 1000 });
+  const cycleExpired = await licMgr.runLicenseMaintenanceCycle();
+  assert.strictEqual(cycleExpired.tier, 'free');
+  assert.strictEqual(cycleExpired.status, 'expired');
+  assert.strictEqual(cycleExpired.pausedAlerts, 1, '4th alert must be non-destructively paused');
+
+  const licAlertsAfterExpire = await db.socialAlerts.list(licGuildId);
+  assert.strictEqual(licAlertsAfterExpire.length, 4, 'All 4 alerts must remain preserved in DB after expiration');
+  const pausedAlert = licAlertsAfterExpire.find(a => !a.enabled);
+  assert(pausedAlert && pausedAlert.pausedReason === 'free_tier_limit', 'Excess alert must carry pausedReason free_tier_limit');
+
+  const expiredNavbarRes = await dispatchHttp(app, 'GET', '/premium', { headers: { cookie: sessionCookie } });
+  assert(expiredNavbarRes.text.includes('OmniBots Premium has expired'), 'Expired dashboard must render subtle non-destructive downgrade banner');
+
+  const pausedWebFormRes = await dispatchHttp(app, 'GET', `/apply/${licGuildId}/form_lic_web`);
+  assert.strictEqual(pausedWebFormRes.status, 200);
+  assert(pausedWebFormRes.text.includes('This form is temporarily paused'), 'Expired public web form must show temporarily paused notice');
+
+  // Re-activating renewed key restores paused alerts cleanly
+  const renewPayload = Buffer.from(JSON.stringify({
+    tier: 'premium',
+    expiresAt: Date.now() + 30 * 86400000,
+    planLabel: 'OmniBots Premium'
+  })).toString('base64url');
+  const renewSig = crypto.createHmac('sha256', process.env.LICENSE_VERIFY_SECRET).update(renewPayload).digest('hex');
+  const reactivateHttp = await dispatchHttp(app, 'POST', '/api/license/activate', {
+    headers: { cookie: sessionCookie },
+    body: { licenseKey: `OB1.${renewPayload}.${renewSig}` }
+  });
+  assert.strictEqual(reactivateHttp.status, 200);
+  assert.strictEqual(reactivateHttp.json.resumedAlerts, 1, 'Renewing license must auto-resume previously paused excess alerts');
+
+  // Deactivate cleanly back to free
+  const deactRes = await dispatchHttp(app, 'POST', '/api/license/deactivate', { headers: { cookie: sessionCookie } });
+  assert.strictEqual(deactRes.status, 200);
+  assert.strictEqual(deactRes.json.license.isPremiumActive, false);
+  delete process.env.LICENSE_VERIFY_SECRET;
 }
 
 async function runTests() {
@@ -1321,8 +1408,89 @@ async function runTests() {
   assert.strictEqual(await db.socialAlerts.countEnabled('g_social_unit'), 0);
   console.log('Social Post & Live Stream Notifications: PASSED');
 
+  // 16. Single-ZIP License Manager (Remote API, Offline Grace, 7d/3d/24h Warnings, Non-Destructive Downgrade)
+  console.log('\n[16/16] Testing Single-ZIP License Manager & Expiry Warning Scheduler...');
+  const licManager = require('../services/licenseManager');
+  const mockRemoteExpires = Date.now() + 14 * 86400000; // 14 days out (above 7d warning threshold)
+  const actRemote = await licManager.activateLicense('OBPRO-LIVE-TEST-9999', {
+    apiUrl: 'https://license.mock.local/verify',
+    saveEnv: false,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        valid: true,
+        status: 'active',
+        tier: 'premium',
+        expiresAt: mockRemoteExpires,
+        planLabel: 'OmniBots Premium Monthly',
+        ownerId: 'owner_50007_1'
+      })
+    })
+  });
+  assert.strictEqual(actRemote.success, true);
+  assert.strictEqual(actRemote.license.tier, 'premium');
+  assert.strictEqual(await db.premiumStatus.isActive('any_guild_id'), true, 'Active system license must unlock Premium across guilds');
+
+  // Offline resilience: unreachable license server preserves cached Premium until expiresAt passes
+  const cycleOffline = await licManager.runLicenseMaintenanceCycle({
+    apiUrl: 'https://license.mock.local/verify',
+    fetchImpl: async () => { throw new Error('ECONNREFUSED'); }
+  });
+  assert.strictEqual(cycleOffline.tier, 'premium');
+  assert.strictEqual(cycleOffline.status, 'offline_grace', 'Unreachable license server must enter offline_grace while unexpired');
+
+  // Expiry warning milestone test: DM blocked with 50007 falls back cleanly to admin/log channel and does not duplicate
+  await db.systemLicense.set({ expiresAt: Date.now() + 2 * 86400000, warningsSent: {} }); // enter 3-day milestone
+  const warnGuildId = 'guild_lic_warn_1';
+  await db.guilds.update(warnGuildId, {
+    guildId: warnGuildId,
+    logging: { channels: { moderation: 'chan_admin_log_1' } }
+  });
+  const sentEmbeds = [];
+  const mockWarnBotManager = {
+    clients: new Map([
+      ['primary', {
+        isReady: () => true,
+        users: {
+          fetch: async () => ({
+            send: async () => {
+              const err = new Error('Cannot send messages to this user');
+              err.code = 50007;
+              throw err;
+            }
+          })
+        },
+        guilds: {
+          cache: new Map([
+            [warnGuildId, { id: warnGuildId, ownerId: 'owner_50007_1' }]
+          ])
+        },
+        channels: {
+          cache: new Map([
+            ['chan_admin_log_1', { send: async (payload) => { sentEmbeds.push(payload); return payload; } }]
+          ])
+        }
+      }]
+    ])
+  };
+
+  const warnRes1 = await licManager.checkAndDispatchExpiryWarnings(null, { botManager: mockWarnBotManager });
+  assert.strictEqual(warnRes1.sent, true);
+  assert.strictEqual(warnRes1.milestone, '3d');
+  assert.strictEqual(warnRes1.dispatchRes.dmBlocked50007, 1, 'Must trap Discord 50007 closed DM gracefully');
+  assert.strictEqual(warnRes1.dispatchRes.channelDelivered, 1, 'Must fall back to configured admin/log channel when DM fails');
+  assert(sentEmbeds[0].embeds[0].toJSON().description.includes(`/premium`), 'Warning embed must include /premium renew link');
+
+  const warnRes2 = await licManager.checkAndDispatchExpiryWarnings(null, { botManager: mockWarnBotManager });
+  assert.strictEqual(warnRes2.sent, false);
+  assert.strictEqual(warnRes2.reason, 'already_sent', 'Same warning milestone must never send twice');
+
+  await db.systemLicense.clear();
+  console.log('Single-ZIP License Manager & Expiry Warnings: PASSED');
+
   console.log('\n========================================');
-  console.log('ALL 15 TEST SUITES PASSED FLAWLESSLY!');
+  console.log('ALL 16 TEST SUITES PASSED FLAWLESSLY!');
   console.log('========================================');
 }
 

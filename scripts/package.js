@@ -29,6 +29,7 @@ const includeItems = [
   'bot',
   'dashboard',
   'modules',
+  'services',
   'shared',
   'test',
   'scripts',

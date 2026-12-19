@@ -48,15 +48,18 @@ router.get('/modules/probation', requireAdminAuth, (req, res) => {
 
 router.get('/premium', requireAdminAuth, asyncHandler(async (req, res) => {
   const { PREMIUM_PREVIEW_LIST } = require('../../shared/utils/premiumPreviews');
+  const { getLicenseStatusView } = require('../../services/licenseManager');
   const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
   const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
   const instCfg = await db.instanceConfig.get().catch(() => null);
+  const licenseStatus = await getLicenseStatusView();
 
   return res.render('premium', {
     user: req.session.user,
     guild,
     allPreviews: PREMIUM_PREVIEW_LIST,
     waitlisted: Boolean(instCfg?.premiumWaitlist?.joined),
+    licenseStatus,
     tab: 'premium'
   });
 }));
@@ -194,7 +197,9 @@ async function renderPublicApplicationForm(req, res) {
     guildDetails.iconUrl = `https://cdn.discordapp.com/icons/${guildDetails.id}/${guildDetails.icon}.png?size=256`;
   }
 
+  const { getLicenseStatusView } = require('../../services/licenseManager');
   const isPremium = await db.premiumStatus.isActive(guildId);
+  const licenseStatus = await getLicenseStatusView().catch(() => ({ showExpiredBanner: false }));
   const isAdminPreview = req.query.preview === '1' && req.session?.isAdmin === true;
   const oauth = await db.oauthConfig.get().catch(() => ({}));
   const applicantUser = req.session?.applicantDiscordUser || null;
@@ -203,6 +208,7 @@ async function renderPublicApplicationForm(req, res) {
     form,
     guild: guildDetails,
     isPremium,
+    licenseExpired: Boolean(licenseStatus?.showExpiredBanner),
     isAdminPreview,
     isAdminSession: req.session?.isAdmin === true,
     oauthReady: Boolean(oauth.isConfigured),
@@ -216,6 +222,7 @@ router.get('/apply/:guildId/:formId', asyncHandler(renderPublicApplicationForm))
 router.get('/forms/:guildId/:formId', asyncHandler(renderPublicApplicationForm));
 
 router.post('/api/public/apply/:guildId/:formId', asyncHandler(async (req, res) => {
+  const { getLicenseStatusView } = require('../../services/licenseManager');
   const { guildId, formId } = req.params;
   let form = await db.applicationForms.get(formId);
   if (!form) {
@@ -235,10 +242,14 @@ router.post('/api/public/apply/:guildId/:formId', asyncHandler(async (req, res) 
   const isAdminPreview = req.body?.testPreview === true && req.session?.isAdmin === true;
 
   if (!isPremium && !isAdminPreview) {
+    const licenseStatus = await getLicenseStatusView().catch(() => ({ showExpiredBanner: false }));
     return res.status(403).json({
       success: false,
       requiresPremium: true,
-      error: 'Custom Website Forms require OmniBots Premium.'
+      pausedByExpiration: Boolean(licenseStatus?.showExpiredBanner),
+      error: licenseStatus?.showExpiredBanner
+        ? 'This form is temporarily paused because OmniBots Premium has expired.'
+        : 'Custom Website Forms require OmniBots Premium.'
     });
   }
 

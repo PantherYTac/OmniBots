@@ -271,12 +271,13 @@
         <a href="/premium" class="text-[10px] font-semibold uppercase tracking-wider text-[#71717A] hover:text-[var(--accent)] transition-colors">OmniBots Premium</a>
       </div>
 
+      <% const isLicActive = typeof licenseStatus !== 'undefined' && licenseStatus && licenseStatus.isPremiumActive; %>
       <a href="/premium" class="<%= navClass('premium') %>">
         <span class="flex items-center gap-2 min-w-0">
           <i data-lucide="crown" class="w-4 h-4 flex-shrink-0 text-[#F59E0B]"></i>
           <span class="truncate font-semibold">OmniBots Premium</span>
         </span>
-        <span class="badge-pro flex-shrink-0 text-[var(--accent)]">Soon</span>
+        <span class="badge-pro flex-shrink-0 <%= isLicActive ? 'text-[#10B981] border-[#10B981]/30' : 'text-[var(--accent)]' %>"><%= isLicActive ? 'Active' : 'Soon' %></span>
       </a>
 
       <a href="/dashboard/premium-preview/ai-assistant" class="<%= navClass('preview:ai-assistant') %>">

@@ -252,6 +252,88 @@
       </div>
     </section>
 
+<%
+  const licStatus = (typeof licenseStatus !== 'undefined' && licenseStatus) ? licenseStatus : {
+    isPremiumActive: false,
+    tier: 'free',
+    status: 'inactive',
+    maskedKey: '',
+    hasKey: false,
+    expiresAt: 0,
+    remainingDays: 0,
+    planLabel: 'Free Core',
+    showExpiredBanner: false
+  };
+%>
+    <!-- ==========================================================
+         SINGLE-ZIP LICENSE ACTIVATION & PLAN STATUS CARD
+         ========================================================== -->
+    <section id="omnibots-license-card" class="surface-card p-5 sm:p-6 space-y-4 premium-stagger-2">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <i data-lucide="key-round" class="w-4 h-4 text-[var(--accent)]"></i>
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">License Key Activation (Single-ZIP Unlock)</h2>
+            <% if (licStatus.isPremiumActive) { %>
+              <span class="badge badge-success font-mono text-[10px]">
+                <%= licStatus.status === 'offline_grace' ? 'Offline Grace' : 'Premium Active' %>
+              </span>
+            <% } else if (licStatus.showExpiredBanner) { %>
+              <span class="badge font-mono text-[10px] text-[#F59E0B] border-[#F59E0B]/30">Expired &bull; Free Core</span>
+            <% } else { %>
+              <span class="badge font-mono text-[10px]">Free Core</span>
+            <% } %>
+          </div>
+          <p class="text-xs text-[var(--text-secondary)]">
+            Every download uses the exact same OmniBots archive. Enter a license key anytime to unlock Premium in place &mdash; bots never restart and data is never deleted on expiry.
+          </p>
+        </div>
+
+        <div class="text-left sm:text-right font-mono text-[11px] tabular-nums flex-shrink-0">
+          <% if (licStatus.isPremiumActive && licStatus.expiresAt > 0) { %>
+            <div class="text-[#10B981] font-semibold"><%= licStatus.remainingDays %> day(s) remaining</div>
+            <div class="text-[var(--text-muted)]">Renews / Expires <%= new Date(licStatus.expiresAt).toLocaleDateString() %></div>
+          <% } else if (licStatus.isPremiumActive) { %>
+            <div class="text-[#10B981] font-semibold">Active License</div>
+            <div class="text-[var(--text-muted)]"><%= licStatus.maskedKey || 'Configured' %></div>
+          <% } else if (licStatus.showExpiredBanner && licStatus.expiresAt > 0) { %>
+            <div class="text-[#F59E0B] font-semibold">Expired on <%= new Date(licStatus.expiresAt).toLocaleDateString() %></div>
+            <div class="text-[var(--text-muted)]">All data &amp; extra feeds preserved paused</div>
+          <% } else { %>
+            <div class="text-[var(--text-secondary)]">Plan: Free Core</div>
+            <div class="text-[var(--text-muted)]">No active license key</div>
+          <% } %>
+        </div>
+      </div>
+
+      <form id="premium-license-form" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div class="relative flex-1">
+          <input
+            type="text"
+            id="premium-license-key"
+            name="licenseKey"
+            placeholder="<%= licStatus.maskedKey ? `Current key: ${licStatus.maskedKey} (enter new key to update)` : 'Enter OmniBots Premium License Key (e.g. OBPRO-...)' %>"
+            class="input-field w-full text-xs font-mono py-2 px-3"
+          >
+        </div>
+        <button type="submit" id="activate-license-btn" class="btn-primary text-xs px-4 py-2 flex-shrink-0">
+          <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+          <span>Activate License Key</span>
+        </button>
+        <% if (licStatus.hasKey) { %>
+          <button type="button" onclick="reverifyLicenseKey(this)" class="btn-secondary text-xs px-3 py-2 flex-shrink-0">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Re-verify</span>
+          </button>
+          <button type="button" onclick="deactivateLicenseKey(this)" class="btn-secondary text-xs px-3 py-2 text-[#EF4444] flex-shrink-0">
+            <i data-lucide="power" class="w-3.5 h-3.5"></i>
+            <span>Deactivate / Switch to Free</span>
+          </button>
+        <% } %>
+      </form>
+      <div id="premium-license-feedback" class="hidden text-xs px-3 py-2 rounded-md border"></div>
+    </section>
+
     <!-- ==========================================================
          PRICING SHOWCASE: OPEN-SOURCE CORE VS OMNIBOTS PREMIUM
          ========================================================== -->
@@ -679,6 +761,89 @@
       }
     } catch {}
   });
+
+  async function submitLicenseActivation(keyVal, feedbackEl, btn) {
+    const clean = String(keyVal || '').trim();
+    if (!clean) {
+      if (window.showToast) showToast('Enter a valid license key first.', 'error');
+      return;
+    }
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>Verifying...</span>';
+    if (feedbackEl) feedbackEl.classList.add('hidden');
+
+    try {
+      const res = await fetch('/api/license/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ licenseKey: clean })
+      });
+      const data = await res.json();
+      if (feedbackEl) {
+        feedbackEl.className = data.success
+          ? 'text-xs px-3 py-2 rounded-md border bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+          : 'text-xs px-3 py-2 rounded-md border bg-red-500/10 border-red-500/30 text-red-400';
+        feedbackEl.textContent = data.success ? (data.message || 'Activated!') : (data.error || 'Verification failed.');
+        feedbackEl.classList.remove('hidden');
+      }
+      if (data.success) {
+        if (window.showToast) showToast(data.message || 'OmniBots Premium activated!', 'success');
+        setTimeout(() => window.location.reload(), 650);
+      } else if (window.showToast) {
+        showToast(data.error || 'License check failed.', 'error');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error verifying license key.', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      if (window.refreshIcons) refreshIcons();
+    }
+  }
+
+  async function reverifyLicenseKey(btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span>Checking...</span>';
+    try {
+      const res = await fetch('/api/license/verify', { method: 'POST' });
+      const data = await res.json();
+      if (window.showToast) showToast(data.message || 'License status refreshed.', data.success ? 'success' : 'error');
+      setTimeout(() => window.location.reload(), 450);
+    } catch {
+      if (window.showToast) showToast('Failed refreshing license status.', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  }
+
+  async function deactivateLicenseKey(btn) {
+    if (!confirm('Deactivate your license key and switch this dashboard to the Free Core tier? Bots remain online and all saved data is preserved.')) return;
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/license/deactivate', { method: 'POST' });
+      const data = await res.json();
+      if (window.showToast) showToast(data.message || 'Switched to Free Core tier.', 'success');
+      setTimeout(() => window.location.reload(), 450);
+    } catch {
+      if (window.showToast) showToast('Failed deactivating license.', 'error');
+      btn.disabled = false;
+    }
+  }
+
+  const licForm = document.getElementById('premium-license-form');
+  if (licForm) {
+    licForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitLicenseActivation(
+        document.getElementById('premium-license-key').value,
+        document.getElementById('premium-license-feedback'),
+        document.getElementById('activate-license-btn')
+      );
+    });
+  }
 </script>
 
 <%- include('partials/footer', { showSidebar: true }) %>
