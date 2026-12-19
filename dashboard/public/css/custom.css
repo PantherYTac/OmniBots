@@ -511,6 +511,52 @@ input:checked + .accent-switch-track {
   }
 }
 
+/* Tactile Magnetic Button & Sheen Sweep + Conic Hairline Frame */
+.btn-tactile {
+  position: relative;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, background-color 150ms ease;
+  will-change: transform;
+}
+.btn-tactile:hover {
+  transform: translate3d(0, -2px, 0);
+}
+.btn-tactile:active {
+  transform: scale(0.97) !important;
+}
+.btn-tactile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 80%
+  );
+  transform: translate3d(-120%, 0, 0);
+  transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+.btn-tactile:hover::after {
+  transform: translate3d(120%, 0, 0);
+}
+
+/* Premium Active Breathing Status Indicator */
+.premium-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  background-color: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #10B981;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view-enter,
   main > div,
@@ -528,6 +574,8 @@ input:checked + .accent-switch-track {
   .theme-nav-link i,
   .theme-nav-link svg,
   .tactile-press,
+  .btn-tactile,
+  .btn-tactile::after,
   .btn-primary,
   .btn-secondary,
   .btn-danger,
@@ -537,6 +585,8 @@ input:checked + .accent-switch-track {
   .btn-primary:active,
   .btn-secondary:active,
   .btn-danger:active,
+  .btn-tactile:hover,
+  .btn-tactile:active,
   .tactile-press:active,
   .theme-nav-link:hover i,
   .theme-nav-link:hover svg {

@@ -786,7 +786,7 @@ router.post('/guilds/:guildId/applications/publish-panel', requireAdminAuth, can
         return res.status(403).json({
           success: false,
           requiresPremium: true,
-          error: 'Publishing a Custom Website Form requires OmniBots Premium (INR 99/month or $1/month). Enable Premium Preview or upgrade on /premium.'
+          error: 'Publishing a Custom Website Form requires an OmniBots Premium license. Enable Premium Preview or get OmniBots Premium on /premium.'
         });
       }
     }
@@ -1766,82 +1766,7 @@ router.get('/database/export-sqlite', requireAdminAuth, async (req, res) => {
   }
 });
 
-// 25. OmniBots Premium Waitlist / License Key Activation & Management
-router.get('/license/status', requireAdminAuth, async (req, res) => {
-  try {
-    const { getLicenseStatusView } = require('../../services/licenseManager');
-    const licenseStatus = await getLicenseStatusView();
-    return res.json({ success: true, license: licenseStatus });
-  } catch (err) {
-    return res.status(500).json({ success: false, error: err.message || 'Failed loading license status.' });
-  }
-});
-
-router.post('/license/activate', requireAdminAuth, async (req, res) => {
-  try {
-    const { activateLicense, getLicenseStatusView } = require('../../services/licenseManager');
-    const licenseKey = String(req.body?.licenseKey || '').trim();
-    const apiUrlOverride = req.body?.licenseApiUrl !== undefined ? String(req.body.licenseApiUrl || '').trim() : undefined;
-    if (!licenseKey) {
-      return res.status(400).json({ success: false, error: 'Please enter a valid OmniBots Premium license key.' });
-    }
-    const result = await activateLicense(licenseKey, {
-      ...(apiUrlOverride ? { apiUrl: apiUrlOverride } : {})
-    });
-    if (!result.success) {
-      return res.status(400).json({
-        success: false,
-        status: result.status || 'invalid',
-        error: result.error || 'Could not activate license key.'
-      });
-    }
-    const view = await getLicenseStatusView();
-    return res.json({
-      success: true,
-      license: view,
-      resumedAlerts: result.resumedAlerts || 0,
-      offlineGrace: Boolean(result.offlineGrace),
-      message: result.message || 'OmniBots Premium activated cleanly!'
-    });
-  } catch (err) {
-    return res.status(500).json({ success: false, error: err.message || 'License activation error.' });
-  }
-});
-
-router.post('/license/verify', requireAdminAuth, async (req, res) => {
-  try {
-    const { runLicenseMaintenanceCycle, getLicenseStatusView } = require('../../services/licenseManager');
-    const cycleRes = await runLicenseMaintenanceCycle();
-    const licenseStatus = await getLicenseStatusView();
-    return res.json({
-      success: true,
-      cycle: cycleRes,
-      license: licenseStatus,
-      message: licenseStatus.isPremiumActive
-        ? 'License verified active.'
-        : (licenseStatus.showExpiredBanner ? 'License expired — switched to Free Core tier.' : 'No active license configured.')
-    });
-  } catch (err) {
-    return res.status(500).json({ success: false, error: err.message || 'Failed verifying license.' });
-  }
-});
-
-router.post('/license/deactivate', requireAdminAuth, async (req, res) => {
-  try {
-    const { deactivateLicense, getLicenseStatusView } = require('../../services/licenseManager');
-    const result = await deactivateLicense();
-    const licenseStatus = await getLicenseStatusView();
-    return res.json({
-      success: true,
-      license: licenseStatus,
-      pausedAlerts: result.pausedAlerts || 0,
-      message: result.message || 'Switched to Free Core tier.'
-    });
-  } catch (err) {
-    return res.status(500).json({ success: false, error: err.message || 'Failed deactivating license.' });
-  }
-});
-
+// 25. OmniBots Premium Waitlist / Notify Toggle
 router.post('/premium/notify', requireAdminAuth, async (req, res) => {
   try {
     const currency = req.body?.currency === 'USD' ? 'USD' : 'INR';
@@ -2009,10 +1934,7 @@ router.post('/guilds/:guildId/social-alerts/:alertId/toggle', requireAdminAuth, 
       }
     }
 
-    const updated = await db.socialAlerts.update(alert.id, {
-      enabled: nextEnabled,
-      ...(nextEnabled ? { pausedReason: '' } : {})
-    });
+    const updated = await db.socialAlerts.update(alert.id, { enabled: nextEnabled });
     const allAlerts = await db.socialAlerts.list(guildId);
     return res.json({
       success: true,

@@ -19,7 +19,6 @@ const { loadCommands } = require('./handlers/commandHandler');
 const { loadEvents } = require('./handlers/eventHandler');
 const { applySettings } = require('./utils/presenceManager');
 const { startSocialAlertsScheduler } = require('../modules/socialAlerts');
-const { startLicenseScheduler, runLicenseMaintenanceCycle } = require('../services/licenseManager');
 
 class BotManager {
   constructor() {
@@ -122,18 +121,12 @@ class BotManager {
       logger.error('Error loading managed bots from database', err, 'BOT_MANAGER');
     }
 
-    // 4. Start 3-minute Social Post & Live Stream Notification Poller + 6-hour License Warning Scheduler in background
+    // 4. Start 3-minute Social Post & Live Stream Notification Poller in background after boot
     const pollerDelay = setTimeout(() => {
       try {
         startSocialAlertsScheduler();
       } catch (pollErr) {
         logger.warn(`Could not start Social Alerts scheduler: ${pollErr.message}`, 'BOT_MANAGER');
-      }
-      try {
-        runLicenseMaintenanceCycle().catch(() => {});
-        startLicenseScheduler();
-      } catch (licErr) {
-        logger.warn(`Could not start License monitor: ${licErr.message}`, 'BOT_MANAGER');
       }
     }, 5000);
     if (typeof pollerDelay.unref === 'function') {

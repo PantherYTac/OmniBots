@@ -333,17 +333,10 @@
                   </td>
                   <td class="py-3 px-4">
                     <% if (!alert.enabled) { %>
-                      <% if (alert.pausedReason === 'free_tier_limit') { %>
-                        <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#F59E0B]" title="Feed preserved non-destructively; re-enables automatically when OmniBots Premium is active">
-                          <span class="w-1.5 h-1.5 rounded-full bg-[#F59E0B]"></span>
-                          <span>Paused (Free Tier Limit)</span>
-                        </span>
-                      <% } else { %>
-                        <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
-                          <span class="w-1.5 h-1.5 rounded-full bg-[#71717A]"></span>
-                          <span>Paused</span>
-                        </span>
-                      <% } %>
+                      <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+                        <span class="w-1.5 h-1.5 rounded-full bg-[#71717A]"></span>
+                        <span>Paused</span>
+                      </span>
                     <% } else if (alert.isLive) { %>
                       <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#EF4444]">
                         <span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse"></span>

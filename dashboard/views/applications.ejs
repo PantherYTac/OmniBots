@@ -324,7 +324,7 @@
           </div>
           <% if (!guildPremium) { %>
             <a href="/premium" class="text-[11px] font-mono text-[var(--accent)] hover:underline inline-flex items-center gap-1">
-              <span>Upgrade to publish (&#8377;99/mo or $1/mo)</span>
+              <span>Upgrade to publish (&#8377;<%= (typeof premiumConfig !== 'undefined' && premiumConfig?.priceInr) || '99' %> / $<%= (typeof premiumConfig !== 'undefined' && premiumConfig?.priceUsd) || '1' %> One-Time)</span>
               <i data-lucide="external-link" class="w-3 h-3"></i>
             </a>
           <% } %>
@@ -486,7 +486,7 @@
 
     <div id="publish-premium-warning" class="hidden p-3 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-xs space-y-2">
       <div class="font-semibold text-[var(--text-primary)]">OmniBots Premium Required for Website Forms</div>
-      <p class="text-[var(--text-secondary)]">Enable Premium Preview above or upgrade to OmniBots Premium (&#8377;99/month or $1/month) to publish a Custom Website Form.</p>
+      <p class="text-[var(--text-secondary)]">Enable Premium Preview above or unlock OmniBots Premium (one-time payment) to publish a Custom Website Form.</p>
       <a href="/premium" class="inline-flex items-center gap-1 text-[var(--accent)] font-mono hover:underline">View OmniBots Premium &rarr;</a>
     </div>
 

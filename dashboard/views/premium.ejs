@@ -3,7 +3,13 @@
 <%- include('partials/sidebar', { tab: 'premium', guild: typeof guild !== 'undefined' ? guild : null }) %>
 
 <%
-  const isWaitlisted = typeof waitlisted !== 'undefined' ? Boolean(waitlisted) : false;
+  const pCfg = (typeof premiumConfig !== 'undefined' && premiumConfig)
+    ? premiumConfig
+    : { purchaseModel: 'ONE_TIME_PURCHASE', buyUrl: 'https://topmate.io/your-link', priceInr: '99', priceUsd: '1', isActive: false };
+  const buyUrl = pCfg.buyUrl || 'https://topmate.io/your-link';
+  const priceInr = pCfg.priceInr || '99';
+  const priceUsd = pCfg.priceUsd || '1';
+  const isPremActive = Boolean(pCfg.isActive);
   const proRoadmap = typeof allPreviews !== 'undefined' && Array.isArray(allPreviews) ? allPreviews : [];
 %>
 
@@ -25,46 +31,76 @@
   @keyframes premiumReveal {
     from {
       opacity: 0;
-      transform: translate3d(0, 8px, 0);
+      transform: translate3d(0, 10px, 0) scale(0.99);
     }
     to {
       opacity: 1;
-      transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0) scale(1);
     }
   }
 
   .omnibots-premium-page .premium-stagger-1 {
-    animation: premiumReveal 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: premiumReveal 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .omnibots-premium-page .premium-stagger-2 {
-    animation: premiumReveal 240ms 60ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: premiumReveal 280ms 40ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .omnibots-premium-page .premium-stagger-3 {
-    animation: premiumReveal 240ms 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: premiumReveal 280ms 80ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .omnibots-premium-page .premium-stagger-4 {
-    animation: premiumReveal 260ms 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: premiumReveal 280ms 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .omnibots-premium-page .bento-stagger {
+    animation: premiumReveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: calc(var(--bento-idx, 0) * 40ms);
   }
 
-  /* Precision Metallic Hairline Border Frame (Refined Shimmer, Zero Neon Clutter) */
+  /* Slow Shimmering Conic-Gradient Hairline Border (1px Hero Badge & Primary CTA) */
+  @property --conic-angle {
+    syntax: '<angle>';
+    initial-value: 0deg;
+    inherits: false;
+  }
+  @keyframes conicShimmerRotate {
+    to {
+      --conic-angle: 360deg;
+    }
+  }
+  .omnibots-premium-page .conic-hairline-pill,
+  .omnibots-premium-page .conic-hairline-cta {
+    position: relative;
+    padding: 1px;
+    border-radius: 9999px;
+    background: conic-gradient(
+      from var(--conic-angle),
+      var(--border-subtle) 0deg,
+      var(--border-strong) 70deg,
+      var(--accent) 125deg,
+      var(--border-strong) 180deg,
+      var(--border-subtle) 360deg
+    );
+    animation: conicShimmerRotate 6.5s linear infinite;
+  }
+  .omnibots-premium-page .conic-hairline-cta {
+    border-radius: 8px;
+    display: inline-block;
+  }
+
+  /* Precision Metallic Hairline Border Frame on Primary Pricing Card */
   .omnibots-premium-page .premium-metallic-frame {
     position: relative;
     padding: 1px;
     border-radius: 12px;
-    background: linear-gradient(
-      125deg,
-      var(--border-subtle) 0%,
-      var(--border-strong) 35%,
-      var(--accent-ring) 50%,
-      var(--border-strong) 65%,
-      var(--border-subtle) 100%
+    background: conic-gradient(
+      from var(--conic-angle),
+      var(--border-subtle) 0deg,
+      var(--border-strong) 80deg,
+      var(--accent-ring) 140deg,
+      var(--border-strong) 210deg,
+      var(--border-subtle) 360deg
     );
-    background-size: 220% 220%;
-    animation: metallicSweep 8s ease-in-out infinite;
-  }
-  @keyframes metallicSweep {
-    0%, 100% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
+    animation: conicShimmerRotate 10s linear infinite;
   }
 
   .omnibots-premium-page .premium-card-shell {
@@ -73,7 +109,7 @@
     box-shadow: var(--surface-bevel);
   }
 
-  /* Cursor-Tracking Spotlight Border Highlight (--mouse-x, --mouse-y) */
+  /* Cursor-Tracking Radial Spotlight Border Highlight (--mouse-x, --mouse-y) */
   .omnibots-premium-page .spotlight-card {
     position: relative;
     overflow: hidden;
@@ -94,7 +130,7 @@
     );
   }
   .omnibots-premium-page .spotlight-card:hover::before {
-    opacity: 0.7;
+    opacity: 0.72;
   }
   .omnibots-premium-page .spotlight-card:hover {
     transform: translate3d(0, -2px, 0);
@@ -140,7 +176,7 @@
   @keyframes priceSwapIn {
     from {
       opacity: 0;
-      transform: translate3d(0, 5px, 0);
+      transform: translate3d(0, 6px, 0);
     }
     to {
       opacity: 1;
@@ -151,7 +187,7 @@
     animation: priceSwapIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
-  /* Sleek Pulsing Soon Pill */
+  /* Sleek Pulsing Monochrome Soon Pill */
   .omnibots-premium-page .soon-pill-animated {
     display: inline-flex;
     align-items: center;
@@ -161,9 +197,9 @@
     font-family: var(--font-mono);
     font-size: 10px;
     font-weight: 600;
-    background-color: var(--accent-soft);
-    border: 1px solid var(--accent-ring);
-    color: var(--accent);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
   }
   .omnibots-premium-page .soon-pill-dot {
     width: 5px;
@@ -174,28 +210,89 @@
   }
   @keyframes soonPulse {
     0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.4; transform: scale(0.78); }
+    50% { opacity: 0.35; transform: scale(0.75); }
+  }
+
+  /* Bento Micro-Illustrations (Hover-Reactive) */
+  .omnibots-premium-page .wave-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 16px;
+  }
+  .omnibots-premium-page .wave-bar {
+    width: 2.5px;
+    border-radius: 2px;
+    background-color: var(--accent);
+    transform-origin: bottom center;
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+    opacity: 0.7;
+  }
+  .omnibots-premium-page .bento-music:hover .wave-bar {
+    opacity: 1;
+    animation: musicWaveBounce 0.9s ease-in-out infinite alternate;
+  }
+  .omnibots-premium-page .bento-music:hover .wave-bar:nth-child(2) { animation-delay: 120ms; }
+  .omnibots-premium-page .bento-music:hover .wave-bar:nth-child(3) { animation-delay: 240ms; }
+  .omnibots-premium-page .bento-music:hover .wave-bar:nth-child(4) { animation-delay: 360ms; }
+  @keyframes musicWaveBounce {
+    from { transform: scaleY(0.45); }
+    to { transform: scaleY(1.15); }
+  }
+
+  .omnibots-premium-page .bento-forms .mini-form-card {
+    transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease;
+    will-change: transform;
+  }
+  .omnibots-premium-page .bento-forms:hover .mini-form-card {
+    transform: perspective(360px) rotateX(4deg) rotateY(-4deg) translate3d(0, -2px, 0);
+    border-color: var(--accent-ring);
+  }
+
+  .omnibots-premium-page .bento-analytics .mini-bar {
+    transform-origin: bottom center;
+    transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .omnibots-premium-page .bento-analytics:hover .mini-bar-1 { transform: scaleY(1.25); }
+  .omnibots-premium-page .bento-analytics:hover .mini-bar-2 { transform: scaleY(1.38); transition-delay: 40ms; }
+  .omnibots-premium-page .bento-analytics:hover .mini-bar-3 { transform: scaleY(1.45); transition-delay: 80ms; }
+
+  .omnibots-premium-page .bento-branding .mini-avatar-ring {
+    transition: box-shadow 220ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .omnibots-premium-page .bento-branding:hover .mini-avatar-ring {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
   /* Reduced-motion accessibility fallback */
   @media (prefers-reduced-motion: reduce) {
+    .omnibots-premium-page .conic-hairline-pill,
+    .omnibots-premium-page .conic-hairline-cta,
     .omnibots-premium-page .premium-metallic-frame,
     .omnibots-premium-page .premium-stagger-1,
     .omnibots-premium-page .premium-stagger-2,
     .omnibots-premium-page .premium-stagger-3,
     .omnibots-premium-page .premium-stagger-4,
+    .omnibots-premium-page .bento-stagger,
     .omnibots-premium-page .soon-pill-dot,
-    .omnibots-premium-page .price-swap {
+    .omnibots-premium-page .price-swap,
+    .omnibots-premium-page .bento-music:hover .wave-bar {
       animation: none !important;
       opacity: 1 !important;
       transform: none !important;
     }
     .omnibots-premium-page .spotlight-card,
     .omnibots-premium-page .spotlight-card::before,
-    .omnibots-premium-page .currency-thumb {
+    .omnibots-premium-page .currency-thumb,
+    .omnibots-premium-page .mini-form-card,
+    .omnibots-premium-page .mini-bar,
+    .omnibots-premium-page .mini-avatar-ring {
       transition: none !important;
     }
-    .omnibots-premium-page .spotlight-card:hover {
+    .omnibots-premium-page .spotlight-card:hover,
+    .omnibots-premium-page .bento-forms:hover .mini-form-card,
+    .omnibots-premium-page .bento-branding:hover .mini-avatar-ring {
       transform: none !important;
     }
   }
@@ -208,24 +305,35 @@
   <div class="relative z-10 max-w-6xl mx-auto p-6 sm:p-8 space-y-9">
 
     <!-- ==========================================================
-         EDITORIAL HERO & CURRENCY SWITCHER
+         EDITORIAL HERO & ONE-TIME CURRENCY SWITCHER
          ========================================================== -->
     <section class="max-w-3xl mx-auto text-center pt-2 space-y-4 premium-stagger-1">
-      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)]">
-        <i data-lucide="crown" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
-        <span>OmniBots Premium</span>
-        <span class="font-mono text-[10px] text-[var(--accent)] border-l border-[var(--border-subtle)] pl-2">Early Access</span>
+      <div class="flex items-center justify-center gap-2 flex-wrap">
+        <div class="conic-hairline-pill inline-block">
+          <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)]">
+            <i data-lucide="crown" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
+            <span>OmniBots Premium</span>
+            <span class="font-mono text-[10px] text-[var(--accent)] border-l border-[var(--border-subtle)] pl-2">One-Time License</span>
+          </div>
+        </div>
+
+        <% if (isPremActive) { %>
+          <span class="premium-status-pill">
+            <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+            <span>Premium Active</span>
+          </span>
+        <% } %>
       </div>
 
       <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
-        Infrastructure-Grade Bot Hosting &amp; AI Automation
+        Unlock the Full OmniBots Suite with a Single One-Time Purchase
       </h1>
 
       <p class="text-sm text-[var(--text-secondary)] leading-relaxed max-w-2xl mx-auto">
-        Self-host OmniBots open-source forever on your own hardware, or upgrade to managed 24/7 infrastructure, upcoming Gemini AI commands, custom bot branding, and priority analytics.
+        Pay once for lifetime access to this Premium release &mdash; zero recurring invoices. Download the complete archive immediately after checkout and run custom branded web forms, unlimited social alerts, and priority analytics on your own infrastructure.
       </p>
 
-      <!-- Sliding Segmented Currency Switcher: ₹99/month <-> $1/month -->
+      <!-- Sliding Segmented Currency Switcher: ₹99 <-> $1 One-Time -->
       <div class="flex flex-col items-center gap-2 pt-2">
         <div class="currency-track" id="currency-track" data-currency="INR" role="group" aria-label="Currency selector">
           <div class="currency-thumb" aria-hidden="true"></div>
@@ -235,7 +343,7 @@
             onclick="setPremiumCurrency('INR')"
             class="currency-option text-[var(--accent-contrast)]"
           >
-            &#8377;99 / month
+            &#8377;<%= priceInr %> One-Time
           </button>
           <button
             type="button"
@@ -243,99 +351,17 @@
             onclick="setPremiumCurrency('USD')"
             class="currency-option text-[var(--text-secondary)]"
           >
-            $1 / month
+            $<%= priceUsd %> One-Time
           </button>
         </div>
         <div id="currency-subtitle" class="text-[11px] font-mono text-[var(--text-muted)]">
-          (&#8377;99/month or $1/month)
+          One-time payment (&#8377;<%= priceInr %> or $<%= priceUsd %>) &bull; Lifetime access to this release
         </div>
       </div>
     </section>
 
-<%
-  const licStatus = (typeof licenseStatus !== 'undefined' && licenseStatus) ? licenseStatus : {
-    isPremiumActive: false,
-    tier: 'free',
-    status: 'inactive',
-    maskedKey: '',
-    hasKey: false,
-    expiresAt: 0,
-    remainingDays: 0,
-    planLabel: 'Free Core',
-    showExpiredBanner: false
-  };
-%>
     <!-- ==========================================================
-         SINGLE-ZIP LICENSE ACTIVATION & PLAN STATUS CARD
-         ========================================================== -->
-    <section id="omnibots-license-card" class="surface-card p-5 sm:p-6 space-y-4 premium-stagger-2">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            <i data-lucide="key-round" class="w-4 h-4 text-[var(--accent)]"></i>
-            <h2 class="text-sm font-semibold text-[var(--text-primary)]">License Key Activation (Single-ZIP Unlock)</h2>
-            <% if (licStatus.isPremiumActive) { %>
-              <span class="badge badge-success font-mono text-[10px]">
-                <%= licStatus.status === 'offline_grace' ? 'Offline Grace' : 'Premium Active' %>
-              </span>
-            <% } else if (licStatus.showExpiredBanner) { %>
-              <span class="badge font-mono text-[10px] text-[#F59E0B] border-[#F59E0B]/30">Expired &bull; Free Core</span>
-            <% } else { %>
-              <span class="badge font-mono text-[10px]">Free Core</span>
-            <% } %>
-          </div>
-          <p class="text-xs text-[var(--text-secondary)]">
-            Every download uses the exact same OmniBots archive. Enter a license key anytime to unlock Premium in place &mdash; bots never restart and data is never deleted on expiry.
-          </p>
-        </div>
-
-        <div class="text-left sm:text-right font-mono text-[11px] tabular-nums flex-shrink-0">
-          <% if (licStatus.isPremiumActive && licStatus.expiresAt > 0) { %>
-            <div class="text-[#10B981] font-semibold"><%= licStatus.remainingDays %> day(s) remaining</div>
-            <div class="text-[var(--text-muted)]">Renews / Expires <%= new Date(licStatus.expiresAt).toLocaleDateString() %></div>
-          <% } else if (licStatus.isPremiumActive) { %>
-            <div class="text-[#10B981] font-semibold">Active License</div>
-            <div class="text-[var(--text-muted)]"><%= licStatus.maskedKey || 'Configured' %></div>
-          <% } else if (licStatus.showExpiredBanner && licStatus.expiresAt > 0) { %>
-            <div class="text-[#F59E0B] font-semibold">Expired on <%= new Date(licStatus.expiresAt).toLocaleDateString() %></div>
-            <div class="text-[var(--text-muted)]">All data &amp; extra feeds preserved paused</div>
-          <% } else { %>
-            <div class="text-[var(--text-secondary)]">Plan: Free Core</div>
-            <div class="text-[var(--text-muted)]">No active license key</div>
-          <% } %>
-        </div>
-      </div>
-
-      <form id="premium-license-form" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-        <div class="relative flex-1">
-          <input
-            type="text"
-            id="premium-license-key"
-            name="licenseKey"
-            placeholder="<%= licStatus.maskedKey ? `Current key: ${licStatus.maskedKey} (enter new key to update)` : 'Enter OmniBots Premium License Key (e.g. OBPRO-...)' %>"
-            class="input-field w-full text-xs font-mono py-2 px-3"
-          >
-        </div>
-        <button type="submit" id="activate-license-btn" class="btn-primary text-xs px-4 py-2 flex-shrink-0">
-          <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
-          <span>Activate License Key</span>
-        </button>
-        <% if (licStatus.hasKey) { %>
-          <button type="button" onclick="reverifyLicenseKey(this)" class="btn-secondary text-xs px-3 py-2 flex-shrink-0">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            <span>Re-verify</span>
-          </button>
-          <button type="button" onclick="deactivateLicenseKey(this)" class="btn-secondary text-xs px-3 py-2 text-[#EF4444] flex-shrink-0">
-            <i data-lucide="power" class="w-3.5 h-3.5"></i>
-            <span>Deactivate / Switch to Free</span>
-          </button>
-        <% } %>
-      </form>
-      <div id="premium-license-feedback" class="hidden text-xs px-3 py-2 rounded-md border"></div>
-    </section>
-
-    <!-- ==========================================================
-         PRICING SHOWCASE: OPEN-SOURCE CORE VS OMNIBOTS PREMIUM
+         PRICING SHOWCASE: OPEN-SOURCE CORE VS ONE-TIME PREMIUM
          ========================================================== -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch premium-stagger-2">
 
@@ -361,7 +387,7 @@
             </li>
             <li class="flex items-start gap-2.5">
               <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
-              <span>Support Tickets, DMs &amp; Discord Input Applications</span>
+              <span>Support Tickets, DMs &amp; Discord Modal Applications</span>
             </li>
             <li class="flex items-start gap-2.5">
               <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
@@ -369,18 +395,21 @@
             </li>
             <li class="flex items-start gap-2.5">
               <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
-              <span>SQLite, MySQL &amp; PostgreSQL setup + restore</span>
+              <span>SQLite, MySQL &amp; PostgreSQL setup + auto-restore</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
+              <span>Social &amp; Live Alerts (Up to 3 feeds/server: YT, Twitch, Kick, RSS)</span>
             </li>
             <li class="flex items-start gap-2.5">
               <i data-lucide="music" class="w-4 h-4 text-[var(--accent)] flex-shrink-0 mt-0.5"></i>
               <span class="inline-flex items-center flex-wrap gap-1.5">
                 <span>Voice Channel Music (<code class="font-mono text-[var(--text-primary)]">/play</code>, queues)</span>
-                <span class="badge-pro font-mono">Soon</span>
+                <span class="soon-pill-animated">
+                  <span class="soon-pill-dot"></span>
+                  <span>Soon</span>
+                </span>
               </span>
-            </li>
-            <li class="flex items-start gap-2.5">
-              <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
-              <span>Social &amp; Live Alerts (Up to 3 feeds/server: YT, Twitch, Kick, RSS)</span>
             </li>
             <li class="flex items-start gap-2.5">
               <i data-lucide="check" class="w-4 h-4 text-[#10B981] flex-shrink-0 mt-0.5"></i>
@@ -394,7 +423,7 @@
             <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
             <span>Active on instance</span>
           </span>
-          <a href="/dashboard/bots" class="btn-secondary text-xs px-3.5 py-2">
+          <a href="/dashboard/bots" class="btn-secondary btn-tactile text-xs px-3.5 py-2">
             <span>Manage Fleet</span>
             <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
           </a>
@@ -407,113 +436,203 @@
           <div class="space-y-5">
             <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div>
-                <div class="flex items-center gap-2">
-                  <span class="badge badge-accent font-mono text-[10px]">OMNIBOTS PREMIUM</span>
-                  <span class="soon-pill-animated">
-                    <span class="soon-pill-dot"></span>
-                    <span>Coming Soon</span>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="badge badge-accent font-mono text-[10px]">ONE_TIME_PURCHASE</span>
+                  <span class="px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)]">
+                    Lifetime Release Access
                   </span>
                 </div>
                 <h2 class="text-xl font-semibold text-[var(--text-primary)] mt-2 flex items-center gap-2">
                   <i data-lucide="crown" class="w-5 h-5 text-[#F59E0B]"></i>
-                  <span>Managed Cloud &amp; AI Suite</span>
+                  <span>OmniBots Premium Edition</span>
                 </h2>
                 <p class="text-xs text-[var(--text-secondary)] mt-1">
-                  Everything in Open-Source plus managed 24/7 hosting, AI commands, and custom branding.
+                  One-time payment &bull; Lifetime access to this release (no renewals).
                 </p>
               </div>
 
               <div class="sm:text-right tabular-nums flex-shrink-0">
-                <div class="flex items-baseline sm:justify-end gap-1">
-                  <span id="premium-price-figure" class="text-3xl font-bold text-[var(--text-primary)] tracking-tight">&#8377;99</span>
-                  <span class="text-xs font-mono text-[var(--text-muted)]">/month</span>
+                <div class="flex items-baseline sm:justify-end gap-1.5">
+                  <span id="premium-price-figure" class="text-3xl font-bold text-[var(--text-primary)] tracking-tight">&#8377;<%= priceInr %></span>
+                  <span class="text-xs font-mono text-[var(--text-muted)]">one-time</span>
                 </div>
                 <div id="premium-price-alt" class="text-[11px] font-mono text-[var(--accent)] mt-0.5">
-                  (&#8377;99/month or $1/month)
+                  One-time payment (&#8377;<%= priceInr %> or $<%= priceUsd %>)
                 </div>
               </div>
             </div>
 
-            <!-- Interactive Feature Bento Grid (4 Cards) -->
+            <!-- Interactive Feature Bento Grid (6 Cards with Animated Hover Micro-Illustrations) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
-              <!-- Bento 1: AI Assistant & Smart Commands (Exclusive to OmniBots Premium) -->
-              <div class="spotlight-card p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--accent-ring)] space-y-1.5">
+              <!-- Bento 1: Custom Branded Website Forms -->
+              <div class="spotlight-card bento-forms bento-stagger p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2" style="--bento-idx: 1;">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="w-7 h-7 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] flex items-center justify-center text-[var(--accent)]">
+                    <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                  </span>
+                  <span class="mini-form-card px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)] flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+                    <span>/apply/:id</span>
+                  </span>
+                </div>
+                <div>
+                  <h3 class="text-xs font-semibold text-[var(--text-primary)]">Custom Website Forms</h3>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-0.5">
+                    Standalone web portals with full-viewport UI customizer &amp; automatic Discord server logo branding.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Bento 2: Unlimited Social & Live Stream Alerts -->
+              <div class="spotlight-card bento-stagger p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2" style="--bento-idx: 2;">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="w-7 h-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
+                    <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)]">
+                    <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+                    <span>Unlimited Feeds</span>
+                  </span>
+                </div>
+                <div>
+                  <h3 class="text-xs font-semibold text-[var(--text-primary)]">Unlimited Social &amp; Live Alerts</h3>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-0.5">
+                    Remove the 3-feed cap across YouTube, Twitch, Kick &amp; RSS with custom embed hex colors &amp; headers.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Bento 3: Custom Branded Bot Instance -->
+              <div class="spotlight-card bento-branding bento-stagger p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2" style="--bento-idx: 3;">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="mini-avatar-ring w-7 h-7 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] flex items-center justify-center text-[var(--text-primary)]">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                  </span>
+                  <span class="badge font-mono text-[9px] py-0 px-1.5">White-Label</span>
+                </div>
+                <div>
+                  <h3 class="text-xs font-semibold text-[var(--text-primary)]">Custom Branded Bot Instance</h3>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-0.5">
+                    Run your own custom avatar, username, custom activity presence &amp; branded dashboard polish.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Bento 4: Priority Updates & Extended Guild Analytics -->
+              <div class="spotlight-card bento-analytics bento-stagger p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2" style="--bento-idx: 4;">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="w-7 h-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)]">
+                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                  </span>
+                  <div class="flex items-end gap-1 h-4 px-1.5">
+                    <span class="mini-bar mini-bar-1 w-1 h-2 rounded-sm bg-[var(--accent)] opacity-70"></span>
+                    <span class="mini-bar mini-bar-2 w-1 h-3 rounded-sm bg-[var(--accent)] opacity-85"></span>
+                    <span class="mini-bar mini-bar-3 w-1 h-3.5 rounded-sm bg-[var(--accent)]"></span>
+                  </div>
+                </div>
+                <div>
+                  <h3 class="text-xs font-semibold text-[var(--text-primary)]">Priority Updates &amp; Guild Analytics</h3>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-0.5">
+                    Immediate access to release drops, deeper guild retention telemetry, and priority patch builds.
+                  </p>
+                </div>
+              </div>
+
+              <!-- Bento 5: AI Assistant & Smart Commands (Soon - Premium-Only) -->
+              <div class="spotlight-card bento-stagger p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--accent-ring)] space-y-2" style="--bento-idx: 5;">
                 <div class="flex items-center justify-between gap-2">
                   <span class="w-7 h-7 rounded-md bg-[var(--accent-soft)] border border-[var(--accent-ring)] flex items-center justify-center text-[var(--accent)]">
                     <i data-lucide="bot" class="w-3.5 h-3.5"></i>
                   </span>
                   <div class="flex items-center gap-1.5">
-                    <span class="badge font-mono text-[9px] py-0 px-1.5">Premium Only</span>
+                    <span class="badge font-mono text-[9px] py-0 px-1.5">Premium-Only</span>
                     <span class="soon-pill-animated">
                       <span class="soon-pill-dot"></span>
                       <span>Soon</span>
                     </span>
                   </div>
                 </div>
-                <h3 class="text-xs font-semibold text-[var(--text-primary)] pt-1">AI Assistant &amp; Smart Commands</h3>
-                <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                  Exclusive to OmniBots Premium: upcoming AI moderation triage and smart <code class="font-mono text-[var(--text-primary)]">/ask</code> workflows (not bundled in the free open-source runtime).
-                </p>
+                <div>
+                  <h3 class="text-xs font-semibold text-[var(--text-primary)]">AI Assistant &amp; Smart Commands</h3>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-0.5">
+                    <code class="font-mono text-[var(--text-primary)]">/ask</code>, <code class="font-mono text-[var(--text-primary)]">/summarise</code> &amp; Gemini-powered triage tools coming soon to Premium.
+                  </p>
+                </div>
               </div>
 
-              <!-- Bento 2: Managed 24/7 Cloud Hosting -->
-              <div class="spotlight-card p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5">
+              <!-- Bento 6: Voice Channel Music Module (Soon - Free Core & Premium) -->
+              <div class="spotlight-card bento-music bento-stagger p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2" style="--bento-idx: 6;">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="w-7 h-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)]">
-                    <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
-                  </span>
-                  <span class="text-[10px] font-mono text-[var(--text-muted)]">99.9% SLA</span>
+                  <div class="flex items-center gap-2">
+                    <span class="w-7 h-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)]">
+                      <i data-lucide="music" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <div class="wave-bars" aria-hidden="true">
+                      <span class="wave-bar h-2"></span>
+                      <span class="wave-bar h-3.5"></span>
+                      <span class="wave-bar h-2.5"></span>
+                      <span class="wave-bar h-4"></span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="badge font-mono text-[9px] py-0 px-1.5">Free &amp; Pro</span>
+                    <span class="soon-pill-animated">
+                      <span class="soon-pill-dot"></span>
+                      <span>Soon</span>
+                    </span>
+                  </div>
                 </div>
-                <h3 class="text-xs font-semibold text-[var(--text-primary)] pt-1">Managed 24/7 Cloud Hosting</h3>
-                <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                  Zero VPS provisioning, SSH setup, or PM2 restarts — automatic zero-downtime bot runtime and backups.
-                </p>
-              </div>
-
-              <!-- Bento 3: Custom Branded Website Forms & Applications -->
-              <div class="spotlight-card p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="w-7 h-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
-                    <i data-lucide="globe" class="w-3.5 h-3.5"></i>
-                  </span>
-                  <span class="badge font-mono text-[9px] py-0 px-1.5">Premium</span>
+                <div>
+                  <h3 class="text-xs font-semibold text-[var(--text-primary)]">Voice Channel Music Module</h3>
+                  <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-0.5">
+                    Lightweight audio playback, queue management &amp; DJ roles coming soon to both tiers.
+                  </p>
                 </div>
-                <h3 class="text-xs font-semibold text-[var(--text-primary)] pt-1">Custom Branded Website Forms</h3>
-                <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                  Shareable <code class="font-mono text-[var(--text-primary)]">/apply</code> web portals with automatic Discord server logo headers, Discord OAuth verification, and full theme controls.
-                </p>
-              </div>
-
-              <!-- Bento 4: Priority Updates & Extended Analytics -->
-              <div class="spotlight-card p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="w-7 h-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)]">
-                    <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
-                  </span>
-                  <span class="text-[10px] font-mono text-[var(--text-muted)]">Priority</span>
-                </div>
-                <h3 class="text-xs font-semibold text-[var(--text-primary)] pt-1">Priority Updates &amp; Analytics</h3>
-                <p class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                  Early access to new automation modules, Visual Card Studio, Server Snapshots, and 7-day retention insights.
-                </p>
               </div>
             </div>
           </div>
 
-          <!-- Waitlist / Join Early Access CTA -->
-          <div class="pt-4 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span class="text-[11px] text-[var(--text-muted)] font-mono">
-              Launch rate locked at &#8377;99/mo ($1/mo) for waitlist members
-            </span>
-            <button
-              type="button"
-              id="premium-notify-btn"
-              onclick="joinPremiumWaitlist()"
-              class="btn-primary text-xs px-5 py-2.5"
-            >
-              <i data-lucide="<%= isWaitlisted ? 'check-circle-2' : 'bell' %>" class="w-3.5 h-3.5"></i>
-              <span><%= isWaitlisted ? 'Joined Early Access · Notified' : 'Join Early Access' %></span>
-            </button>
+          <!-- Primary External Checkout CTA + Instant Download Trust Strip -->
+          <div class="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="space-y-0.5">
+                <div class="text-xs font-medium text-[var(--text-primary)]">
+                  One-time payment &bull; Lifetime access to this release
+                </div>
+                <div class="text-[11px] font-mono text-[var(--text-muted)]">
+                  Instant <span class="text-[var(--text-secondary)]">.zip / .tar.gz</span> download after payment &bull; UPI &amp; Global Checkout
+                </div>
+              </div>
+
+              <div class="conic-hairline-cta flex-shrink-0">
+                <a
+                  id="get-omnibots-premium-btn"
+                  href="<%= buyUrl %>"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn-primary btn-tactile text-xs px-5 py-2.5 w-full sm:w-auto justify-center"
+                >
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Get OmniBots Premium</span>
+                  <i data-lucide="external-link" class="w-3 h-3 opacity-80"></i>
+                </a>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-[var(--border-subtle)]/60 text-[11px] text-[var(--text-muted)]">
+              <span class="inline-flex items-center gap-1.5">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#10B981]"></i>
+                <span>Zero recurring fees</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <i data-lucide="package-check" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Instant .zip / .tar.gz bundle</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <i data-lucide="credit-card" class="w-3.5 h-3.5 text-[var(--text-secondary)]"></i>
+                <span>UPI &amp; Global Cards supported</span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -527,7 +646,7 @@
       <div class="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
         <div>
           <h2 class="text-sm font-semibold text-[var(--text-primary)]">Open-Source Core vs. OmniBots Premium</h2>
-          <p class="text-xs text-[var(--text-muted)] mt-0.5">Full transparency on what stays free forever and what unlocks in Premium.</p>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Compare what stays free forever with what unlocks cleanly via one-time purchase.</p>
         </div>
         <span class="badge font-mono text-[10px]">Feature Matrix</span>
       </div>
@@ -538,7 +657,7 @@
             <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
               <th class="py-2.5 px-5 font-medium">Capability</th>
               <th class="py-2.5 px-5 font-medium text-center">Open-Source Core (Free)</th>
-              <th class="py-2.5 px-5 font-medium text-center text-[var(--accent)]">OmniBots Premium (&#8377;99 / $1)</th>
+              <th class="py-2.5 px-5 font-medium text-center text-[var(--accent)]">OmniBots Premium (&#8377;<%= priceInr %> / $<%= priceUsd %> One-Time)</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--border-subtle)]">
@@ -573,24 +692,24 @@
               <td class="py-2.5 px-5 text-center text-[var(--accent)] font-mono">Unlimited + Branding</td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Voice Channel Music (<code class="font-mono">/play</code>, Queue &amp; Filters)</td>
-              <td class="py-2.5 px-5 text-center"><span class="badge-pro font-mono">Soon</span></td>
-              <td class="py-2.5 px-5 text-center"><span class="badge-pro font-mono">Soon</span></td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Custom Branded Bot Instance &amp; Extended Guild Analytics</td>
+              <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[var(--accent)] inline-block"></i></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AI Assistant &amp; Smart Commands <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
-              <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Priority Updates &amp; Archive Releases (<code class="font-mono">.zip</code> / <code class="font-mono">.tar.gz</code>)</td>
+              <td class="py-2.5 px-5 text-center text-[var(--text-secondary)] font-mono">Standard</td>
+              <td class="py-2.5 px-5 text-center text-[var(--accent)] font-mono">Priority</td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Voice Channel Music (<code class="font-mono">/play</code>, Queue &amp; Filters)</td>
+              <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
               <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Managed 24/7 Cloud Hosting &amp; Auto-Updates</td>
-              <td class="py-2.5 px-5 text-center text-[var(--text-secondary)] font-mono">Self-hosted</td>
-              <td class="py-2.5 px-5 text-center text-[var(--accent)] font-mono">Managed</td>
-            </tr>
-            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Custom Branded Bot &amp; Extended Guild Analytics</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AI Assistant &amp; Smart Commands (<code class="font-mono">/ask</code>, <code class="font-mono">/summarise</code>) <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
               <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[var(--accent)] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
             </tr>
           </tbody>
         </table>
@@ -608,10 +727,10 @@
           </div>
           <div class="space-y-1">
             <div class="text-sm font-semibold text-[var(--text-primary)]">
-              Want live AI commands, 24/7 music, giveaways, and invite tracking right now?
+              Want live AI commands, 24/7 voice music, giveaways, and invite retention right now?
             </div>
             <p class="text-xs text-[var(--text-secondary)]">
-              Start immediately on Aim Setu for production AI chat commands, audio streaming, automated giveaways, and 7-day invite retention audits while OmniBots Premium finishes rollout.
+              Connect Aim Setu instantly for production AI chat commands, audio streaming, automated giveaways, and 7-day invite retention audits while AI &amp; Voice Music arrive in OmniBots.
             </p>
           </div>
         </div>
@@ -620,7 +739,7 @@
           href="https://bot.aimsetu.com"
           target="_blank"
           rel="noopener noreferrer"
-          class="btn-primary text-xs px-5 py-2.5 flex-shrink-0"
+          class="btn-secondary btn-tactile text-xs px-4 py-2.5 flex-shrink-0"
         >
           <span>Launch Aim Setu Now</span>
           <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
@@ -634,15 +753,16 @@
     <% if (proRoadmap.length > 0) { %>
     <section class="space-y-3 premium-stagger-4">
       <div class="flex items-center justify-between">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Upcoming Premium Module Previews</h2>
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Upcoming Module Previews</h2>
         <span class="badge font-mono tabular-nums"><%= proRoadmap.length %> Modules</span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <% proRoadmap.forEach(item => { %>
+        <% proRoadmap.forEach((item, idx) => { %>
           <a
             href="/dashboard/premium-preview/<%= item.slug %><%= typeof guild !== 'undefined' && guild ? `?guildId=${guild.id}` : '' %>"
-            class="surface-card spotlight-card p-4 flex flex-col justify-between gap-3"
+            class="surface-card spotlight-card bento-stagger p-4 flex flex-col justify-between gap-3"
+            style="--bento-idx: <%= idx %>;"
           >
             <div class="space-y-2">
               <div class="flex items-center justify-between gap-2">
@@ -659,7 +779,7 @@
             </div>
 
             <div class="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-              <span>Inspect roadmap preview</span>
+              <span>Inspect preview</span>
               <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
             </div>
           </a>
@@ -673,6 +793,8 @@
 
 <script>
   let activeCurrency = 'INR';
+  const PRICE_INR = '<%= priceInr %>';
+  const PRICE_USD = '<%= priceUsd %>';
 
   function setPremiumCurrency(code) {
     activeCurrency = code === 'USD' ? 'USD' : 'INR';
@@ -698,40 +820,14 @@
     if (figEl) {
       figEl.classList.remove('price-swap');
       void figEl.offsetWidth;
-      figEl.innerHTML = isInr ? '&#8377;99' : '$1';
+      figEl.textContent = isInr ? `\u20B9${PRICE_INR}` : `$${PRICE_USD}`;
       figEl.classList.add('price-swap');
     }
     if (altEl && subEl) {
-      altEl.textContent = '(\u20B999/month or $1/month)';
+      altEl.textContent = `One-time payment (\u20B9${PRICE_INR} or $${PRICE_USD})`;
       subEl.textContent = isInr
-        ? 'Showing INR pricing (\u20B999/month or $1/month)'
-        : 'Showing USD pricing (\u20B999/month or $1/month)';
-    }
-  }
-
-  async function joinPremiumWaitlist() {
-    const btn = document.getElementById('premium-notify-btn');
-    if (btn) btn.disabled = true;
-
-    try {
-      const res = await fetch('/api/premium/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currency: activeCurrency })
-      });
-      const data = await res.json();
-      try { localStorage.setItem('omnibots_premium_waitlist', '1'); } catch {}
-      if (btn) {
-        btn.innerHTML = '<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>Joined Early Access &middot; Notified</span>';
-        if (window.refreshIcons) refreshIcons();
-      }
-      if (window.showToast) {
-        showToast(data.message || 'You are on the OmniBots Premium waitlist!', 'success');
-      }
-    } catch {
-      if (window.showToast) showToast('Early access preference saved locally.', 'success');
-    } finally {
-      if (btn) btn.disabled = false;
+        ? `One-time payment (\u20B9${PRICE_INR} or $${PRICE_USD}) \u2022 Lifetime access to this release`
+        : `One-time payment ($${PRICE_USD} or \u20B9${PRICE_INR}) \u2022 Lifetime access to this release`;
     }
   }
 
@@ -751,99 +847,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     initPremiumSpotlights();
-    try {
-      if (localStorage.getItem('omnibots_premium_waitlist') === '1') {
-        const btn = document.getElementById('premium-notify-btn');
-        if (btn) {
-          btn.innerHTML = '<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i><span>Joined Early Access &middot; Notified</span>';
-          if (window.refreshIcons) refreshIcons();
-        }
-      }
-    } catch {}
   });
-
-  async function submitLicenseActivation(keyVal, feedbackEl, btn) {
-    const clean = String(keyVal || '').trim();
-    if (!clean) {
-      if (window.showToast) showToast('Enter a valid license key first.', 'error');
-      return;
-    }
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span>Verifying...</span>';
-    if (feedbackEl) feedbackEl.classList.add('hidden');
-
-    try {
-      const res = await fetch('/api/license/activate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ licenseKey: clean })
-      });
-      const data = await res.json();
-      if (feedbackEl) {
-        feedbackEl.className = data.success
-          ? 'text-xs px-3 py-2 rounded-md border bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-          : 'text-xs px-3 py-2 rounded-md border bg-red-500/10 border-red-500/30 text-red-400';
-        feedbackEl.textContent = data.success ? (data.message || 'Activated!') : (data.error || 'Verification failed.');
-        feedbackEl.classList.remove('hidden');
-      }
-      if (data.success) {
-        if (window.showToast) showToast(data.message || 'OmniBots Premium activated!', 'success');
-        setTimeout(() => window.location.reload(), 650);
-      } else if (window.showToast) {
-        showToast(data.error || 'License check failed.', 'error');
-      }
-    } catch {
-      if (window.showToast) showToast('Network error verifying license key.', 'error');
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = orig;
-      if (window.refreshIcons) refreshIcons();
-    }
-  }
-
-  async function reverifyLicenseKey(btn) {
-    const orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span>Checking...</span>';
-    try {
-      const res = await fetch('/api/license/verify', { method: 'POST' });
-      const data = await res.json();
-      if (window.showToast) showToast(data.message || 'License status refreshed.', data.success ? 'success' : 'error');
-      setTimeout(() => window.location.reload(), 450);
-    } catch {
-      if (window.showToast) showToast('Failed refreshing license status.', 'error');
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = orig;
-    }
-  }
-
-  async function deactivateLicenseKey(btn) {
-    if (!confirm('Deactivate your license key and switch this dashboard to the Free Core tier? Bots remain online and all saved data is preserved.')) return;
-    btn.disabled = true;
-    try {
-      const res = await fetch('/api/license/deactivate', { method: 'POST' });
-      const data = await res.json();
-      if (window.showToast) showToast(data.message || 'Switched to Free Core tier.', 'success');
-      setTimeout(() => window.location.reload(), 450);
-    } catch {
-      if (window.showToast) showToast('Failed deactivating license.', 'error');
-      btn.disabled = false;
-    }
-  }
-
-  const licForm = document.getElementById('premium-license-form');
-  if (licForm) {
-    licForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      submitLicenseActivation(
-        document.getElementById('premium-license-key').value,
-        document.getElementById('premium-license-feedback'),
-        document.getElementById('activate-license-btn')
-      );
-    });
-  }
 </script>
 
 <%- include('partials/footer', { showSidebar: true }) %>

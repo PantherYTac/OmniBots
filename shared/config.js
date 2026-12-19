@@ -150,10 +150,45 @@ function updateConfig(partial) {
   return cachedConfig;
 }
 
+/**
+ * Resolve one-time Premium checkout configuration
+ */
+const DEFAULT_PREMIUM_BUY_URL = 'https://topmate.io/your-link';
+
+function getPremiumBuyUrl() {
+  const raw = String(process.env.PREMIUM_BUY_URL || (cachedConfig && cachedConfig.PREMIUM_BUY_URL) || DEFAULT_PREMIUM_BUY_URL).trim();
+  return /^https?:\/\/\S+$/i.test(raw) ? raw : DEFAULT_PREMIUM_BUY_URL;
+}
+
+function getPremiumPriceInr() {
+  const raw = String(process.env.PREMIUM_PRICE_INR || (cachedConfig && cachedConfig.PREMIUM_PRICE_INR) || '99').trim().replace(/[^0-9.]/g, '');
+  return raw || '99';
+}
+
+function getPremiumPriceUsd() {
+  const raw = String(process.env.PREMIUM_PRICE_USD || (cachedConfig && cachedConfig.PREMIUM_PRICE_USD) || '1').trim().replace(/[^0-9.]/g, '');
+  return raw || '1';
+}
+
+function getPremiumConfig() {
+  return {
+    purchaseModel: 'ONE_TIME_PURCHASE',
+    buyUrl: getPremiumBuyUrl(),
+    priceInr: getPremiumPriceInr(),
+    priceUsd: getPremiumPriceUsd(),
+    isActive: String(process.env.OMNIBOTS_PREMIUM || '').toLowerCase() === 'true'
+  };
+}
+
 module.exports = {
   config,
   SESSION_SECRET: config.SESSION_SECRET,
   ENCRYPTION_KEY: config.ENCRYPTION_KEY,
+  DEFAULT_PREMIUM_BUY_URL,
+  getPremiumBuyUrl,
+  getPremiumPriceInr,
+  getPremiumPriceUsd,
+  getPremiumConfig,
   dataDir,
   encrypt,
   decrypt,

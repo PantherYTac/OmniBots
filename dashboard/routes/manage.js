@@ -110,7 +110,6 @@ router.get('/legal', requireAdminAuth, async (req, res) => {
 
 // 0.2 Full Instance Configuration & System Settings (/dashboard/settings)
 router.get('/settings', requireAdminAuth, async (req, res) => {
-  const { getLicenseStatusView } = require('../../services/licenseManager');
   const setupMeta = setupState.getPublicSetupMeta();
   const oauth = await db.oauthConfig.get().catch(() => ({}));
   const currentUsername = req.session?.username || req.session?.user?.username || setupMeta.createdBy || 'admin';
@@ -120,7 +119,6 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
   const decryptedToken = primaryBot?.tokenEncrypted ? (decrypt(primaryBot.tokenEncrypted) || '') : (process.env.DISCORD_TOKEN || '');
   const instanceInfo = instanceSettings.getPublicInstanceSettings({ botToken: decryptedToken, oauth });
   const defaultCallback = `${req.protocol}://${req.get('host')}/auth/discord/callback`;
-  const licenseStatus = await getLicenseStatusView();
 
   res.render('settings', {
     user: req.session.user,
@@ -129,7 +127,6 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
     activeDriver: db.getDriver(),
     oauthConfig: oauth,
     defaultCallback,
-    licenseStatus,
     adminAccount: {
       username: currentUsername,
       createdAt: adminDoc?.createdAt || null,
@@ -141,18 +138,20 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
 
 // 0.3 Standalone OmniBots Premium Page & Feature Preview Routes
 router.get('/premium', requireAdminAuth, asyncHandler(async (req, res) => {
-  const { getLicenseStatusView } = require('../../services/licenseManager');
+  const { getPremiumConfig } = require('../../shared/config');
   const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
   const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
-  const instCfg = await db.instanceConfig.get().catch(() => null);
-  const licenseStatus = await getLicenseStatusView();
+  const basePremium = getPremiumConfig();
+  const guildActive = guildId ? await db.premiumStatus.isActive(guildId).catch(() => false) : false;
 
   res.render('premium', {
     user: req.session.user,
     guild,
     allPreviews: PREMIUM_PREVIEW_LIST,
-    waitlisted: Boolean(instCfg?.premiumWaitlist?.joined),
-    licenseStatus,
+    premiumConfig: {
+      ...basePremium,
+      isActive: Boolean(basePremium.isActive || guildActive)
+    },
     tab: 'premium'
   });
 }));

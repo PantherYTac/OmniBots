@@ -51,22 +51,12 @@ app.use((req, res, next) => {
   res.locals.customLogoUrl = inst.branding.logoUrl || '';
   res.locals.themeConfig = instanceSettings.getThemeViewContext();
   res.locals.aimSetuUrl = 'https://bot.aimsetu.com';
+  res.locals.premiumConfig = config.getPremiumConfig();
   res.locals.fleetBots = [];
   res.locals.fleetGuilds = [];
   res.locals.selectedBotId = 'primary';
   res.locals.selectedBot = null;
   res.locals.fallbackGuildId = '';
-  res.locals.licenseStatus = {
-    isPremiumActive: String(process.env.OMNIBOTS_PREMIUM || '').toLowerCase() === 'true',
-    tier: 'free',
-    status: 'inactive',
-    maskedKey: '',
-    hasKey: false,
-    expiresAt: 0,
-    remainingDays: 0,
-    planLabel: 'Free Core',
-    showExpiredBanner: false
-  };
   next();
 });
 
@@ -163,11 +153,9 @@ app.use(async (req, res, next) => {
     if (req.session?.isAdmin === true) {
       const { botManager } = require('../bot/BotManager');
       const { getBotGuilds } = require('./middleware/botClient');
-      const { getLicenseStatusView } = require('../services/licenseManager');
-      const [bots, guilds, licStatus] = await Promise.all([
+      const [bots, guilds] = await Promise.all([
         withTimeout(botManager.listBots().catch(() => []), 2000, []),
-        withTimeout(getBotGuilds().catch(() => []), 2000, []),
-        withTimeout(getLicenseStatusView().catch(() => res.locals.licenseStatus), 1200, res.locals.licenseStatus)
+        withTimeout(getBotGuilds().catch(() => []), 2000, [])
       ]);
       res.locals.fleetBots = bots;
       res.locals.selectedBot = bots.find(b => b.id === res.locals.selectedBotId) || bots[0] || null;
@@ -178,9 +166,6 @@ app.use(async (req, res, next) => {
       res.locals.fleetGuilds = guilds;
       if (guilds.length > 0) {
         res.locals.fallbackGuildId = guilds[0].id;
-      }
-      if (licStatus) {
-        res.locals.licenseStatus = licStatus;
       }
     }
   } catch {}
@@ -264,18 +249,6 @@ async function startDashboard(options = {}) {
       } else {
         logger.info('Running in Dashboard-Only mode (RUN_BOT_WORKER=false); skipping in-process bot gateway startup.', 'STARTUP');
       }
-
-      // 3. Start License verification & 6-hour expiry warning scheduler asynchronously after boot
-      const licDelay = setTimeout(() => {
-        try {
-          const { runLicenseMaintenanceCycle, startLicenseScheduler } = require('../services/licenseManager');
-          runLicenseMaintenanceCycle().catch(() => {});
-          startLicenseScheduler();
-        } catch (licErr) {
-          logger.warn(`License monitor boot warning: ${licErr.message}`, 'STARTUP');
-        }
-      }, 7000);
-      if (typeof licDelay.unref === 'function') licDelay.unref();
     })();
 
     return server;

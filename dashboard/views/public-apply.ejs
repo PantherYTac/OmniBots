@@ -134,23 +134,18 @@
         <p class="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed"><%= subDesc %></p>
 
         <% if (!canAccessForm) { %>
-          <% const isPausedExpired = !isPremium && typeof licenseExpired !== 'undefined' && licenseExpired; %>
-          <!-- Non-Premium / Paused / Disabled Gate -->
+          <!-- Non-Premium / Disabled Gate -->
           <div class="p-5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3 text-center">
             <div class="w-10 h-10 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-ring)] text-[var(--accent)] flex items-center justify-center mx-auto">
-              <i data-lucide="<%= isPausedExpired ? 'pause-circle' : 'crown' %>" class="w-5 h-5"></i>
+              <i data-lucide="crown" class="w-5 h-5"></i>
             </div>
             <h2 class="text-sm font-semibold text-[var(--text-primary)]">
-              <%= isPausedExpired
-                ? 'This form is temporarily paused'
-                : (!isPremium ? 'Custom Website Forms Require OmniBots Premium' : 'Website Submissions Disabled for This Form') %>
+              <%= !isPremium ? 'Custom Website Forms Require OmniBots Premium' : 'Website Submissions Disabled for This Form' %>
             </h2>
             <p class="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
-              <%= isPausedExpired
-                ? 'This server\'s OmniBots Premium license has expired. All form questions and past submissions are safely preserved and will resume automatically once renewed.'
-                : (!isPremium
-                  ? 'This community form uses Custom Branded Website Applications, an OmniBots Premium feature (INR 99/month or $1/month).'
-                  : 'This application position accepts responses directly inside Discord via DMs or interactive Modal inputs.') %>
+              <%= !isPremium
+                ? 'This community form uses Custom Branded Website Applications, an OmniBots Premium feature (one-time lifetime license).'
+                : 'This application position accepts responses directly inside Discord via DMs or interactive Modal inputs.' %>
             </p>
             <% if (!isPremium) { %>
               <div class="pt-1">
