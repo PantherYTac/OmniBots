@@ -1646,8 +1646,60 @@ async function runTests() {
 
   console.log('Granular Audit Logs, Welcome/Farewell, Custom Apps & Display Card: PASSED');
 
+  // 17. Multi-Client Guild Membership Check & Cold-Start Connecting State
+  console.log('\n[17/17] Testing Multi-Client Guild Membership Check & Cold-Start State...');
+  const { GatewayIntentBits } = require('discord.js');
+  const { botManager: bmTest } = require('../bot/BotManager');
+  const botClientBridge = require('../dashboard/middleware/botClient');
+
+  assert(
+    bmTest.getClientOptions().intents.includes(GatewayIntentBits.Guilds),
+    'BotManager must enable GatewayIntentBits.Guilds on every client'
+  );
+
+  const prevClients = new Map(bmTest.clients);
+  bmTest.clients.clear();
+
+  // Cold-start connecting client (!isReady())
+  bmTest.clients.set('connecting_bot', {
+    user: null,
+    isReady: () => false,
+    guilds: { cache: new Map() }
+  });
+  const connStateCold = botClientBridge.getBotConnectionState([]);
+  assert.strictEqual(connStateCold.anyReady, false);
+  assert.strictEqual(connStateCold.anyConnecting, true, 'Connecting client must trigger anyConnecting=true');
+
+  // Secondary ready client holds guild '999888777666' (string ID) + fetch fallback for '111222333444'
+  let fetchedGidSeen = null;
+  bmTest.clients.set('secondary_ready', {
+    user: { id: '555444333222', tag: 'TestBot#0001' },
+    isReady: () => true,
+    guilds: {
+      cache: new Map([['999888777666', { id: '999888777666', name: 'Secondary Guild', icon: null, memberCount: 12 }]]),
+      fetch: async (gid) => {
+        fetchedGidSeen = gid;
+        if (gid === '111222333444') return { id: '111222333444', name: 'Fetched Guild' };
+        return null;
+      }
+    }
+  });
+
+  // Numeric-to-string normalization + multi-client scan
+  assert.strictEqual(await botClientBridge.isBotInGuild(999888777666), true, 'Must normalize numeric guildId to string and find on secondary client');
+  // Fallback fetch when cache misses on ready client
+  assert.strictEqual(await botClientBridge.isBotInGuild('111222333444'), true, 'Must fall back to client.guilds.fetch(gid) when cache misses');
+  assert.strictEqual(fetchedGidSeen, '111222333444');
+  // Absent guild returns false (no false-positive from db.guilds.get default!)
+  assert.strictEqual(await botClientBridge.isBotInGuild('777000777000'), false, 'Absent guild must return false');
+
+  // Restore original client map
+  bmTest.clients.clear();
+  for (const [k, v] of prevClients.entries()) bmTest.clients.set(k, v);
+  console.log('Multi-Client Guild Membership Check & Cold-Start State: PASSED');
+
   console.log('\n========================================');
-  console.log('ALL 16 TEST SUITES PASSED FLAWLESSLY!');
+  console.log('ALL 17 TEST SUITES PASSED FLAWLESSLY!');
   console.log('========================================');
 }
 

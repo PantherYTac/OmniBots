@@ -184,9 +184,11 @@ class BotManager {
     });
 
     try {
+      // Register client immediately so cold-start connection checks detect connecting state (!client.isReady())
+      this.clients.set(botId, client);
+
       // Connect to Discord Gateway
       await client.login(token);
-      this.clients.set(botId, client);
       meta.status = 'online';
 
       const guildCount = client.guilds ? client.guilds.cache.size : 0;
@@ -198,6 +200,9 @@ class BotManager {
         `Logged in as ${client.user.tag} (ID: ${client.user.id}) • ${guildCount} guild(s)${wsPing != null ? ` • ${wsPing}ms` : ''}`
       );
       logger.success(`Bot [${displayName}] logged in as ${client.user.tag} (ID: ${client.user.id})`, 'BOT_MANAGER');
+      if (client.isReady && client.isReady()) {
+        console.log(`[OmniBots] Bot ready as ${client.user.tag} (${client.user.id}) — serving ${guildCount} guilds`);
+      }
 
       // Auto-Sync Slash Commands asynchronously in background (never blocks HTTP response)
       this.syncSlashCommands(botId, token).catch(syncErr => {
@@ -227,6 +232,7 @@ class BotManager {
 
       return botSummary;
     } catch (err) {
+      this.clients.delete(botId);
       const errMsg = err.message || '';
       this.appendBotLog(botId, 'error', 'BOOT', `Failed to launch "${displayName}": ${errMsg}`);
       logger.error(`Failed to launch bot [${displayName}]: ${errMsg}`, null, 'BOT_MANAGER');

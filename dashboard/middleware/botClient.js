@@ -15,30 +15,101 @@ function setInProcessClient(client) {
   inProcessClient = client;
 }
 
-function getClientForGuild(guildId) {
-  if (inProcessClient && inProcessClient.guilds?.cache?.has(guildId)) {
-    return inProcessClient;
+function getActiveClients() {
+  const seen = new Set();
+  const list = [];
+  if (inProcessClient && !seen.has(inProcessClient)) {
+    seen.add(inProcessClient);
+    list.push(inProcessClient);
   }
   for (const client of botManager.clients.values()) {
-    if (client.guilds?.cache?.has(guildId)) {
+    if (client && !seen.has(client)) {
+      seen.add(client);
+      list.push(client);
+    }
+  }
+  return list;
+}
+
+function isClientReady(client) {
+  if (!client) return false;
+  if (typeof client.isReady === 'function') return Boolean(client.isReady());
+  return Boolean(client.user && client.guilds?.cache);
+}
+
+function withFetchTimeout(promise, ms = 5000) {
+  let timer;
+  const timeoutPromise = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+    if (timer.unref) timer.unref();
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function getGuildFromClientCache(client, guildId) {
+  if (!client?.guilds?.cache) return null;
+  const gid = String(guildId ?? '').trim();
+  if (!gid) return null;
+  const direct = client.guilds.cache.get(gid);
+  if (direct) return direct;
+  if (typeof client.guilds.cache.values === 'function') {
+    for (const g of client.guilds.cache.values()) {
+      if (g && String(g.id) === gid) return g;
+    }
+  }
+  return null;
+}
+
+function getBotConnectionState(configuredBots = []) {
+  const clients = getActiveClients();
+  const readyClients = clients.filter(isClientReady);
+  const connectingClients = clients.filter(c => !isClientReady(c));
+  const hasStartingMeta = Array.from(botManager.botMeta?.values?.() || []).some(m => m && m.status === 'starting');
+  const hasEnabledConfigured = Array.isArray(configuredBots) && configuredBots.some(b => b && b.enabled !== false && b.status !== 'stopped');
+  return {
+    totalClients: clients.length,
+    anyReady: readyClients.length > 0,
+    anyConnecting: connectingClients.length > 0 || hasStartingMeta || (readyClients.length === 0 && hasEnabledConfigured),
+    readyClients
+  };
+}
+
+function getClientForGuild(guildId) {
+  const gid = String(guildId ?? '').trim();
+  const clients = getActiveClients();
+  for (const client of clients) {
+    if (gid && getGuildFromClientCache(client, gid)) {
       return client;
     }
   }
-  return inProcessClient || botManager.getPrimaryClient();
+  return clients.find(isClientReady) || inProcessClient || botManager.getPrimaryClient();
+}
+
+function getRestClients() {
+  const restOpts = { version: '10', timeout: 8000, retries: 1 };
+  const tokens = new Set();
+  const rests = [];
+  const addToken = (tok) => {
+    const clean = String(tok || '').trim();
+    if (!clean || tokens.has(clean)) return;
+    tokens.add(clean);
+    rests.push(new REST(restOpts).setToken(clean));
+  };
+
+  for (const client of getActiveClients()) {
+    if (client?.token) addToken(client.token);
+  }
+  const primary = botManager.getPrimaryClient();
+  if (primary?.token) addToken(primary.token);
+  if (process.env.DISCORD_TOKEN) addToken(process.env.DISCORD_TOKEN);
+  return rests;
 }
 
 function getRest() {
-  const restOpts = { version: '10', timeout: 8000, retries: 1 };
-  const primary = botManager.getPrimaryClient();
-  if (primary?.token) {
-    return new REST(restOpts).setToken(primary.token);
-  }
-  for (const client of botManager.clients.values()) {
-    if (client?.token) return new REST(restOpts).setToken(client.token);
-  }
-  const token = process.env.DISCORD_TOKEN;
-  if (!token) return null;
-  return new REST(restOpts).setToken(token);
+  const rests = getRestClients();
+  return rests[0] || null;
 }
 
 function discordSignal() {
@@ -48,44 +119,39 @@ function discordSignal() {
 }
 
 /**
- * Check if any managed bot is present in a guild
+ * Check if any active managed bot is present in a guild.
+ * Always normalizes guildId to string, scans every BotManager client,
+ * and falls back to client.guilds.fetch(gid) with a 5-second timeout guard.
  */
 async function isBotInGuild(guildId) {
-  if (!guildId) return false;
+  const gid = String(guildId ?? '').trim();
+  if (!gid) return false;
 
-  // 1. Check in-memory cache
-  if (inProcessClient && inProcessClient.guilds?.cache?.has(guildId)) {
-    return true;
-  }
-  for (const client of botManager.clients.values()) {
-    if (client.guilds?.cache?.has(guildId)) {
+  const clients = getActiveClients();
+
+  // 1. Check in-memory cache across all managed clients
+  for (const client of clients) {
+    if (getGuildFromClientCache(client, gid)) {
       return true;
     }
   }
 
-  // 2. Try fetching from live gateway clients
-  for (const client of botManager.clients.values()) {
+  // 2. Fallback fetch on ready gateway clients (5s timeout guard per client)
+  for (const client of clients) {
+    if (!isClientReady(client) || typeof client.guilds?.fetch !== 'function') continue;
     try {
-      const fetched = await client.guilds.fetch(guildId).catch(() => null);
-      if (fetched) return true;
+      const fetched = await withFetchTimeout(client.guilds.fetch(gid).catch(() => null), 5000);
+      if (fetched && String(fetched.id) === gid) return true;
     } catch {}
   }
 
-  // 3. Try Discord REST with available tokens
-  try {
-    const rest = getRest();
-    if (rest) {
-      await rest.get(Routes.guild(guildId), { signal: discordSignal() });
-      return true;
-    }
-  } catch {}
-
-  // 4. Check if guild is already saved in database
-  try {
-    const { db } = require('../../shared');
-    const saved = await db.guilds.get(guildId);
-    if (saved) return true;
-  } catch {}
+  // 3. Fallback Discord REST check across all unique active tokens
+  for (const rest of getRestClients()) {
+    try {
+      const g = await rest.get(Routes.guild(gid), { signal: discordSignal() });
+      if (g && String(g.id) === gid) return true;
+    } catch {}
+  }
 
   return false;
 }
@@ -292,30 +358,18 @@ async function sendEmbedAnnouncement(channelId, embedData) {
 async function getBotGuilds() {
   const guildMap = new Map();
 
-  if (inProcessClient?.guilds?.cache) {
-    for (const g of inProcessClient.guilds.cache.values()) {
-      guildMap.set(g.id, {
-        id: g.id,
-        name: g.name,
-        icon: g.icon,
-        memberCount: g.memberCount,
-        botInGuild: true
-      });
-    }
-  }
-
-  for (const client of botManager.clients.values()) {
-    if (client.guilds?.cache) {
-      for (const g of client.guilds.cache.values()) {
-        if (!guildMap.has(g.id)) {
-          guildMap.set(g.id, {
-            id: g.id,
-            name: g.name,
-            icon: g.icon,
-            memberCount: g.memberCount,
-            botInGuild: true
-          });
-        }
+  for (const client of getActiveClients()) {
+    if (!client.guilds?.cache) continue;
+    for (const g of client.guilds.cache.values()) {
+      const gid = String(g.id);
+      if (!guildMap.has(gid)) {
+        guildMap.set(gid, {
+          id: gid,
+          name: g.name,
+          icon: g.icon,
+          memberCount: g.memberCount,
+          botInGuild: true
+        });
       }
     }
   }
@@ -324,7 +378,7 @@ async function getBotGuilds() {
     return Array.from(guildMap.values());
   }
 
-  if (restGuildsCache.items && Date.now() < restGuildsCache.expiresAt) {
+  if (restGuildsCache.items && restGuildsCache.items.length > 0 && Date.now() < restGuildsCache.expiresAt) {
     return restGuildsCache.items;
   }
 
@@ -334,21 +388,39 @@ async function getBotGuilds() {
 
   restGuildsInFlight = (async () => {
     try {
-      const rest = getRest();
-      if (!rest) return [];
-      const guilds = await rest.get(Routes.userGuilds(), { signal: discordSignal() });
-      const mapped = guilds.map(g => ({
-        id: g.id,
-        name: g.name,
-        icon: g.icon,
-        botInGuild: true
-      }));
-      restGuildsCache = { items: mapped, expiresAt: Date.now() + 15000 };
+      const rests = getRestClients();
+      if (rests.length === 0) return [];
+      const fetchedMap = new Map();
+      let anySuccess = false;
+      for (const rest of rests) {
+        try {
+          const guilds = await rest.get(Routes.userGuilds(), { signal: discordSignal() });
+          if (Array.isArray(guilds)) {
+            anySuccess = true;
+            for (const g of guilds) {
+              const gid = String(g.id);
+              if (!fetchedMap.has(gid)) {
+                fetchedMap.set(gid, {
+                  id: gid,
+                  name: g.name,
+                  icon: g.icon,
+                  botInGuild: true
+                });
+              }
+            }
+          }
+        } catch (err) {
+          logger.error('Error fetching bot guilds via REST', err, 'BOT_CLIENT');
+        }
+      }
+      const mapped = Array.from(fetchedMap.values());
+      if (anySuccess && mapped.length > 0) {
+        restGuildsCache = { items: mapped, expiresAt: Date.now() + 15000 };
+      } else {
+        // Short TTL on empty/error so dashboard recovers promptly once bot finishes connecting
+        restGuildsCache = { items: [], expiresAt: Date.now() + 2000 };
+      }
       return mapped;
-    } catch (err) {
-      logger.error('Error fetching bot guilds via REST', err, 'BOT_CLIENT');
-      restGuildsCache = { items: [], expiresAt: Date.now() + 15000 };
-      return [];
     } finally {
       restGuildsInFlight = null;
     }
@@ -562,8 +634,12 @@ async function updateApplicationPanelMessage(guildId, channelId, messageId, form
 module.exports = {
   setInProcessClient,
   getInProcessClient: () => inProcessClient,
+  getActiveClients,
+  getBotConnectionState,
   getClientForGuild,
+  getRest,
   isBotInGuild,
+  withFetchTimeout,
   getBotGuilds,
   getGuildChannels,
   getGuildCategories,

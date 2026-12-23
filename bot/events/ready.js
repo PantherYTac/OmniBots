@@ -16,6 +16,19 @@ module.exports = {
   async execute(client) {
     logger.success(`Logged in as ${client.user.tag} (ID: ${client.user.id})`, 'BOT');
     logger.info(`Serving ${client.guilds.cache.size} guilds and ${client.users.cache.size} cached users.`, 'BOT');
+    console.log(`[OmniBots] Bot ready as ${client.user.tag} (${client.user.id}) — serving ${client.guilds.cache.size} guilds`);
+
+    // Verify configured OAuth / CLIENT_ID parity with the logged-in bot account
+    try {
+      const oauth = await db.oauthConfig.get().catch(() => ({}));
+      const configuredId = String(oauth?.clientId || process.env.CLIENT_ID || '').trim();
+      if (configuredId && configuredId !== String(client.user.id)) {
+        logger.warn(
+          `[OmniBots] CLIENT_ID mismatch: configured=${configuredId} vs logged-in bot=${client.user.id} (${client.user.tag}). Invite links will prefer the active bot ID.`,
+          'BOT'
+        );
+      }
+    } catch {}
 
     // 1. Initialize Bot Presence Manager & Live Sync
     await initPresenceManager(client);
