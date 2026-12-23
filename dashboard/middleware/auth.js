@@ -16,6 +16,16 @@ try {
 
 let cachedAdminHash = null;
 let configuredAdminUser = 'admin';
+// Sticky positive cache: once setup is confirmed complete, transient DB blips never flip it back to false
+let setupCompleteCache = null;
+
+function markSetupCompleteInMemory(completed = true) {
+  setupCompleteCache = Boolean(completed);
+}
+
+function resetSetupCompleteCache() {
+  setupCompleteCache = null;
+}
 
 /**
  * Initialize and pre-hash admin credentials from .env at startup,
@@ -60,28 +70,48 @@ async function initAdminCredentials() {
         });
         logger.success(`Auto-completed setup via ENV override for "${configuredAdminUser}".`, 'SETUP');
       }
+      markSetupCompleteInMemory(true);
     } catch (err) {
       logger.warn(`Non-fatal ENV setup auto-bootstrap warning: ${err.message}`, 'SETUP');
+    }
+  } else {
+    try {
+      if (setupState.isSetupCompletedSync() || await db.admin.hasAdmin({ includeEnv: true })) {
+        markSetupCompleteInMemory(true);
+      }
+    } catch (err) {
+      logger.warn(`Non-fatal setup-state check warning during startup: ${err.message}`, 'SETUP');
     }
   }
 }
 
 /**
- * Determine if first-time setup is complete
+ * Single unified source of truth for setup completion across middleware and /setup routes.
+ * Caches true in memory after first confirmed success so transient DB blips never cause lockouts or loops.
  */
 async function isSetupComplete() {
-  if (setupState.isSetupCompletedSync()) return true;
+  if (setupCompleteCache === true) return true;
+  if (setupState.isSetupCompletedSync()) {
+    setupCompleteCache = true;
+    return true;
+  }
   try {
-    return await db.admin.hasAdmin({ includeEnv: true });
-  } catch {
+    const hasAdmin = await db.admin.hasAdmin({ includeEnv: true });
+    if (hasAdmin) {
+      setupCompleteCache = true;
+      return true;
+    }
     return false;
+  } catch (err) {
+    logger.warn(`Setup completion DB check failed (leaving bots online): ${err.message}`, 'SETUP');
+    return setupCompleteCache === true;
   }
 }
 
 /**
  * Global Bootstrap & Route Guard Middleware
- * - While setupCompleted === false: redirects all web & API routes (except /setup and /api/setup/*) to /setup.
- * - Once setupCompleted === true: permanently locks /setup and /api/setup/* (403 Forbidden).
+ * - While isSetupComplete() === false: redirects browser requests to /setup (never plain text).
+ * - Once isSetupComplete() === true: never redirects to /setup; GET /setup redirects cleanly to /login or /dashboard.
  */
 async function setupGuardMiddleware(req, res, next) {
   const p = req.path || '/';
@@ -103,23 +133,22 @@ async function setupGuardMiddleware(req, res, next) {
 
   if (!completed) {
     if (isSetupRoute) return next();
-    // Redirect all web routes & non-setup API calls to /setup
     return res.redirect('/setup');
   }
 
-  // Permanently lock /setup and /api/setup/* once completed
+  // Once setup is complete, redirect GET /setup cleanly to /dashboard or /login
   if (isSetupRoute) {
+    if (p.startsWith('/api/setup/status')) {
+      return next();
+    }
     if (p.startsWith('/api/')) {
       return res.status(403).json({
         success: false,
-        error: 'Forbidden: First-time setup has already been completed and is permanently locked.'
+        error: 'Setup has already been completed.',
+        redirectUrl: req.session && req.session.isAdmin === true ? '/dashboard' : '/login'
       });
     }
-    return res.status(403).render('error', {
-      status: 403,
-      message: 'First-time setup is permanently locked because an administrator account already exists.',
-      user: req.session?.user || null
-    });
+    return res.redirect(req.session && req.session.isAdmin === true ? '/dashboard' : '/login');
   }
 
   return next();
@@ -189,10 +218,10 @@ async function verifyAdminCredentials(username, password) {
  * Unauthenticated users are redirected to /login (or return 401 JSON for /api/*).
  */
 async function requireAdminAuth(req, res, next) {
-  const hasAdmin = await db.admin.hasAdmin();
+  const completed = await isSetupComplete();
 
-  // If no admin account exists yet, force First-Run Setup Wizard
-  if (!hasAdmin) {
+  // If setup is genuinely incomplete, redirect browser requests to /setup (never raw text)
+  if (!completed) {
     if (req.path === '/setup' || req.originalUrl.startsWith('/setup')) {
       return next();
     }
@@ -200,19 +229,15 @@ async function requireAdminAuth(req, res, next) {
       return res.status(401).json({
         success: false,
         setupRequired: true,
-        error: 'First-Run Setup Required: Please navigate to /setup to initialize master admin credentials.'
+        redirectUrl: '/setup'
       });
     }
     return res.redirect('/setup');
   }
 
-  // Block /setup once admin exists
+  // Once complete, redirect direct /setup visits cleanly to /dashboard or /login
   if (req.path === '/setup' || req.originalUrl === '/setup') {
-    return res.status(403).render('error', {
-      status: 403,
-      message: 'Setup has already been completed. Master administrator account exists.',
-      user: req.session?.user || { username: 'Administrator' }
-    });
+    return res.redirect(req.session && req.session.isAdmin === true ? '/dashboard' : '/login');
   }
 
   if (req.session && req.session.isAdmin === true) {
@@ -250,6 +275,8 @@ async function canManageGuild(req, res, next) {
 module.exports = {
   initAdminCredentials,
   isSetupComplete,
+  markSetupCompleteInMemory,
+  resetSetupCompleteCache,
   setupGuardMiddleware,
   verifyAdminCredentials,
   requireAdminAuth,

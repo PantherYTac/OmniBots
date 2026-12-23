@@ -111,6 +111,34 @@ function applyStaggeredEntrances() {
 }
 
 /**
+ * Cursor-Tracking Radial Spotlight Border Highlights on Dashboard Overview & Fleet Cards
+ */
+function initSpotlightCards() {
+  const cards = document.querySelectorAll('main .grid > .surface-card, main .spotlight-card');
+  if (!cards.length || prefersReducedMotion()) return;
+
+  cards.forEach(card => {
+    card.classList.add('spotlight-card');
+    let rafId = null;
+    card.addEventListener('pointermove', (e) => {
+      if (rafId) return;
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      rafId = requestAnimationFrame(() => {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--mouse-x', `${Math.round(clientX - rect.left)}px`);
+        card.style.setProperty('--mouse-y', `${Math.round(clientY - rect.top)}px`);
+        rafId = null;
+      });
+    }, { passive: true });
+    card.addEventListener('pointerleave', () => {
+      card.style.removeProperty('--mouse-x');
+      card.style.removeProperty('--mouse-y');
+    });
+  });
+}
+
+/**
  * Smooth Count-Up Metric Animation for [data-countup] Elements
  */
 function animateStatCounters() {
@@ -366,6 +394,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refreshIcons();
   initSidebarSlidingPill();
   applyStaggeredEntrances();
+  initSpotlightCards();
   animateStatCounters();
 
   // Check Aim Setu top notice banner dismissal preference

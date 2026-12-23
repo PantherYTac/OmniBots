@@ -139,9 +139,15 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
 // 0.3 Standalone OmniBots Premium Page & Feature Preview Routes
 router.get('/premium', requireAdminAuth, asyncHandler(async (req, res) => {
   const { getPremiumConfig } = require('../../shared/config');
+  const basePremium = getPremiumConfig();
+
+  // Hide one-time purchase / checkout page completely when running as the Premium edition
+  if (basePremium.isActive) {
+    return res.redirect('/dashboard');
+  }
+
   const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
   const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
-  const basePremium = getPremiumConfig();
   const guildActive = guildId ? await db.premiumStatus.isActive(guildId).catch(() => false) : false;
 
   res.render('premium', {

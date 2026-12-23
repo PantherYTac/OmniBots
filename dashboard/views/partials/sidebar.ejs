@@ -15,6 +15,7 @@
   }
   const sidebarBrandTitle = (typeof panelName !== 'undefined' && panelName) ? panelName : 'OmniBots';
   const sidebarLogoUrl = (typeof customLogoUrl !== 'undefined' && customLogoUrl) ? customLogoUrl : '/images/logo.svg';
+  const isPremEd = Boolean((typeof isPremiumEdition !== 'undefined' && isPremiumEdition) || (typeof premiumConfig !== 'undefined' && premiumConfig && premiumConfig.isActive));
 %>
 
 <!-- Mobile Drawer Backdrop -->
@@ -29,6 +30,12 @@
       <img src="<%= sidebarLogoUrl %>" alt="<%= sidebarBrandTitle %>" class="h-6 w-auto rounded flex-shrink-0">
       <% if (sidebarBrandTitle !== 'OmniBots' || sidebarLogoUrl !== '/images/logo.svg') { %>
         <span class="text-xs font-semibold tracking-tight text-[var(--text-primary)] truncate"><%= sidebarBrandTitle %></span>
+      <% } %>
+      <% if (isPremEd) { %>
+        <span class="premium-wordmark-badge flex-shrink-0" title="OmniBots Premium Edition">
+          <i data-lucide="crown" class="w-2.5 h-2.5"></i>
+          <span>PREMIUM</span>
+        </span>
       <% } %>
     </a>
     <button type="button" onclick="closeSidebarDrawer()" class="lg:hidden p-1 rounded text-[#71717A] hover:text-[#FAFAFA]" aria-label="Close sidebar">
@@ -279,26 +286,25 @@
       </div>
     <% } %>
 
-    <!-- Group 4: PREMIUM PREVIEW -->
+    <!-- Group 4: <%= isPremEd ? 'UPCOMING MODULES' : 'PREMIUM PREVIEW' %> -->
     <div class="space-y-0.5">
       <div class="px-2 pb-1 flex items-center justify-between">
-        <a href="/premium" class="text-[10px] font-semibold uppercase tracking-wider text-[#71717A] hover:text-[var(--accent)] transition-colors">OmniBots Premium</a>
+        <% if (isPremEd) { %>
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">Upcoming Modules</span>
+        <% } else { %>
+          <a href="/premium" class="text-[10px] font-semibold uppercase tracking-wider text-[#71717A] hover:text-[var(--accent)] transition-colors">OmniBots Premium</a>
+        <% } %>
       </div>
 
+      <% if (!isPremEd) { %>
       <a href="/premium" class="<%= navClass('premium') %>">
         <span class="flex items-center gap-2 min-w-0">
           <i data-lucide="crown" class="w-4 h-4 flex-shrink-0 text-[#F59E0B]"></i>
           <span class="truncate font-semibold">OmniBots Premium</span>
         </span>
-        <% if (typeof premiumConfig !== 'undefined' && premiumConfig && premiumConfig.isActive) { %>
-          <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono bg-[#10B981]/15 border border-[#10B981]/35 text-[#10B981] flex-shrink-0">
-            <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
-            <span>Active</span>
-          </span>
-        <% } else { %>
-          <span class="badge-pro flex-shrink-0 text-[var(--accent)]">One-Time</span>
-        <% } %>
+        <span class="badge-pro flex-shrink-0 text-[var(--accent)]">One-Time</span>
       </a>
+      <% } %>
 
       <a href="/dashboard/premium-preview/ai-assistant" class="<%= navClass('preview:ai-assistant') %>">
         <span class="flex items-center gap-2 min-w-0">
@@ -353,17 +359,14 @@
 
   <!-- Compact Aim Setu Callout Card above Sidebar Footer -->
   <div class="p-3 border-t border-white/[0.08] flex-shrink-0 space-y-3">
+    <% if (!isPremEd) { %>
     <div class="aimsetu-callout p-2.5 space-y-2">
       <div class="flex items-center justify-between gap-1.5">
         <span class="text-[11px] font-semibold text-[#FAFAFA] flex items-center gap-1.5">
           <i data-lucide="zap" class="w-3 h-3 text-[#34D399]"></i>
           <span>OmniBots Premium</span>
         </span>
-        <% if (typeof premiumConfig !== 'undefined' && premiumConfig && premiumConfig.isActive) { %>
-          <span class="badge text-[9px] py-0 px-1.5 font-mono text-[#10B981] border-[#10B981]/40">ACTIVE</span>
-        <% } else { %>
-          <span class="badge badge-accent text-[9px] py-0 px-1.5 font-mono">ONE-TIME</span>
-        <% } %>
+        <span class="badge badge-accent text-[9px] py-0 px-1.5 font-mono">ONE-TIME</span>
       </div>
       <p class="text-[11px] text-[#A1A1AA] leading-snug">
         Custom web portals, unlimited social alerts &amp; branding via one-time purchase. Live AI tools on Aim Setu.
@@ -373,7 +376,7 @@
           href="/premium"
           class="flex-1 btn-primary btn-tactile text-[11px] py-1.5 px-2 justify-center"
         >
-          <span><%= (typeof premiumConfig !== 'undefined' && premiumConfig && premiumConfig.isActive) ? 'Premium' : 'Upgrade' %></span>
+          <span>Upgrade</span>
         </a>
         <a
           href="https://bot.aimsetu.com"
@@ -387,6 +390,7 @@
         </a>
       </div>
     </div>
+    <% } %>
 
     <!-- Bottom User Profile & Powered by Aim Setu -->
     <div class="space-y-2">

@@ -10,7 +10,7 @@ const bcrypt = require('bcryptjs');
 const { REST, Routes } = require('discord.js');
 const { db, setupState, instanceSettings } = require('../../shared');
 const { encrypt } = require('../../shared/config');
-const { isSetupComplete } = require('../middleware/auth');
+const { isSetupComplete, markSetupCompleteInMemory } = require('../middleware/auth');
 const logger = require('../../shared/utils/logger');
 
 // Brute-force / abuse rate limiter for setup completion (max 10 attempts per 15 min per IP)
@@ -27,14 +27,10 @@ const setupRateLimiter = rateLimit({
   }
 });
 
-// Render Zero-Config /setup Wizard Page
+// Render Zero-Config /setup Wizard Page (redirects cleanly if setup is already complete)
 router.get('/setup', async (req, res) => {
   if (await isSetupComplete()) {
-    return res.status(403).render('error', {
-      status: 403,
-      message: 'First-time setup has already been completed and is permanently locked.',
-      user: req.session?.user || null
-    });
+    return res.redirect(req.session && req.session.isAdmin === true ? '/dashboard' : '/login');
   }
 
   return res.render('setup', {
@@ -368,13 +364,14 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       ...(effectiveCallbackUrl ? { CALLBACK_URL: effectiveCallbackUrl } : {})
     });
 
-    // Lock /setup
+    // Persist completed state & immediately flip in-memory cache (no manual restart required)
     setupState.markSetupCompleted({
       username: activeUsername,
       panelName,
       databaseUrl,
       driver: effectiveDriver
     });
+    markSetupCompleteInMemory(true);
 
     logger.success(`First-time setup completed by "${activeUsername}" (driver=${db.getDriver()}, theme=${themeMode}/${surfaceDensity}/${accentColor}).`, 'SETUP');
 

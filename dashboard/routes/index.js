@@ -7,14 +7,14 @@ const router = express.Router();
 const { db } = require('../../shared');
 const { getLevelProgress } = require('../../shared/utils/helpers');
 const { getGuildDetails, getClientForGuild } = require('../middleware/botClient');
-const { requireAdminAuth } = require('../middleware/auth');
+const { requireAdminAuth, isSetupComplete } = require('../middleware/auth');
 const { asyncHandler, withTimeout } = require('../middleware/asyncHandler');
 const { REST } = require('discord.js');
 
 // Root Route: Redirects to /setup if not configured, /dashboard if logged in, otherwise /login gate
 router.get('/', asyncHandler(async (req, res) => {
-  const hasAdmin = await db.admin.hasAdmin();
-  if (!hasAdmin) {
+  const completed = await isSetupComplete();
+  if (!completed) {
     return res.redirect('/setup');
   }
   if (req.session && req.session.isAdmin === true) {
@@ -49,9 +49,15 @@ router.get('/modules/probation', requireAdminAuth, (req, res) => {
 router.get('/premium', requireAdminAuth, asyncHandler(async (req, res) => {
   const { PREMIUM_PREVIEW_LIST } = require('../../shared/utils/premiumPreviews');
   const { getPremiumConfig } = require('../../shared/config');
+  const basePremium = getPremiumConfig();
+
+  // Hide one-time purchase / checkout page completely when running as the Premium edition
+  if (basePremium.isActive) {
+    return res.redirect('/dashboard');
+  }
+
   const guildId = req.query.guildId || res.locals.fallbackGuildId || '';
   const guild = guildId ? (await withTimeout(getGuildDetails(guildId).catch(() => null), 2000, null) || { id: guildId, name: `Server (${guildId})` }) : null;
-  const basePremium = getPremiumConfig();
   const guildActive = guildId ? await db.premiumStatus.isActive(guildId).catch(() => false) : false;
 
   return res.render('premium', {

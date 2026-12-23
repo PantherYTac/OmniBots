@@ -249,13 +249,41 @@ async function runIsolatedSetupTests() {
   const createdAdmin = await db.admin.getAdmin('rootadmin');
   assert(createdAdmin && createdAdmin.username === 'rootadmin', 'admin_users row must exist in DB');
 
-  // 7. /setup and /api/setup/* are permanently locked after completion
-  const lockGet = await dispatchHttp(app, 'GET', '/setup');
-  assert.strictEqual(lockGet.status, 403, 'GET /setup must return 403 once setup is complete');
+  // 7. After completion: GET /setup redirects cleanly (no dead-end 403 error screen), mutating /api/setup/* returns 403
+  const lockGetAnon = await dispatchHttp(app, 'GET', '/setup');
+  assert.strictEqual(lockGetAnon.status, 302, 'GET /setup must redirect cleanly after setup completion');
+  assert.strictEqual(lockGetAnon.headers.location, '/login', 'Unauthenticated GET /setup must redirect to /login');
+  const lockGetAuth = await dispatchHttp(app, 'GET', '/setup', {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(lockGetAuth.status, 302, 'Authenticated GET /setup must redirect cleanly');
+  assert.strictEqual(lockGetAuth.headers.location, '/dashboard', 'Authenticated GET /setup must redirect to /dashboard');
   const lockPost = await dispatchHttp(app, 'POST', '/api/setup/complete', {
     body: { username: 'hacker', password: 'Password123!', confirmPassword: 'Password123!' }
   });
   assert.strictEqual(lockPost.status, 403, 'POST /api/setup/complete must return 403 once setup is complete');
+
+  // Verify unified in-memory setupComplete cache & zero raw lockout strings
+  const authMiddlewareSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'middleware', 'auth.js'), 'utf8');
+  const setupRoutesSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'routes', 'setup.js'), 'utf8');
+  assert(!authMiddlewareSrc.includes('First-Run Setup Required'), 'auth.js must not return raw First-Run Setup Required text');
+  assert(!authMiddlewareSrc.includes('permanently locked'), 'auth.js must not render permanently locked dead-end screen');
+  assert(!setupRoutesSrc.includes('permanently locked'), 'setup.js must not render permanently locked dead-end screen');
+
+  // Verify Edition-Aware /premium & menubar cleanup
+  const { getPremiumConfig } = require('../shared/config');
+  if (getPremiumConfig().isActive) {
+    const premRedirect = await dispatchHttp(app, 'GET', '/premium', { headers: { cookie: sessionCookie } });
+    assert.strictEqual(premRedirect.status, 302, 'Premium edition GET /premium must redirect to /dashboard');
+    assert.strictEqual(premRedirect.headers.location, '/dashboard');
+    const dashBots = await dispatchHttp(app, 'GET', '/dashboard/bots', { headers: { cookie: sessionCookie } });
+    assert(dashBots.text.includes('premium-wordmark-badge'), 'Premium edition must display minimalist PREMIUM wordmark badge');
+    assert(!dashBots.text.includes('aimsetu-top-banner'), 'Premium edition must hide top upgrade banner');
+    assert(!dashBots.text.includes('href="/premium"'), 'Premium edition must remove /premium links from navbar, sidebar & footer');
+  } else {
+    const premPage = await dispatchHttp(app, 'GET', '/premium', { headers: { cookie: sessionCookie } });
+    assert.strictEqual(premPage.status, 200, 'Normal edition GET /premium must render purchase showcase');
+  }
 
   // 8. Access /dashboard/settings with authenticated session
   const settingsRes = await dispatchHttp(app, 'GET', '/dashboard/settings', {
