@@ -1,0 +1,245 @@
+<%- include('partials/head', { title: `${guild.name} - Granular Audit & Event Logs` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'logs', guild }) %>
+
+<%
+  const textChannels = (channels || []).filter(c => c.type === 0 || c.type === 5);
+  const logCfg = (settings && settings.logging) || {};
+  const defaultChan = logCfg.defaultChannelId || logCfg.logChannelId || '';
+  const ignoredChannels = Array.isArray(logCfg.ignoredChannels) ? logCfg.ignoredChannels : [];
+  const ignoredRoles = Array.isArray(logCfg.ignoredRoles) ? logCfg.ignoredRoles : [];
+  const enabledEventsCount = Object.values(logConfigMap || {}).filter(e => e && e.enabled).length;
+%>
+
+<main class="lg:pl-60 flex-1 view-enter">
+  <div class="max-w-7xl mx-auto p-6 sm:p-8 space-y-6">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--accent)] mb-1">
+          <span class="status-dot-live w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+          <span>Carl-bot / Dyno Style Per-Event Routing</span>
+        </div>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+          <i data-lucide="scroll-text" class="w-5 h-5 text-[var(--accent)]"></i>
+          <span>Audit &amp; Event Logs</span>
+        </h1>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">
+          Toggle all <%= logEvents.length %> server events independently and route each to its own Discord channel.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap tabular-nums">
+        <span class="badge font-mono text-xs"><%= enabledEventsCount %> / <%= logEvents.length %> Enabled</span>
+        <button type="button" onclick="sendTestLog()" class="btn-secondary text-xs px-3 py-2">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          <span>Send Test Log</span>
+        </button>
+        <button type="button" onclick="saveGranularLogs()" id="save-logs-btn" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Configuration</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Default Channel + Apply All + Filters -->
+    <section class="surface-card p-5 space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+        <div class="lg:col-span-5">
+          <label for="default-log-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Default Log Channel (Fallback)</label>
+          <select id="default-log-channel" class="w-full px-3 py-2 text-xs">
+            <option value="">None (use per-event channels only)</option>
+            <% textChannels.forEach(ch => { %>
+              <option value="<%= ch.id %>" <%= defaultChan === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+
+        <div class="lg:col-span-3 flex items-center gap-2">
+          <button type="button" onclick="applyDefaultToAll()" class="btn-secondary text-xs px-3.5 py-2 w-full justify-center">
+            <i data-lucide="copy-check" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+            <span>Apply Default to All</span>
+          </button>
+        </div>
+
+        <div class="lg:col-span-4 flex items-center justify-end gap-2">
+          <button type="button" onclick="toggleAllLogEvents(true)" class="btn-secondary text-xs px-3 py-2">Enable All</button>
+          <button type="button" onclick="toggleAllLogEvents(false)" class="btn-secondary text-xs px-3 py-2">Disable All</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-[var(--border-subtle)]">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Ignored Channels</label>
+          <select id="ignored-channels" multiple class="w-full px-3 py-2 text-xs h-24">
+            <% textChannels.forEach(ch => { %>
+              <option value="<%= ch.id %>" <%= ignoredChannels.includes(ch.id) ? 'selected' : '' %>># <%= ch.name %></option>
+            <% }); %>
+          </select>
+          <p class="text-[10px] text-[var(--text-muted)] mt-1">Hold Cmd/Ctrl to select multiple channels excluded from logging.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Ignored Roles</label>
+          <select id="ignored-roles" multiple class="w-full px-3 py-2 text-xs h-24">
+            <% (roles || []).forEach(role => { %>
+              <option value="<%= role.id %>" <%= ignoredRoles.includes(role.id) ? 'selected' : '' %>>@<%= role.name %></option>
+            <% }); %>
+          </select>
+          <p class="text-[10px] text-[var(--text-muted)] mt-1">Members holding any selected role will not trigger event logs.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Categorized Per-Event Toggle & Channel Routing -->
+    <div class="space-y-5">
+      <% logCategories.forEach(cat => { %>
+        <% const items = logEvents.filter(e => e.category === cat); %>
+        <section class="surface-card overflow-hidden stagger-item">
+          <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]"><%= cat %></h2>
+            <span class="text-[11px] font-mono text-[var(--text-muted)]"><%= items.length %> event(s)</span>
+          </div>
+
+          <div class="divide-y divide-[var(--border-subtle)]">
+            <% items.forEach(ev => { %>
+              <%
+                const rowCfg = (logConfigMap && logConfigMap[ev.key]) || { enabled: false, channelId: '' };
+              %>
+              <div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/30 transition-colors" data-log-event="<%= ev.key %>">
+                <div class="flex items-start gap-3 min-w-0">
+                  <div class="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center flex-shrink-0" style="color: <%= ev.color %>;">
+                    <i data-lucide="<%= ev.icon %>" class="w-4 h-4"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-xs font-semibold text-[var(--text-primary)]"><%= ev.label %></span>
+                      <code class="text-[10px] font-mono text-[var(--text-muted)] bg-[var(--bg-elevated)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)]"><%= ev.key %></code>
+                    </div>
+                    <div class="text-[11px] text-[var(--text-muted)] mt-0.5"><%= ev.desc %></div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-3 flex-shrink-0">
+                  <select class="log-event-channel px-2.5 py-1.5 text-xs w-52" data-key="<%= ev.key %>">
+                    <option value="">Use Default Log Channel</option>
+                    <% textChannels.forEach(ch => { %>
+                      <option value="<%= ch.id %>" <%= rowCfg.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+                    <% }); %>
+                  </select>
+
+                  <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                    <input type="checkbox" class="sr-only peer log-event-toggle" data-key="<%= ev.key %>" <%= rowCfg.enabled ? 'checked' : '' %>>
+                    <div class="w-9 h-5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-full peer peer-checked:after:translate-x-4 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+                  </label>
+                </div>
+              </div>
+            <% }); %>
+          </div>
+        </section>
+      <% }); %>
+    </div>
+
+    <!-- Inline Rich Embed Editor for Log Embed Styling -->
+    <section class="space-y-3">
+      <%- include('partials/inline-embed-editor', {
+        prefix: 'logsEmbed',
+        namePrefix: 'embedTemplate',
+        heading: 'Inline Rich Embed Editor — Log Message Styling',
+        embed: logCfg.embedTemplate || {
+          title: '{event_title}',
+          description: '{description}',
+          color: '#6366F1',
+          footerText: 'OmniBots Audit Logs'
+        },
+        vars: ['{event_title}', '{event_key}', '{description}', '{server}']
+      }) %>
+    </section>
+
+  </div>
+</main>
+
+<script>
+  const logGuildId = '<%= guild.id %>';
+
+  function applyDefaultToAll() {
+    const defId = document.getElementById('default-log-channel').value;
+    if (!defId) {
+      if (window.showToast) showToast('Select a Default Log Channel first.', 'warning');
+      return;
+    }
+    document.querySelectorAll('.log-event-channel').forEach(sel => {
+      sel.value = defId;
+    });
+    if (window.showToast) showToast('Applied Default Log Channel to all events. Click Save Configuration to persist.', 'success');
+  }
+
+  function toggleAllLogEvents(enable) {
+    document.querySelectorAll('.log-event-toggle').forEach(cb => {
+      cb.checked = Boolean(enable);
+    });
+  }
+
+  async function saveGranularLogs() {
+    const btn = document.getElementById('save-logs-btn');
+    btn.disabled = true;
+    try {
+      const events = Array.from(document.querySelectorAll('[data-log-event]')).map(row => {
+        const key = row.getAttribute('data-log-event');
+        return {
+          eventKey: key,
+          enabled: row.querySelector('.log-event-toggle')?.checked || false,
+          channelId: row.querySelector('.log-event-channel')?.value || ''
+        };
+      });
+
+      const ignoredChannels = Array.from(document.getElementById('ignored-channels').selectedOptions).map(o => o.value);
+      const ignoredRoles = Array.from(document.getElementById('ignored-roles').selectedOptions).map(o => o.value);
+      const embedTemplate = window.ieReadValues ? window.ieReadValues('logsEmbed') : {};
+
+      const res = await fetch(`/api/guilds/${logGuildId}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          defaultChannelId: document.getElementById('default-log-channel').value,
+          ignoredChannels,
+          ignoredRoles,
+          embedTemplate,
+          events
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Failed saving log configuration.', 'error');
+        return;
+      }
+      if (window.showToast) showToast('Audit & Event Log configuration saved!', 'success');
+    } catch {
+      if (window.showToast) showToast('Network error saving log settings.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function sendTestLog() {
+    try {
+      const channelId = document.getElementById('default-log-channel').value;
+      const res = await fetch(`/api/guilds/${logGuildId}/logs/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventKey: 'member_join', channelId })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Test log failed.', 'error');
+      } else if (window.showToast) {
+        showToast(data.message || 'Test log dispatched!', 'success');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error sending test log.', 'error');
+    }
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

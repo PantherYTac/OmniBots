@@ -89,12 +89,42 @@ router.post('/guilds/:guildId/welcomer', requireAdminAuth, canManageGuild, async
     return btns;
   };
 
+  const parseEmbedObj = (raw, fallback = {}) => {
+    if (!raw || typeof raw !== 'object') return fallback;
+    let fields = [];
+    if (Array.isArray(raw.fields)) fields = raw.fields;
+    else if (raw.fieldsJson) {
+      try { fields = JSON.parse(raw.fieldsJson) || []; } catch { fields = []; }
+    }
+    return {
+      ...fallback,
+      authorName: raw.authorName ?? fallback.authorName ?? '',
+      authorIconUrl: raw.authorIconUrl ?? fallback.authorIconUrl ?? '',
+      title: raw.title ?? fallback.title ?? '',
+      description: raw.description ?? fallback.description ?? '',
+      color: raw.color || fallback.color || '#6366F1',
+      thumbnailUrl: raw.thumbnailUrl ?? fallback.thumbnailUrl ?? '',
+      imageUrl: raw.imageUrl ?? raw.bannerUrl ?? fallback.imageUrl ?? '',
+      footerText: raw.footerText ?? fallback.footerText ?? '',
+      footerIconUrl: raw.footerIconUrl ?? fallback.footerIconUrl ?? '',
+      fields
+    };
+  };
+
   const welcome = {
     ...current.welcome,
     enabled: parseBool(req.body.welcomeEnabled),
     channelId: req.body.welcomeChannelId || '',
     message: req.body.welcomeMessage ?? current.welcome?.message ?? '',
+    outputMode: ['embed', 'plain_text', 'display_card'].includes(req.body.welcomeOutputMode)
+      ? req.body.welcomeOutputMode
+      : (current.welcome?.outputMode || 'embed'),
     sendCard: parseBool(req.body.welcomeSendCard),
+    embed: parseEmbedObj(req.body.welcomeEmbed, current.welcome?.embed || {}),
+    displayCardConfig: {
+      ...(current.welcome?.displayCardConfig || {}),
+      ...(req.body.welcomeDisplayCardConfig || {})
+    },
     dmEnabled: parseBool(req.body.welcomeDmEnabled),
     dmType: req.body.welcomeDmType === 'embed' ? 'embed' : 'text',
     dmText: req.body.welcomeDmText ?? current.welcome?.dmText ?? '',
@@ -117,7 +147,15 @@ router.post('/guilds/:guildId/welcomer', requireAdminAuth, canManageGuild, async
     enabled: parseBool(req.body.farewellEnabled),
     channelId: req.body.farewellChannelId || '',
     message: req.body.farewellMessage ?? current.farewell?.message ?? '',
+    outputMode: ['embed', 'plain_text', 'display_card'].includes(req.body.farewellOutputMode)
+      ? req.body.farewellOutputMode
+      : (current.farewell?.outputMode || 'embed'),
     sendCard: parseBool(req.body.farewellSendCard),
+    embed: parseEmbedObj(req.body.farewellEmbed, current.farewell?.embed || {}),
+    displayCardConfig: {
+      ...(current.farewell?.displayCardConfig || {}),
+      ...(req.body.farewellDisplayCardConfig || {})
+    },
     dmEnabled: parseBool(req.body.farewellDmEnabled),
     dmType: req.body.farewellDmType === 'embed' ? 'embed' : 'text',
     dmText: req.body.farewellDmText ?? current.farewell?.dmText ?? '',
@@ -137,6 +175,36 @@ router.post('/guilds/:guildId/welcomer', requireAdminAuth, canManageGuild, async
 
   await db.guilds.update(guildId, { welcome, farewell });
   return res.json({ success: true, message: 'Welcome & Farewell channel and DM settings updated!' });
+});
+
+// 3b. Test Welcome / Test Farewell Sender
+router.post('/guilds/:guildId/welcomer/test', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { sendTestGreeting } = require('../../modules/welcome');
+    const guildId = req.params.guildId;
+    const type = req.body?.type === 'farewell' ? 'farewell' : 'welcome';
+    const channelId = String(req.body?.channelId || '').trim();
+    const settings = await db.guilds.get(guildId);
+    const result = await sendTestGreeting({
+      guildId,
+      type,
+      channelId,
+      settings,
+      sampleUser: {
+        id: req.session?.discordUser?.id || '',
+        username: req.session?.username || 'SampleMember',
+        tag: req.session?.discordUser?.username || req.session?.username || 'SampleMember'
+      }
+    });
+    return res.json({
+      success: true,
+      transport: result.transport,
+      mode: result.mode,
+      message: `Test ${type} sent to <#${result.channelId}> (${result.mode}, ${result.transport}).`
+    });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message || 'Could not send test greeting.' });
+  }
 });
 
 // 4. Leveling Settings Save
@@ -695,21 +763,37 @@ router.post('/guilds/:guildId/applications/forms', requireAdminAuth, canManageGu
       : (web_theme_config || {});
 
     const formId = id || `form_${Date.now()}`;
+    const bodyPanelEmbed = req.body.panelEmbed && typeof req.body.panelEmbed === 'object' ? req.body.panelEmbed : null;
     const saved = await db.applicationForms.save(formId, {
       guildId,
+      category: req.body.category === 'custom' ? 'custom' : 'staff',
       name: name.trim(),
       description: description || '',
       isOpen: isOpen !== false && isOpen !== 'false',
       submission_mode: normalizedMode,
+      outputMode: ['embed', 'plain_text', 'display_card'].includes(req.body.outputMode) ? req.body.outputMode : 'embed',
+      plainTextTemplate: req.body.plainTextTemplate !== undefined ? String(req.body.plainTextTemplate) : undefined,
       web_theme_config: parsedWebTheme,
-      panelEmbed: {
-        title: title || name.trim(),
-        description: description || 'Click below to submit your application.',
-        color: color || '#6366F1',
-        buttonText: buttonText || 'Apply Now',
-        bannerUrl: bannerUrl || ''
-      },
+      panelEmbed: bodyPanelEmbed
+        ? {
+            ...bodyPanelEmbed,
+            title: bodyPanelEmbed.title || title || name.trim(),
+            description: bodyPanelEmbed.description || description || 'Click below to submit your application.',
+            color: bodyPanelEmbed.color || color || '#6366F1',
+            buttonText: bodyPanelEmbed.buttonText || buttonText || 'Apply Now',
+            imageUrl: bodyPanelEmbed.imageUrl || bodyPanelEmbed.bannerUrl || bannerUrl || '',
+            bannerUrl: bodyPanelEmbed.bannerUrl || bodyPanelEmbed.imageUrl || bannerUrl || ''
+          }
+        : {
+            title: title || name.trim(),
+            description: description || 'Click below to submit your application.',
+            color: color || '#6366F1',
+            buttonText: buttonText || 'Apply Now',
+            imageUrl: bannerUrl || '',
+            bannerUrl: bannerUrl || ''
+          },
       reviewChannelId: reviewChannelId || '',
+      pingRoleId: req.body.pingRoleId || '',
       questions: typeof questions === 'string' ? JSON.parse(questions) : (questions || []),
       requiredRoleIds: Array.isArray(requiredRoleIds) ? requiredRoleIds : (requiredRoleIds ? [requiredRoleIds] : []),
       blockedRoleIds: Array.isArray(blockedRoleIds) ? blockedRoleIds : (blockedRoleIds ? [blockedRoleIds] : []),
@@ -2014,6 +2098,103 @@ router.delete('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canMa
     });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || 'Failed deleting notification feed.' });
+  }
+});
+
+// 27. Granular Audit & Event Logs (guild_log_configs)
+router.get('/guilds/:guildId/logs', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { LOG_EVENTS, LOG_CATEGORIES } = require('../../modules/eventLogger');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const configs = await db.logConfigs.getMap(guildId);
+    return res.json({
+      success: true,
+      logEvents: LOG_EVENTS,
+      logCategories: LOG_CATEGORIES,
+      logging: settings.logging || {},
+      configs
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading log configuration.' });
+  }
+});
+
+router.post('/guilds/:guildId/logs', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { LOG_EVENT_KEYS } = require('../../modules/eventLogger');
+    const guildId = req.params.guildId;
+    const body = req.body || {};
+    const current = await db.guilds.get(guildId);
+
+    const ignoredChannels = Array.isArray(body.ignoredChannels) ? body.ignoredChannels.map(String) : [];
+    const ignoredRoles = Array.isArray(body.ignoredRoles) ? body.ignoredRoles.map(String) : [];
+    const defaultChannelId = String(body.defaultChannelId || '').trim();
+    const embedTemplate = body.embedTemplate && typeof body.embedTemplate === 'object'
+      ? body.embedTemplate
+      : (current.logging?.embedTemplate || {});
+
+    const updatedLogging = {
+      ...(current.logging || {}),
+      enabled: true,
+      defaultChannelId,
+      logChannelId: defaultChannelId,
+      ignoredChannels,
+      ignoredRoles,
+      embedTemplate
+    };
+    await db.guilds.update(guildId, { logging: updatedLogging });
+
+    if (Array.isArray(body.events)) {
+      const validEvents = body.events.filter(e => e && LOG_EVENT_KEYS.includes(e.eventKey));
+      await db.logConfigs.bulkSave(guildId, validEvents);
+    }
+
+    const configs = await db.logConfigs.getMap(guildId);
+    return res.json({ success: true, message: 'Audit & Event Logs updated!', logging: updatedLogging, configs });
+  } catch (err) {
+    logger.error('Failed saving granular logs', err, 'LOGS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving log configuration.' });
+  }
+});
+
+router.post('/guilds/:guildId/logs/apply-default', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { LOG_EVENT_KEYS } = require('../../modules/eventLogger');
+    const guildId = req.params.guildId;
+    const channelId = String(req.body?.channelId || '').trim();
+    if (!channelId) return res.status(400).json({ success: false, error: 'Default channel ID is required.' });
+
+    const current = await db.guilds.get(guildId);
+    await db.guilds.update(guildId, {
+      logging: { ...(current.logging || {}), defaultChannelId: channelId, logChannelId: channelId }
+    });
+    await db.logConfigs.applyDefaultChannel(guildId, channelId, LOG_EVENT_KEYS);
+    const configs = await db.logConfigs.getMap(guildId);
+    return res.json({ success: true, message: 'Default log channel applied to all events.', configs });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed applying default log channel.' });
+  }
+});
+
+router.post('/guilds/:guildId/logs/test', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { sendTestLogEvent } = require('../../modules/eventLogger');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const result = await sendTestLogEvent({
+      guildId,
+      eventKey: String(req.body?.eventKey || 'member_join'),
+      channelId: String(req.body?.channelId || '').trim(),
+      settings
+    });
+    return res.json({
+      success: true,
+      transport: result.transport,
+      message: `Test log sent to <#${result.channelId}> (${result.transport}).`
+    });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message || 'Failed sending test log.' });
   }
 });
 

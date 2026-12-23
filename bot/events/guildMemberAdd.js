@@ -10,6 +10,8 @@ const { trackMemberJoin } = require('../utils/inviteTracker');
 const { generateInviteCard } = require('../utils/inviteCard');
 const { sendMemberGreetingDM } = require('../utils/dmHelper');
 const { registerMemberProbation } = require('../utils/probationGate');
+const { sendWelcomeMessage } = require('../../modules/welcome');
+const { dispatchLogEvent } = require('../../modules/eventLogger');
 
 module.exports = {
   name: 'guildMemberAdd',
@@ -119,85 +121,47 @@ module.exports = {
       }
     }
 
-    // 3b. Classic Welcome Message (if enabled on a separate channel or fallback)
-    if (guildSettings.welcome?.enabled && guildSettings.welcome?.channelId && guildSettings.welcome.channelId !== joinChanId) {
-      try {
-        const welcomeChan = member.guild.channels.cache.get(guildSettings.welcome.channelId);
-        if (welcomeChan && welcomeChan.isTextBased()) {
-          const rawText = guildSettings.welcome.message || 'Welcome {user} to **{server}**! You are member #{member_count}.';
-          const text = rawText
-            .replace(/\{user\.name\}/g, member.user.username)
-            .replace(/\{user\.tag\}/g, member.user.tag)
-            .replace(/\{user\}/g, `${member}`)
-            .replace(/\{server\.name\}/g, member.guild.name)
-            .replace(/\{server\}/g, member.guild.name)
-            .replace(/\{member\.count\}/g, member.guild.memberCount.toString())
-            .replace(/\{member_count\}/g, member.guild.memberCount.toString())
-            .replace(/\{inviter\}/g, inviterMention)
-            .replace(/\{inviter\.tag\}/g, inviterTag)
-            .replace(/\{inviter\.invites\}/g, inviterCount)
-            .replace(/\{invite\.code\}/g, inviteCodeStr);
-
-          if (guildSettings.welcome.sendCard) {
-            const embed = new EmbedBuilder()
-              .setTitle(`Welcome to ${member.guild.name}`)
-              .setDescription(text)
-              .setColor('#6366F1')
-              .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-              .setFooter({ text: `Member #${member.guild.memberCount}` })
-              .setTimestamp();
-
-            await welcomeChan.send({ content: `${member}`, embeds: [embed] }).catch(() => {});
-          } else {
-            await welcomeChan.send({ content: text }).catch(() => {});
-          }
-        }
-      } catch (err) {
-        logger.error('Failed to send welcome message', err, 'WELCOME');
-      }
-    }
+    // 3b. Fixed Welcome Message via /modules/welcome.js (fetch fallback, permission check, 3 output modes)
+    await sendWelcomeMessage({
+      member,
+      guildSettings,
+      inviteData,
+      skipIfMatchesChannelId: joinChanId
+    });
 
     // 3c. Welcome Direct Message (Plain Text or Custom Embed with silent 50007 trap)
     await sendMemberGreetingDM(member, guildSettings, 'welcome');
 
-    // 4. Audit Logging
-    if (guildSettings.modules?.logging && guildSettings.logging?.enabled) {
-      const logChanId = guildSettings.logging.splitChannels?.memberLogs || guildSettings.logging.logChannelId;
-      if (logChanId) {
-        const logChannel = member.guild.channels.cache.get(logChanId);
-        if (logChannel && logChannel.isTextBased()) {
-          const accountCreated = Math.floor(member.user.createdTimestamp / 1000);
-          const inviterDesc = inviteData?.inviterUser
-            ? `<@${inviteData.inviterUser.id}> (\`${inviteData.inviterUser.tag}\`)`
-            : (inviteData?.isVanity ? '🔗 Vanity URL' : '❓ Direct / Unknown');
-          const fakeBadge = inviteData?.isFake ? ' ⚠️ *(New Account < 7d)*' : '';
+    // 4. Granular Event Logging (member_join)
+    const accountCreated = Math.floor(member.user.createdTimestamp / 1000);
+    const inviterDesc = inviteData?.inviterUser
+      ? `<@${inviteData.inviterUser.id}> (\`${inviteData.inviterUser.tag}\`)`
+      : (inviteData?.isVanity ? 'Vanity URL' : 'Direct / Unknown');
+    const fakeBadge = inviteData?.isFake ? ' *(New Account < 7d)*' : '';
 
-          const embed = new EmbedBuilder()
-            .setTitle('📥 Member Joined')
-            .setColor('#57F287')
-            .setAuthor({ name: member.user.tag, iconURL: member.user.displayAvatarURL() })
-            .setDescription(
-              `${member} joined the server.\n\n` +
-              `• **Account Created:** <t:${accountCreated}:R> (<t:${accountCreated}:f>)\n` +
-              `• **Invited By:** ${inviterDesc}\n` +
-              `• **Invite Code:** \`${inviteData?.code || 'N/A'}\`\n` +
-              `• **Inviter Total Net:** ${inviteData?.netInvites ?? 0}${fakeBadge}\n` +
-              `• **Member Count:** ${member.guild.memberCount}`
-            )
-            .setFooter({ text: `User ID: ${member.id}` })
-            .setTimestamp();
-
-          await logChannel.send({ embeds: [embed] }).catch(() => {});
-        }
-      }
-
-      await db.auditLogs.log(member.guild.id, 'MEMBER_JOIN', `${member.user.tag} joined the server`, {
+    await dispatchLogEvent({
+      guild: member.guild,
+      eventKey: 'member_join',
+      title: 'Member Joined',
+      author: { name: member.user.tag, iconURL: member.user.displayAvatarURL?.() },
+      thumbnail: member.user.displayAvatarURL?.({ size: 256 }) || '',
+      description:
+        `${member} joined the server.\n\n` +
+        `• **Account Created:** <t:${accountCreated}:R> (<t:${accountCreated}:f>)\n` +
+        `• **Invited By:** ${inviterDesc}\n` +
+        `• **Invite Code:** \`${inviteData?.code || 'N/A'}\`\n` +
+        `• **Inviter Total Net:** ${inviteData?.netInvites ?? 0}${fakeBadge}\n` +
+        `• **Member Count:** ${member.guild.memberCount}`,
+      footer: `User ID: ${member.id}`,
+      member,
+      auditSummary: `${member.user.tag} joined the server`,
+      auditMeta: {
         userId: member.id,
         createdTimestamp: member.user.createdTimestamp,
         inviterId: inviteData?.inviterUser?.id || (inviteData?.isVanity ? 'VANITY' : null),
         code: inviteData?.code,
         isFake: inviteData?.isFake
-      });
-    }
+      }
+    });
   }
 };

@@ -284,18 +284,31 @@ async function submitAjaxForm(form) {
 
   const formData = new FormData(form);
   const data = {};
+  const forbiddenKeys = new Set(['__proto__', 'constructor', 'prototype']);
 
   formData.forEach((value, key) => {
+    let parsedVal = value;
+    if (value === 'on') parsedVal = true;
+    else if (value === 'false') parsedVal = false;
+
     if (key.endsWith('[]')) {
       const cleanKey = key.slice(0, -2);
+      if (forbiddenKeys.has(cleanKey)) return;
       if (!data[cleanKey]) data[cleanKey] = [];
       data[cleanKey].push(value);
-    } else if (value === 'on') {
-      data[key] = true;
-    } else if (value === 'false') {
-      data[key] = false;
     } else {
-      data[key] = value;
+      const bracketMatch = key.match(/^([^[\]]+)\[([^[\]]+)\]$/);
+      if (bracketMatch) {
+        const [, parentKey, childKey] = bracketMatch;
+        if (forbiddenKeys.has(parentKey) || forbiddenKeys.has(childKey)) return;
+        if (!data[parentKey] || typeof data[parentKey] !== 'object' || Array.isArray(data[parentKey])) {
+          data[parentKey] = {};
+        }
+        data[parentKey][childKey] = parsedVal;
+      } else {
+        if (forbiddenKeys.has(key)) return;
+        data[key] = parsedVal;
+      }
     }
   });
 

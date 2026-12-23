@@ -5,6 +5,7 @@
 const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
 const { db } = require('../../../shared');
 const { parseDuration } = require('../../../shared/utils/helpers');
+const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -92,6 +93,22 @@ module.exports = {
         )
         .setDescription(escalationText || null)
         .setTimestamp();
+
+      await dispatchLogEvent({
+        guild: interaction.guild,
+        eventKey: 'mod_warn',
+        title: 'Member Warned',
+        author: { name: targetUser.tag, iconURL: targetUser.displayAvatarURL?.() },
+        fields: [
+          { name: 'Target', value: `${targetUser.tag} (\`${targetUser.id}\`)`, inline: true },
+          { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true },
+          { name: 'Total Warnings', value: `${totalWarns}`, inline: true },
+          { name: 'Reason', value: reason, inline: false }
+        ],
+        footer: `User ID: ${targetUser.id}`,
+        auditSummary: `${targetUser.tag} warned by ${interaction.user.tag} (${totalWarns} total)`,
+        auditMeta: { userId: targetUser.id, moderatorId: interaction.user.id, reason, totalWarns }
+      }).catch(() => {});
 
       return interaction.reply({ embeds: [embed] });
     }

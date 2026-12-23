@@ -178,7 +178,14 @@
         <a href="/dashboard/<%= gid %>/applications" class="<%= navClass('applications') %>">
           <span class="flex items-center gap-2">
             <i data-lucide="clipboard-check" class="w-4 h-4 flex-shrink-0"></i>
-            <span>Applications</span>
+            <span>Applications &amp; Forms</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/custom-applications" class="<%= navClass('custom-applications') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="file-plus-2" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Custom Applications</span>
           </span>
         </a>
 
@@ -234,6 +241,13 @@
           <span class="flex items-center gap-2">
             <i data-lucide="shield-alert" class="w-4 h-4 flex-shrink-0"></i>
             <span>Auto-Mod Rules</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/logs" class="<%= navClass('logs') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="scroll-text" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Audit &amp; Event Logs</span>
           </span>
         </a>
 

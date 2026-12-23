@@ -1,0 +1,336 @@
+<%
+  const iePrefix = typeof prefix !== 'undefined' && prefix ? prefix : 'ie';
+  const ieName = typeof namePrefix !== 'undefined' && namePrefix ? namePrefix : 'embed';
+  const ieData = typeof embed !== 'undefined' && embed ? embed : {};
+  const ieVars = typeof vars !== 'undefined' && Array.isArray(vars) ? vars : ['{user}', '{username}', '{server}', '{memberCount}', '{user_avatar}'];
+  const ieTitle = ieData.title || '';
+  const ieDesc = ieData.description || '';
+  const ieColor = /^#[0-9A-Fa-f]{6}$/.test(ieData.color || '') ? ieData.color : '#6366F1';
+  const ieAuthorName = ieData.authorName || '';
+  const ieAuthorIcon = ieData.authorIconUrl || '';
+  const ieThumb = ieData.thumbnailUrl || '';
+  const ieImage = ieData.imageUrl || ieData.bannerUrl || '';
+  const ieFooter = ieData.footerText || ieData.footer || '';
+  const ieFooterIcon = ieData.footerIconUrl || '';
+  const ieFields = Array.isArray(ieData.fields) ? ieData.fields : [];
+  const ieShowPreview = typeof hidePreview === 'undefined' ? true : !hidePreview;
+%>
+
+<div class="inline-embed-editor rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 space-y-4" data-ie-prefix="<%= iePrefix %>">
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+    <div class="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+      <i data-lucide="layout-template" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+      <span><%= typeof heading !== 'undefined' && heading ? heading : 'Inline Rich Embed Editor' %></span>
+    </div>
+    <div class="flex flex-wrap items-center gap-1">
+      <% ieVars.forEach(tok => { %>
+        <button
+          type="button"
+          onclick="window.ieInsertVar && window.ieInsertVar('<%= iePrefix %>', '<%= tok %>')"
+          class="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] font-mono text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+        ><%= tok %></button>
+      <% }); %>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 <%= ieShowPreview ? 'lg:grid-cols-12' : '' %> gap-4 items-start">
+    <!-- Controls -->
+    <div class="<%= ieShowPreview ? 'lg:col-span-7' : '' %> space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Author Name</label>
+          <input type="text" id="<%= iePrefix %>_authorName" name="<%= ieName %>[authorName]" value="<%= ieAuthorName %>" placeholder="e.g. {server}" class="w-full px-2.5 py-1.5 text-xs">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Author Icon URL</label>
+          <input type="text" id="<%= iePrefix %>_authorIconUrl" name="<%= ieName %>[authorIconUrl]" value="<%= ieAuthorIcon %>" placeholder="https://... or {user_avatar}" class="w-full px-2.5 py-1.5 text-xs font-mono">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="sm:col-span-2">
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Title</label>
+          <input type="text" id="<%= iePrefix %>_title" name="<%= ieName %>[title]" value="<%= ieTitle %>" placeholder="Embed Title" class="w-full px-2.5 py-1.5 text-xs">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Color</label>
+          <div class="flex items-center gap-1.5">
+            <input type="color" id="<%= iePrefix %>_colorPicker" value="<%= ieColor %>" class="w-8 h-8 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer p-0">
+            <input type="text" id="<%= iePrefix %>_color" name="<%= ieName %>[color]" value="<%= ieColor %>" maxlength="7" class="w-full px-2 py-1.5 text-xs font-mono uppercase">
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Description</label>
+        <textarea id="<%= iePrefix %>_description" name="<%= ieName %>[description]" rows="3" placeholder="Supports **bold**, *italic*, `code`, and variables." class="w-full p-2.5 text-xs"><%= ieDesc %></textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Thumbnail URL (Top-Right)</label>
+          <input type="text" id="<%= iePrefix %>_thumbnailUrl" name="<%= ieName %>[thumbnailUrl]" value="<%= ieThumb %>" placeholder="https://... or {user_avatar}" class="w-full px-2.5 py-1.5 text-xs font-mono">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Bottom Image / Banner URL</label>
+          <input type="text" id="<%= iePrefix %>_imageUrl" name="<%= ieName %>[imageUrl]" value="<%= ieImage %>" placeholder="https://... (renders at bottom)" class="w-full px-2.5 py-1.5 text-xs font-mono">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Footer Text</label>
+          <input type="text" id="<%= iePrefix %>_footerText" name="<%= ieName %>[footerText]" value="<%= ieFooter %>" placeholder="Footer note" class="w-full px-2.5 py-1.5 text-xs">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Footer Icon URL</label>
+          <input type="text" id="<%= iePrefix %>_footerIconUrl" name="<%= ieName %>[footerIconUrl]" value="<%= ieFooterIcon %>" placeholder="https://..." class="w-full px-2.5 py-1.5 text-xs font-mono">
+        </div>
+      </div>
+
+      <!-- Dynamic Embed Fields -->
+      <div class="space-y-2 pt-1 border-t border-[var(--border-subtle)]/70">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Custom Fields</span>
+          <button type="button" onclick="window.ieAddField && window.ieAddField('<%= iePrefix %>')" class="text-[11px] font-mono text-[var(--accent)] hover:underline inline-flex items-center gap-1">
+            <i data-lucide="plus" class="w-3 h-3"></i>
+            <span>Add Field</span>
+          </button>
+        </div>
+        <div id="<%= iePrefix %>_fieldsContainer" class="space-y-1.5"></div>
+        <input type="hidden" id="<%= iePrefix %>_fieldsJson" name="<%= ieName %>[fieldsJson]" value="<%= JSON.stringify(ieFields) %>">
+      </div>
+    </div>
+
+    <!-- Live Discord Preview -->
+    <% if (ieShowPreview) { %>
+    <div class="lg:col-span-5 rounded-md bg-[#1E1F22] border border-[#2B2D31] p-3.5 space-y-2">
+      <div class="text-[10px] font-mono uppercase tracking-wider text-[#949BA4]">Live Discord Preview</div>
+      <div id="<%= iePrefix %>_previewCard" class="rounded bg-[#2B2D31] border-l-4 p-3 space-y-2" style="border-left-color: <%= ieColor %>;">
+        <div class="flex items-start justify-between gap-2">
+          <div class="space-y-1 min-w-0 flex-1">
+            <div id="<%= iePrefix %>_pvAuthor" class="text-[11px] font-semibold text-[#F2F3F5] flex items-center gap-1.5 <%= ieAuthorName ? '' : 'hidden' %>">
+              <img id="<%= iePrefix %>_pvAuthorIcon" src="<%= ieAuthorIcon %>" class="w-4 h-4 rounded-full object-cover <%= ieAuthorIcon ? '' : 'hidden' %>" alt="">
+              <span id="<%= iePrefix %>_pvAuthorText"><%= ieAuthorName %></span>
+            </div>
+            <div id="<%= iePrefix %>_pvTitle" class="text-xs font-semibold text-[#F2F3F5] break-words"><%= ieTitle || 'Embed Title' %></div>
+            <div id="<%= iePrefix %>_pvDesc" class="text-[11px] text-[#B5BAC1] whitespace-pre-wrap break-words leading-relaxed"><%= ieDesc || 'Description preview appears here.' %></div>
+          </div>
+          <img id="<%= iePrefix %>_pvThumb" src="<%= ieThumb %>" class="w-12 h-12 rounded object-cover flex-shrink-0 <%= ieThumb && /^https?:\/\//i.test(ieThumb) ? '' : 'hidden' %>" alt="">
+        </div>
+
+        <div id="<%= iePrefix %>_pvFields" class="grid grid-cols-2 gap-2"></div>
+
+        <img id="<%= iePrefix %>_pvImage" src="<%= ieImage %>" class="w-full max-h-36 rounded object-cover <%= ieImage && /^https?:\/\//i.test(ieImage) ? '' : 'hidden' %>" alt="">
+
+        <div id="<%= iePrefix %>_pvFooter" class="text-[10px] text-[#949BA4] flex items-center gap-1.5 pt-1 border-t border-[#3F4147]/60">
+          <img id="<%= iePrefix %>_pvFooterIcon" src="<%= ieFooterIcon %>" class="w-3.5 h-3.5 rounded-full object-cover <%= ieFooterIcon ? '' : 'hidden' %>" alt="">
+          <span id="<%= iePrefix %>_pvFooterText"><%= ieFooter || 'OmniBots' %></span>
+        </div>
+      </div>
+    </div>
+    <% } %>
+  </div>
+</div>
+
+<script>
+  (function () {
+    if (!window.__ieInitBound) {
+      window.__ieInitBound = true;
+
+      window.ieEsc = function (s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      };
+
+      window.ieGetFields = function (prefix) {
+        const hidden = document.getElementById(prefix + '_fieldsJson');
+        try { return JSON.parse(hidden?.value || '[]') || []; } catch { return []; }
+      };
+
+      window.ieSetFields = function (prefix, fields) {
+        const hidden = document.getElementById(prefix + '_fieldsJson');
+        if (hidden) hidden.value = JSON.stringify(Array.isArray(fields) ? fields : []);
+        window.ieRenderFields(prefix);
+        window.ieUpdatePreview(prefix);
+      };
+
+      window.ieAddField = function (prefix) {
+        const list = window.ieGetFields(prefix);
+        if (list.length >= 25) return;
+        list.push({ name: 'Field Name', value: 'Value', inline: true });
+        window.ieSetFields(prefix, list);
+      };
+
+      window.ieRemoveField = function (prefix, idx) {
+        const list = window.ieGetFields(prefix);
+        list.splice(idx, 1);
+        window.ieSetFields(prefix, list);
+      };
+
+      window.ieUpdateField = function (prefix, idx, key, val) {
+        const list = window.ieGetFields(prefix);
+        if (!list[idx]) return;
+        list[idx][key] = val;
+        const hidden = document.getElementById(prefix + '_fieldsJson');
+        if (hidden) hidden.value = JSON.stringify(list);
+        window.ieUpdatePreview(prefix);
+      };
+
+      window.ieRenderFields = function (prefix) {
+        const container = document.getElementById(prefix + '_fieldsContainer');
+        if (!container) return;
+        const list = window.ieGetFields(prefix);
+        container.innerHTML = list.map((f, idx) => `
+          <div class="grid grid-cols-12 gap-1.5 items-center">
+            <input type="text" value="${window.ieEsc(f.name).replace(/"/g, '&quot;')}" oninput="window.ieUpdateField('${prefix}', ${idx}, 'name', this.value)" placeholder="Name" class="col-span-4 px-2 py-1 text-[11px]">
+            <input type="text" value="${window.ieEsc(f.value).replace(/"/g, '&quot;')}" oninput="window.ieUpdateField('${prefix}', ${idx}, 'value', this.value)" placeholder="Value" class="col-span-5 px-2 py-1 text-[11px]">
+            <label class="col-span-2 flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+              <input type="checkbox" ${f.inline ? 'checked' : ''} onchange="window.ieUpdateField('${prefix}', ${idx}, 'inline', this.checked)" class="accent-[var(--accent)]">
+              <span>Inline</span>
+            </label>
+            <button type="button" onclick="window.ieRemoveField('${prefix}', ${idx})" class="col-span-1 p-1 text-[var(--text-muted)] hover:text-[#EF4444]">
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>
+        `).join('');
+        if (window.lucide) window.lucide.createIcons();
+      };
+
+      window.ieInsertVar = function (prefix, token) {
+        const desc = document.getElementById(prefix + '_description');
+        if (!desc) return;
+        const start = desc.selectionStart ?? desc.value.length;
+        const end = desc.selectionEnd ?? desc.value.length;
+        desc.value = desc.value.slice(0, start) + token + desc.value.slice(end);
+        desc.focus();
+        window.ieUpdatePreview(prefix);
+      };
+
+      window.ieUpdatePreview = function (prefix) {
+        const card = document.getElementById(prefix + '_previewCard');
+        if (!card) return;
+        const getVal = (k) => (document.getElementById(prefix + '_' + k)?.value || '').trim();
+        const color = /^#[0-9A-Fa-f]{6}$/.test(getVal('color')) ? getVal('color') : '#6366F1';
+        card.style.borderLeftColor = color;
+
+        const authorName = getVal('authorName');
+        const authorIcon = getVal('authorIconUrl');
+        const pvAuthor = document.getElementById(prefix + '_pvAuthor');
+        const pvAuthorText = document.getElementById(prefix + '_pvAuthorText');
+        const pvAuthorIcon = document.getElementById(prefix + '_pvAuthorIcon');
+        if (pvAuthor) pvAuthor.classList.toggle('hidden', !authorName);
+        if (pvAuthorText) pvAuthorText.textContent = authorName;
+        if (pvAuthorIcon) {
+          pvAuthorIcon.classList.toggle('hidden', !/^https?:\/\//i.test(authorIcon));
+          if (/^https?:\/\//i.test(authorIcon)) pvAuthorIcon.src = authorIcon;
+        }
+
+        const pvTitle = document.getElementById(prefix + '_pvTitle');
+        const pvDesc = document.getElementById(prefix + '_pvDesc');
+        if (pvTitle) pvTitle.textContent = getVal('title') || 'Embed Title';
+        if (pvDesc) pvDesc.textContent = getVal('description') || 'Description preview appears here.';
+
+        const thumb = getVal('thumbnailUrl');
+        const pvThumb = document.getElementById(prefix + '_pvThumb');
+        if (pvThumb) {
+          const okThumb = /^https?:\/\//i.test(thumb);
+          pvThumb.classList.toggle('hidden', !okThumb);
+          if (okThumb) pvThumb.src = thumb;
+        }
+
+        const img = getVal('imageUrl');
+        const pvImg = document.getElementById(prefix + '_pvImage');
+        if (pvImg) {
+          const okImg = /^https?:\/\//i.test(img);
+          pvImg.classList.toggle('hidden', !okImg);
+          if (okImg) pvImg.src = img;
+        }
+
+        const pvFooterText = document.getElementById(prefix + '_pvFooterText');
+        const pvFooterIcon = document.getElementById(prefix + '_pvFooterIcon');
+        const fIcon = getVal('footerIconUrl');
+        if (pvFooterText) pvFooterText.textContent = getVal('footerText') || 'OmniBots';
+        if (pvFooterIcon) {
+          const okF = /^https?:\/\//i.test(fIcon);
+          pvFooterIcon.classList.toggle('hidden', !okF);
+          if (okF) pvFooterIcon.src = fIcon;
+        }
+
+        const pvFields = document.getElementById(prefix + '_pvFields');
+        if (pvFields) {
+          const fields = window.ieGetFields(prefix);
+          pvFields.innerHTML = fields.map(f => `
+            <div class="${f.inline ? 'col-span-1' : 'col-span-2'}">
+              <div class="text-[10px] font-semibold text-[#F2F3F5]">${window.ieEsc(f.name)}</div>
+              <div class="text-[10px] text-[#B5BAC1]">${window.ieEsc(f.value)}</div>
+            </div>
+          `).join('');
+        }
+      };
+
+      window.ieReadValues = function (prefix) {
+        const g = (k) => (document.getElementById(prefix + '_' + k)?.value || '').trim();
+        return {
+          authorName: g('authorName'),
+          authorIconUrl: g('authorIconUrl'),
+          title: g('title'),
+          description: document.getElementById(prefix + '_description')?.value || '',
+          color: /^#[0-9A-Fa-f]{6}$/.test(g('color')) ? g('color') : '#6366F1',
+          thumbnailUrl: g('thumbnailUrl'),
+          imageUrl: g('imageUrl'),
+          footerText: g('footerText'),
+          footerIconUrl: g('footerIconUrl'),
+          fields: window.ieGetFields(prefix)
+        };
+      };
+
+      window.ieLoadValues = function (prefix, obj = {}) {
+        const set = (k, v) => {
+          const el = document.getElementById(prefix + '_' + k);
+          if (el) el.value = v || '';
+        };
+        set('authorName', obj.authorName || '');
+        set('authorIconUrl', obj.authorIconUrl || '');
+        set('title', obj.title || '');
+        set('description', obj.description || '');
+        const c = /^#[0-9A-Fa-f]{6}$/.test(obj.color || '') ? obj.color : '#6366F1';
+        set('color', c);
+        set('colorPicker', c);
+        set('thumbnailUrl', obj.thumbnailUrl || '');
+        set('imageUrl', obj.imageUrl || obj.bannerUrl || '');
+        set('footerText', obj.footerText || obj.footer || '');
+        set('footerIconUrl', obj.footerIconUrl || '');
+        window.ieSetFields(prefix, Array.isArray(obj.fields) ? obj.fields : []);
+      };
+
+      window.ieInitPrefix = function (prefix) {
+        const root = document.querySelector(`[data-ie-prefix="${prefix}"]`);
+        if (!root || root.dataset.ieBound === '1') return;
+        root.dataset.ieBound = '1';
+
+        const picker = document.getElementById(prefix + '_colorPicker');
+        const hex = document.getElementById(prefix + '_color');
+        if (picker && hex) {
+          picker.addEventListener('input', () => {
+            hex.value = picker.value.toUpperCase();
+            window.ieUpdatePreview(prefix);
+          });
+          hex.addEventListener('input', () => {
+            if (/^#[0-9A-Fa-f]{6}$/.test(hex.value.trim())) picker.value = hex.value.trim();
+            window.ieUpdatePreview(prefix);
+          });
+        }
+
+        root.querySelectorAll('input, textarea').forEach(el => {
+          el.addEventListener('input', () => window.ieUpdatePreview(prefix));
+        });
+
+        window.ieRenderFields(prefix);
+        window.ieUpdatePreview(prefix);
+      };
+    }
+
+    window.ieInitPrefix('<%= iePrefix %>');
+    document.addEventListener('DOMContentLoaded', () => window.ieInitPrefix('<%= iePrefix %>'));
+  })();
+</script>

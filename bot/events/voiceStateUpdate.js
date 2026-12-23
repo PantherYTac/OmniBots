@@ -1,38 +1,32 @@
 /**
  * Event: voiceStateUpdate
- * Join-to-Create temp channels, voice-linked roles, and voice audit logging
+ * Join-to-Create temp channels, voice-linked roles, and granular voice audit logging
  */
 
-const { EmbedBuilder } = require('discord.js');
 const { db } = require('../../shared');
 const { handleVoiceState } = require('../utils/tempVoiceManager');
 const logger = require('../../shared/utils/logger');
+const { dispatchLogEvent } = require('../../modules/eventLogger');
 
 module.exports = {
   name: 'voiceStateUpdate',
-  async execute(oldState, newState, client) {
+  async execute(oldState, newState) {
     const guild = newState.guild || oldState.guild;
     const member = newState.member || oldState.member;
     if (!guild || !member) return;
 
-    // 1. Join-to-Create Temporary Voice Channels
     await handleVoiceState(oldState, newState);
 
     const guildSettings = await db.guilds.get(guild.id);
 
-    // 2. Voice-Linked Roles
     if (Array.isArray(guildSettings.voiceRoles) && guildSettings.voiceRoles.length > 0) {
       try {
         for (const vr of guildSettings.voiceRoles) {
           const role = guild.roles.cache.get(vr.roleId);
           if (!role) continue;
-
-          // Joined configured voice channel
           if (newState.channelId === vr.voiceChannelId && oldState.channelId !== vr.voiceChannelId) {
             await member.roles.add(role).catch(() => {});
-          }
-          // Left configured voice channel
-          else if (oldState.channelId === vr.voiceChannelId && newState.channelId !== vr.voiceChannelId) {
+          } else if (oldState.channelId === vr.voiceChannelId && newState.channelId !== vr.voiceChannelId) {
             await member.roles.remove(role).catch(() => {});
           }
         }
@@ -41,44 +35,62 @@ module.exports = {
       }
     }
 
-    // 3. Voice Activity Audit Logging
-    if (guildSettings.modules?.logging && guildSettings.logging?.enabled) {
-      const logChanId = guildSettings.logging.splitChannels?.voiceLogs || guildSettings.logging.logChannelId;
-      if (logChanId) {
-        const logChannel = guild.channels.cache.get(logChanId);
-        if (logChannel && logChannel.isTextBased()) {
-          // Joined voice channel
-          if (!oldState.channelId && newState.channelId) {
-            const embed = new EmbedBuilder()
-              .setTitle('🔊 Voice Channel Joined')
-              .setColor('#57F287')
-              .setDescription(`${member} joined voice channel ${newState.channel}`)
-              .setFooter({ text: `User ID: ${member.id}` })
-              .setTimestamp();
-            await logChannel.send({ embeds: [embed] }).catch(() => {});
-          }
-          // Left voice channel
-          else if (oldState.channelId && !newState.channelId) {
-            const embed = new EmbedBuilder()
-              .setTitle('🔇 Voice Channel Left')
-              .setColor('#ED4245')
-              .setDescription(`${member} left voice channel ${oldState.channel}`)
-              .setFooter({ text: `User ID: ${member.id}` })
-              .setTimestamp();
-            await logChannel.send({ embeds: [embed] }).catch(() => {});
-          }
-          // Moved voice channel
-          else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
-            const embed = new EmbedBuilder()
-              .setTitle('🔁 Voice Channel Moved')
-              .setColor('#FFA500')
-              .setDescription(`${member} moved from ${oldState.channel} to ${newState.channel}`)
-              .setFooter({ text: `User ID: ${member.id}` })
-              .setTimestamp();
-            await logChannel.send({ embeds: [embed] }).catch(() => {});
-          }
-        }
-      }
+    if (!oldState.channelId && newState.channelId) {
+      await dispatchLogEvent({
+        guild,
+        eventKey: 'voice_join',
+        title: 'Voice Channel Joined',
+        author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
+        description: `${member} joined voice channel ${newState.channel}.`,
+        footer: `User ID: ${member.id}`,
+        sourceChannelId: newState.channelId,
+        member,
+        auditSummary: `${member.user?.tag || member.id} joined voice #${newState.channel?.name || newState.channelId}`
+      });
+    } else if (oldState.channelId && !newState.channelId) {
+      await dispatchLogEvent({
+        guild,
+        eventKey: 'voice_leave',
+        title: 'Voice Channel Left',
+        author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
+        description: `${member} left voice channel ${oldState.channel}.`,
+        footer: `User ID: ${member.id}`,
+        sourceChannelId: oldState.channelId,
+        member,
+        auditSummary: `${member.user?.tag || member.id} left voice #${oldState.channel?.name || oldState.channelId}`
+      });
+    } else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
+      await dispatchLogEvent({
+        guild,
+        eventKey: 'voice_move',
+        title: 'Voice Channel Moved',
+        author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
+        description: `${member} moved from ${oldState.channel} to ${newState.channel}.`,
+        footer: `User ID: ${member.id}`,
+        sourceChannelId: newState.channelId,
+        member,
+        auditSummary: `${member.user?.tag || member.id} moved voice channels`
+      });
+    }
+
+    // Voice mute / deafen state changes
+    const muteChanges = [];
+    if (oldState.serverMute !== newState.serverMute) muteChanges.push(`Server Mute: ${newState.serverMute ? 'On' : 'Off'}`);
+    if (oldState.serverDeaf !== newState.serverDeaf) muteChanges.push(`Server Deafen: ${newState.serverDeaf ? 'On' : 'Off'}`);
+    if (oldState.selfMute !== newState.selfMute) muteChanges.push(`Self Mute: ${newState.selfMute ? 'On' : 'Off'}`);
+    if (oldState.selfDeaf !== newState.selfDeaf) muteChanges.push(`Self Deafen: ${newState.selfDeaf ? 'On' : 'Off'}`);
+    if (muteChanges.length > 0) {
+      await dispatchLogEvent({
+        guild,
+        eventKey: 'voice_mute_deafen',
+        title: 'Voice Mute / Deafen Updated',
+        author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
+        description: `${member} updated audio state: ${muteChanges.join(' • ')}`,
+        footer: `User ID: ${member.id}`,
+        sourceChannelId: newState.channelId || oldState.channelId || null,
+        member,
+        auditSummary: `${member.user?.tag || member.id} voice state (${muteChanges.join(', ')})`
+      });
     }
   }
 };

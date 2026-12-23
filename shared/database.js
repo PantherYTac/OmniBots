@@ -67,7 +67,8 @@ let memoryStore = {
   probationConfig: {},
   probationState: {},
   probationQueue: [],
-  socialAlerts: []
+  socialAlerts: [],
+  logConfigs: {}
 };
 
 // Ensure data directories exist
@@ -208,6 +209,20 @@ function createDefaultGuildSettings(guildId) {
     logging: {
       enabled: true,
       logChannelId: '',
+      defaultChannelId: '',
+      ignoredChannels: [],
+      ignoredRoles: [],
+      embedTemplate: {
+        title: '{event_title}',
+        description: '{description}',
+        color: '#6366F1',
+        authorName: '',
+        authorIconUrl: '',
+        thumbnailUrl: '',
+        imageUrl: '',
+        footerText: 'OmniBots Audit Logs',
+        fields: []
+      },
       splitChannels: {
         modLogs: '',
         messageLogs: '',
@@ -229,8 +244,26 @@ function createDefaultGuildSettings(guildId) {
     welcome: {
       enabled: false,
       channelId: '',
-      message: 'Welcome {user} to **{server}**! You are member #{member_count}.',
+      message: 'Welcome {user} to **{server}**! You are member #{memberCount}.',
+      outputMode: 'embed',
       sendCard: true,
+      embed: {
+        title: 'Welcome to {server}',
+        description: 'Welcome {user} (**{username}**) to **{server}**! You are member #{memberCount}.',
+        color: '#6366F1',
+        authorName: '{server}',
+        authorIconUrl: '',
+        thumbnailUrl: '{user_avatar}',
+        imageUrl: '',
+        footerText: 'Member #{memberCount}',
+        fields: []
+      },
+      displayCardConfig: {
+        accentColor: '#6366F1',
+        subtitle: 'Welcome to the community',
+        statusLabel: 'JOINED',
+        bottomImageUrl: ''
+      },
       dmEnabled: false,
       dmType: 'text',
       dmText: 'Welcome {user.name} to **{server.name}**. You are member #{member.count}.',
@@ -246,8 +279,26 @@ function createDefaultGuildSettings(guildId) {
     farewell: {
       enabled: false,
       channelId: '',
-      message: '{user} has left the server.',
+      message: '{username} has left **{server}**.',
+      outputMode: 'embed',
       sendCard: false,
+      embed: {
+        title: 'Member Departed — {server}',
+        description: '**{username}** has left **{server}**. We now have {memberCount} members.',
+        color: '#EF4444',
+        authorName: '{server}',
+        authorIconUrl: '',
+        thumbnailUrl: '{user_avatar}',
+        imageUrl: '',
+        footerText: 'Remaining Members: {memberCount}',
+        fields: []
+      },
+      displayCardConfig: {
+        accentColor: '#EF4444',
+        subtitle: 'Farewell from the community',
+        statusLabel: 'DEPARTED',
+        bottomImageUrl: ''
+      },
       dmEnabled: false,
       dmType: 'text',
       dmText: 'You have left **{server.name}**, {user.name}. Feel free to rejoin anytime.',
@@ -604,6 +655,16 @@ async function ensureSqlSchema(driver, conn) {
       );
       CREATE INDEX IF NOT EXISTS idx_social_alerts_guild ON guild_social_alerts (guild_id);
       CREATE INDEX IF NOT EXISTS idx_social_alerts_enabled ON guild_social_alerts (enabled);
+
+      CREATE TABLE IF NOT EXISTS guild_log_configs (
+        guild_id TEXT NOT NULL,
+        event_key TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        channel_id TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER DEFAULT 0,
+        PRIMARY KEY (guild_id, event_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_log_configs_guild ON guild_log_configs (guild_id);
     `);
     // Safe additive column migrations for existing SQLite databases
     try {
@@ -775,6 +836,16 @@ async function ensureSqlSchema(driver, conn) {
       CREATE INDEX IF NOT EXISTS idx_social_alerts_guild ON guild_social_alerts (guild_id);
       CREATE INDEX IF NOT EXISTS idx_social_alerts_enabled ON guild_social_alerts (enabled);
 
+      CREATE TABLE IF NOT EXISTS guild_log_configs (
+        guild_id VARCHAR(64) NOT NULL,
+        event_key VARCHAR(64) NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        channel_id VARCHAR(64) NOT NULL DEFAULT '',
+        updated_at BIGINT DEFAULT 0,
+        PRIMARY KEY (guild_id, event_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_log_configs_guild ON guild_log_configs (guild_id);
+
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -917,6 +988,15 @@ async function ensureSqlSchema(driver, conn) {
         created_at BIGINT DEFAULT 0,
         INDEX idx_social_alerts_guild (guild_id),
         INDEX idx_social_alerts_enabled (enabled)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_log_configs (
+        guild_id VARCHAR(64) NOT NULL,
+        event_key VARCHAR(64) NOT NULL,
+        enabled TINYINT(1) NOT NULL DEFAULT 0,
+        channel_id VARCHAR(64) NOT NULL DEFAULT '',
+        updated_at BIGINT DEFAULT 0,
+        PRIMARY KEY (guild_id, event_key),
+        INDEX idx_log_configs_guild (guild_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -2178,25 +2258,74 @@ const db = {
         ...(data.web_theme_config || {})
       };
 
+      const validOutputModes = ['embed', 'plain_text', 'display_card'];
+      const rawOutputMode = data.outputMode || existing.outputMode || 'embed';
+      const outputMode = validOutputModes.includes(rawOutputMode) ? rawOutputMode : 'embed';
+      const category = (data.category || existing.category) === 'custom' ? 'custom' : 'staff';
+
+      const defaultPanelEmbed = {
+        title: data.name || existing.name || 'Server Application',
+        description: data.description || existing.description || 'Review the requirements below and click **Apply Now** to submit your application.',
+        color: '#6366F1',
+        authorName: '{server}',
+        authorIconUrl: '',
+        thumbnailUrl: '',
+        imageUrl: '',
+        bannerUrl: '',
+        footerText: 'Applications are reviewed privately by server staff',
+        buttonText: 'Apply Now',
+        fields: []
+      };
+
+      const rawPanelEmbed = data.panelEmbed || existing.panelEmbed || defaultPanelEmbed;
+      const panelEmbed = {
+        ...defaultPanelEmbed,
+        ...rawPanelEmbed,
+        imageUrl: rawPanelEmbed.imageUrl || rawPanelEmbed.bannerUrl || '',
+        bannerUrl: rawPanelEmbed.bannerUrl || rawPanelEmbed.imageUrl || '',
+        footerText: rawPanelEmbed.footerText || rawPanelEmbed.footer || defaultPanelEmbed.footerText,
+        fields: Array.isArray(rawPanelEmbed.fields) ? rawPanelEmbed.fields : []
+      };
+
+      const defaultSubEmbed = {
+        title: 'New Application: {position}',
+        description: '**Applicant:** {user} (`{username}`)\n**Submitted via:** {source}\n**Server:** {server}',
+        color: panelEmbed.color || '#6366F1',
+        authorName: '{server}',
+        authorIconUrl: '',
+        thumbnailUrl: '{user_avatar}',
+        imageUrl: panelEmbed.imageUrl || '',
+        footerText: 'OmniBots Applications Review Queue',
+        fields: []
+      };
+
       const entry = {
         id: formId,
         formId,
         botId: data.botId || existing.botId || 'primary',
         guildId: data.guildId || existing.guildId,
+        category,
         name: data.name || existing.name || 'Staff Application',
         description: data.description !== undefined ? data.description : (existing.description || ''),
         isOpen: data.isOpen !== undefined ? Boolean(data.isOpen) : (existing.isOpen !== undefined ? existing.isOpen : true),
         submission_mode,
+        outputMode,
+        plainTextTemplate: data.plainTextTemplate !== undefined ? String(data.plainTextTemplate) : (existing.plainTextTemplate || '**{title}**\n{description}\nStatus: {status}'),
         web_theme_config: mergedWebTheme,
-        panelEmbed: data.panelEmbed || existing.panelEmbed || {
-          title: 'Server Staff Applications',
-          description: 'Click below to submit an application.',
-          color: '#6366F1',
-          buttonText: 'Apply Now'
+        panelEmbed,
+        submissionEmbed: data.submissionEmbed ? { ...defaultSubEmbed, ...data.submissionEmbed } : (existing.submissionEmbed || defaultSubEmbed),
+        displayCardConfig: {
+          accentColor: panelEmbed.color || '#6366F1',
+          subtitle: 'Click Apply Now to get started',
+          statusLabel: (data.isOpen !== undefined ? Boolean(data.isOpen) : (existing.isOpen !== false)) ? 'OPEN' : 'CLOSED',
+          bottomImageUrl: panelEmbed.imageUrl || '',
+          ...(existing.displayCardConfig || {}),
+          ...(data.displayCardConfig || {})
         },
         panelChannelId: data.panelChannelId || existing.panelChannelId || '',
         panelMessageId: data.panelMessageId || existing.panelMessageId || null,
-        reviewChannelId: data.reviewChannelId || existing.reviewChannelId || '',
+        reviewChannelId: data.reviewChannelId !== undefined ? String(data.reviewChannelId) : (existing.reviewChannelId || ''),
+        pingRoleId: data.pingRoleId !== undefined ? String(data.pingRoleId) : (existing.pingRoleId || ''),
         questions: Array.isArray(data.questions) ? data.questions : (existing.questions || []),
         requiredRoleIds: Array.isArray(data.requiredRoleIds) ? data.requiredRoleIds : (existing.requiredRoleIds || []),
         blockedRoleIds: Array.isArray(data.blockedRoleIds) ? data.blockedRoleIds : (existing.blockedRoleIds || []),
@@ -4082,6 +4211,144 @@ const db = {
       }
       if (dbDriver === 'local') saveLocalStore();
       return true;
+    }
+  },
+
+  // 27. Granular Audit & Event Log Configs (guild_log_configs)
+  logConfigs: {
+    _normalize(row) {
+      if (!row) return null;
+      return {
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        eventKey: String(row.event_key ?? row.eventKey ?? ''),
+        enabled: Boolean(Number(row.enabled ?? 0) === 1 || row.enabled === true),
+        channelId: String(row.channel_id ?? row.channelId ?? ''),
+        updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0)
+      };
+    },
+
+    async list(guildId) {
+      const gid = String(guildId);
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT * FROM guild_log_configs WHERE guild_id = ?').all(gid);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_log_configs WHERE guild_id = $1', [gid]);
+          rows = res.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_log_configs WHERE guild_id = ?', [gid]);
+          rows = res || [];
+        } else {
+          rows = Object.values(memoryStore.logConfigs?.[gid] || {});
+        }
+      } catch (err) {
+        logger.warn(`logConfigs.list fallback (${err.message})`, 'DATABASE');
+        rows = Object.values(memoryStore.logConfigs?.[gid] || {});
+      }
+      return rows.map(r => this._normalize(r));
+    },
+
+    async getMap(guildId) {
+      const items = await this.list(guildId);
+      const map = {};
+      for (const item of items) {
+        map[item.eventKey] = item;
+      }
+      return map;
+    },
+
+    async get(guildId, eventKey) {
+      const gid = String(guildId);
+      const key = String(eventKey);
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          const row = sqliteDb.prepare('SELECT * FROM guild_log_configs WHERE guild_id = ? AND event_key = ?').get(gid, key);
+          return this._normalize(row);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_log_configs WHERE guild_id = $1 AND event_key = $2', [gid, key]);
+          return this._normalize(res.rows[0] || null);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_log_configs WHERE guild_id = ? AND event_key = ?', [gid, key]);
+          return this._normalize((res && res[0]) || null);
+        }
+      } catch {}
+      const cached = memoryStore.logConfigs?.[gid]?.[key] || null;
+      return this._normalize(cached);
+    },
+
+    async upsert(guildId, eventKey, { enabled = false, channelId = '' } = {}) {
+      const gid = String(guildId);
+      const key = String(eventKey);
+      const now = Date.now();
+      const entry = {
+        guildId: gid,
+        eventKey: key,
+        enabled: Boolean(enabled),
+        channelId: String(channelId || '').trim(),
+        updatedAt: now
+      };
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO guild_log_configs (guild_id, event_key, enabled, channel_id, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(guild_id, event_key) DO UPDATE SET
+            enabled = excluded.enabled,
+            channel_id = excluded.channel_id,
+            updated_at = excluded.updated_at
+        `).run(gid, key, entry.enabled ? 1 : 0, entry.channelId, now);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO guild_log_configs (guild_id, event_key, enabled, channel_id, updated_at)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (guild_id, event_key) DO UPDATE SET
+            enabled = $3,
+            channel_id = $4,
+            updated_at = $5
+        `, [gid, key, entry.enabled, entry.channelId, now]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO guild_log_configs (guild_id, event_key, enabled, channel_id, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            enabled = VALUES(enabled),
+            channel_id = VALUES(channel_id),
+            updated_at = VALUES(updated_at)
+        `, [gid, key, entry.enabled ? 1 : 0, entry.channelId, now]);
+      }
+
+      if (!memoryStore.logConfigs) memoryStore.logConfigs = {};
+      if (!memoryStore.logConfigs[gid]) memoryStore.logConfigs[gid] = {};
+      memoryStore.logConfigs[gid][key] = entry;
+      if (dbDriver === 'local') saveLocalStore();
+      return entry;
+    },
+
+    async bulkSave(guildId, entries = []) {
+      const results = [];
+      for (const e of entries) {
+        if (!e || !e.eventKey) continue;
+        results.push(await this.upsert(guildId, e.eventKey, {
+          enabled: Boolean(e.enabled),
+          channelId: e.channelId || ''
+        }));
+      }
+      return results;
+    },
+
+    async applyDefaultChannel(guildId, channelId, eventKeys = []) {
+      const existingMap = await this.getMap(guildId);
+      const targetChannel = String(channelId || '').trim();
+      const results = [];
+      for (const key of eventKeys) {
+        const cur = existingMap[key];
+        results.push(await this.upsert(guildId, key, {
+          enabled: cur ? cur.enabled : false,
+          channelId: targetChannel
+        }));
+      }
+      return results;
     }
   }
 };

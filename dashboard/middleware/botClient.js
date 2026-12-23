@@ -428,37 +428,83 @@ async function publishTicketPanel(guildId, channelId, panelData, categories = []
 }
 
 /**
- * Publish an interactive Application Panel to Discord
+ * Publish an interactive Application Panel to Discord (supports Embed | Plain Text | Display Card + Bottom Image)
  */
 async function publishApplicationPanel(guildId, channelId, form) {
   const client = getClientForGuild(guildId);
-  const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+  const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = require('discord.js');
+  const { generateDisplayCard } = require('../../modules/displayCard');
 
   const embedCfg = form.panelEmbed || {};
-  const colorInt = embedCfg.color ? parseInt(embedCfg.color.replace('#', ''), 16) : 0x5865F2;
-
-  const embed = new EmbedBuilder()
-    .setTitle(embedCfg.title || form.name)
-    .setDescription(embedCfg.description || form.description || 'Click the button below to submit your application.')
-    .setColor(isNaN(colorInt) ? 0x5865F2 : colorInt)
-    .setFooter({ text: 'Applications are reviewed privately by server leadership' })
-    .setTimestamp();
-
-  if (embedCfg.bannerUrl) embed.setImage(embedCfg.bannerUrl);
+  const mode = ['embed', 'plain_text', 'display_card'].includes(form.outputMode) ? form.outputMode : 'embed';
+  const colorStr = /^#[0-9A-Fa-f]{6}$/.test(embedCfg.color || '') ? embedCfg.color : '#6366F1';
+  const colorInt = parseInt(colorStr.replace('#', ''), 16);
+  const titleText = embedCfg.title || form.name || 'Server Application';
+  const descText = embedCfg.description || form.description || 'Click the button below to submit your application.';
+  const bottomImageUrl = embedCfg.imageUrl || embedCfg.bannerUrl || '';
 
   const button = new ButtonBuilder()
     .setCustomId(`app_apply:${form.id}`)
     .setLabel(embedCfg.buttonText || 'Apply Now')
     .setStyle(ButtonStyle.Primary)
     .setDisabled(!form.isOpen);
-
   const components = [new ActionRowBuilder().addComponents(button)];
 
-  if (client?.guilds?.cache) {
-    const guild = client.guilds.cache.get(guildId);
-    const channel = guild?.channels.cache.get(channelId);
+  const liveGuild = client?.guilds?.cache?.get(guildId) || null;
+  const serverName = liveGuild?.name || 'Discord Server';
+  const serverIcon = liveGuild && typeof liveGuild.iconURL === 'function' ? (liveGuild.iconURL({ extension: 'png', size: 256 }) || '') : '';
+
+  const payload = { components };
+  if (mode === 'plain_text') {
+    const rawTpl = form.plainTextTemplate || '**{title}**\n{description}\nStatus: {status}';
+    payload.content = rawTpl
+      .replace(/\{title\}/gi, titleText)
+      .replace(/\{description\}/gi, descText)
+      .replace(/\{server\}/gi, serverName)
+      .replace(/\{status\}/gi, form.isOpen ? 'OPEN' : 'CLOSED');
+  } else if (mode === 'display_card') {
+    const card = await generateDisplayCard({
+      title: titleText,
+      description: descText,
+      serverName,
+      serverIconUrl: serverIcon,
+      statusLabel: form.isOpen ? (form.displayCardConfig?.statusLabel || 'OPEN') : 'CLOSED',
+      footerText: embedCfg.footerText || 'Click Apply Now below to start your application',
+      accentColor: form.displayCardConfig?.accentColor || colorStr
+    });
+    payload.files = [new AttachmentBuilder(card.buffer, { name: card.filename })];
+  } else {
+    const embed = new EmbedBuilder()
+      .setTitle(titleText.slice(0, 256))
+      .setDescription(descText.slice(0, 4096))
+      .setColor(Number.isNaN(colorInt) ? 0x6366F1 : colorInt)
+      .setFooter({ text: embedCfg.footerText || 'Applications are reviewed privately by server leadership' })
+      .setTimestamp();
+
+    if (embedCfg.authorName) {
+      embed.setAuthor({
+        name: embedCfg.authorName.replace(/\{server\}/gi, serverName).slice(0, 256),
+        ...(embedCfg.authorIconUrl && /^https?:\/\//i.test(embedCfg.authorIconUrl) ? { iconURL: embedCfg.authorIconUrl } : (serverIcon ? { iconURL: serverIcon } : {}))
+      });
+    }
+    if (embedCfg.thumbnailUrl && /^https?:\/\//i.test(embedCfg.thumbnailUrl)) {
+      embed.setThumbnail(embedCfg.thumbnailUrl);
+    }
+    if (bottomImageUrl && /^https?:\/\//i.test(bottomImageUrl)) {
+      embed.setImage(bottomImageUrl);
+    }
+    if (Array.isArray(embedCfg.fields) && embedCfg.fields.length > 0) {
+      const flds = embedCfg.fields.filter(f => f && f.name && f.value).slice(0, 25);
+      if (flds.length > 0) embed.addFields(flds.map(f => ({ name: String(f.name), value: String(f.value), inline: Boolean(f.inline) })));
+    }
+    payload.embeds = [embed];
+  }
+
+  if (liveGuild) {
+    const channel = liveGuild.channels.cache.get(channelId) ||
+      (typeof liveGuild.channels.fetch === 'function' ? await liveGuild.channels.fetch(channelId).catch(() => null) : null);
     if (channel && channel.isTextBased()) {
-      const msg = await channel.send({ embeds: [embed], components });
+      const msg = await channel.send(payload);
       return { id: msg.id, channelId: channel.id };
     }
   }
@@ -467,7 +513,8 @@ async function publishApplicationPanel(guildId, channelId, form) {
   if (!rest) throw new Error('Bot token is not configured.');
   const rawMsg = await rest.post(Routes.channelMessages(channelId), {
     body: {
-      embeds: [embed.toJSON()],
+      ...(payload.content ? { content: payload.content } : {}),
+      ...(payload.embeds ? { embeds: payload.embeds.map(e => e.toJSON()) } : {}),
       components: components.map(c => c.toJSON())
     }
   });

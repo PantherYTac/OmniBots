@@ -592,6 +592,126 @@ async function runIsolatedSetupTests() {
     });
     assert.strictEqual(delRes.status, 200);
   }
+
+  // Test Granular Audit & Event Logs (/dashboard/:guildId/logs & /api/guilds/:guildId/logs)
+  const logsPage = await dispatchHttp(app, 'GET', `/dashboard/${saGuildId}/logs`, {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(logsPage.status, 200, `GET /logs must return 200, got ${logsPage.status}`);
+  for (const cat of ['Messages', 'Members &amp; Roles', 'Voice', 'Server Structure', 'Moderation &amp; Apps']) {
+    assert(logsPage.text.includes(cat), `Logs page must include category: ${cat}`);
+  }
+  assert(logsPage.text.includes('Apply Default to All'), 'Logs page must render Apply Default to All helper');
+
+  const saveLogsRes = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/logs`, {
+    headers: { cookie: sessionCookie },
+    body: {
+      defaultChannelId: 'ch_log_default',
+      ignoredChannels: ['ch_spam'],
+      ignoredRoles: ['role_bot'],
+      embedTemplate: {
+        title: '{event_title}',
+        description: '{description}',
+        color: '#10B981',
+        footerText: 'Custom Audit Footer',
+        imageUrl: 'https://example.com/log-banner.png'
+      },
+      events: [
+        { eventKey: 'message_delete', enabled: true, channelId: 'ch_msg_log' },
+        { eventKey: 'voice_join', enabled: true, channelId: '' }
+      ]
+    }
+  });
+  assert.strictEqual(saveLogsRes.status, 200, `POST /logs failed: ${saveLogsRes.text}`);
+  assert.strictEqual(saveLogsRes.json.configs.message_delete.enabled, true);
+  assert.strictEqual(saveLogsRes.json.configs.message_delete.channelId, 'ch_msg_log');
+  assert.deepStrictEqual(saveLogsRes.json.logging.ignoredChannels, ['ch_spam']);
+  assert.deepStrictEqual(saveLogsRes.json.logging.ignoredRoles, ['role_bot']);
+
+  const applyDefRes = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/logs/apply-default`, {
+    headers: { cookie: sessionCookie },
+    body: { channelId: 'ch_log_all' }
+  });
+  assert.strictEqual(applyDefRes.status, 200, `POST /logs/apply-default failed: ${applyDefRes.text}`);
+  assert.strictEqual(applyDefRes.json.configs.command_usage.channelId, 'ch_log_all');
+
+  // Test Welcomer page (Test buttons + Inline Rich Embed Editor) & nested embed save
+  const welcomePage = await dispatchHttp(app, 'GET', `/dashboard/${saGuildId}/welcomer`, {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(welcomePage.status, 200, `GET /welcomer must return 200, got ${welcomePage.status}`);
+  assert(welcomePage.text.includes('Send Test Welcome'), 'Welcomer page must include Send Test Welcome button');
+  assert(welcomePage.text.includes('Send Test Farewell'), 'Welcomer page must include Send Test Farewell button');
+  assert(welcomePage.text.includes('Welcome Rich Embed Editor'), 'Welcomer page must embed inline Welcome Rich Embed Editor');
+
+  const saveWelcomeRes = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/welcomer`, {
+    headers: { cookie: sessionCookie },
+    body: {
+      welcomeEnabled: true,
+      welcomeChannelId: 'ch_welcome',
+      welcomeOutputMode: 'embed',
+      welcomeMessage: 'Hello {user}!',
+      welcomeEmbed: {
+        title: 'Hey {username}',
+        description: 'Welcome to {server} #{memberCount}',
+        color: '#10B981',
+        thumbnailUrl: '{user_avatar}',
+        imageUrl: 'https://example.com/welcome.png',
+        footerText: 'Enjoy your stay',
+        fieldsJson: JSON.stringify([{ name: 'Server', value: '{server}', inline: true }])
+      }
+    }
+  });
+  assert.strictEqual(saveWelcomeRes.status, 200, `POST /welcomer failed: ${saveWelcomeRes.text}`);
+  const savedWelcomeGuild = await db.guilds.get(saGuildId);
+  assert.strictEqual(savedWelcomeGuild.welcome.outputMode, 'embed');
+  assert.strictEqual(savedWelcomeGuild.welcome.embed.imageUrl, 'https://example.com/welcome.png');
+  assert.strictEqual(savedWelcomeGuild.welcome.embed.fields.length, 1);
+
+  // Test Custom Applications page + alias + form CRUD with display_card & pingRoleId
+  const customAppsRedirect = await dispatchHttp(app, 'GET', `/dashboard/${saGuildId}/custom-applications`, {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(customAppsRedirect.status, 302, 'GET /custom-applications should redirect to /applications?category=custom');
+
+  const appsPage = await dispatchHttp(app, 'GET', `/dashboard/${saGuildId}/applications`, {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(appsPage.status, 200, `GET /applications must return 200, got ${appsPage.status}`);
+  assert(appsPage.text.includes('Custom Applications'), 'Applications page must display Custom Applications tab');
+  assert(appsPage.text.includes('+ Builder'), 'Applications page must include + Builder quick preset');
+  assert(appsPage.text.includes('Inline Rich Embed Editor'), 'Applications page must embed Inline Rich Embed Editor');
+
+  const saveCustomApp = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/applications/forms`, {
+    headers: { cookie: sessionCookie },
+    body: {
+      name: 'Builder Team',
+      category: 'custom',
+      outputMode: 'display_card',
+      pingRoleId: 'role_reviewers',
+      reviewChannelId: 'ch_reviews',
+      submission_mode: 'discord_modal',
+      panelEmbed: {
+        title: 'Builder Team Application',
+        description: 'Show us your best builds.',
+        color: '#6366F1',
+        imageUrl: 'https://example.com/builder-banner.png'
+      },
+      questions: [{ prompt: 'Portfolio link?', type: 'short', required: true }]
+    }
+  });
+  assert.strictEqual(saveCustomApp.status, 200, `POST /applications/forms failed: ${saveCustomApp.text}`);
+  assert.strictEqual(saveCustomApp.json.form.category, 'custom');
+  assert.strictEqual(saveCustomApp.json.form.outputMode, 'display_card');
+  assert.strictEqual(saveCustomApp.json.form.pingRoleId, 'role_reviewers');
+  assert.strictEqual(saveCustomApp.json.form.panelEmbed.imageUrl, 'https://example.com/builder-banner.png');
+
+  // Test Social Alerts page embeds Inline Rich Embed Editor
+  const saPageCheck = await dispatchHttp(app, 'GET', `/dashboard/${saGuildId}/social-alerts`, {
+    headers: { cookie: sessionCookie }
+  });
+  assert.strictEqual(saPageCheck.status, 200);
+  assert(saPageCheck.text.includes('Inline Rich Embed Editor'), 'Social Alerts page must embed Inline Rich Embed Editor');
 }
 
 async function runTests() {
@@ -1326,8 +1446,171 @@ async function runTests() {
   assert.strictEqual(await db.socialAlerts.countEnabled('g_social_unit'), 0);
   console.log('Social Post & Live Stream Notifications: PASSED');
 
+  // 16. Granular Audit Logs, Welcome/Farewell Fix, Custom Applications & Display Card
+  console.log('\n[16/16] Testing Granular Audit Logs, Welcome/Farewell, Custom Apps & Display Card...');
+  const eventLogger = require('../modules/eventLogger');
+  const welcomeMod = require('../modules/welcome');
+  const displayCardMod = require('../modules/displayCard');
+  const { PermissionsBitField } = require('discord.js');
+
+  const expectedLogKeys = [
+    'message_delete', 'message_edit', 'message_bulk_delete',
+    'member_join', 'member_leave', 'member_nickname', 'member_role_add', 'member_role_remove',
+    'member_ban', 'member_unban', 'member_timeout',
+    'voice_join', 'voice_leave', 'voice_move', 'voice_mute_deafen',
+    'channel_create', 'channel_delete', 'channel_update',
+    'role_create', 'role_delete', 'role_update', 'server_update',
+    'mod_kick', 'mod_warn', 'command_usage', 'form_application_event'
+  ];
+  assert.strictEqual(eventLogger.LOG_EVENT_KEYS.length, 26, 'Must define exactly 26 granular log events');
+  for (const key of expectedLogKeys) {
+    assert(eventLogger.LOG_EVENT_KEYS.includes(key), `Missing log event key: ${key}`);
+  }
+
+  // Test db.logConfigs CRUD
+  const logGuildId = 'g_logs_unit_' + Math.random().toString(36).slice(2, 6);
+  await db.logConfigs.upsert(logGuildId, 'message_delete', { enabled: true, channelId: 'ch_101' });
+  const listedLogs = await db.logConfigs.list(logGuildId);
+  assert(listedLogs.some(r => r.eventKey === 'message_delete' && r.enabled === true && r.channelId === 'ch_101'));
+  const logMap = await db.logConfigs.getMap(logGuildId);
+  assert.strictEqual(logMap.message_delete.channelId, 'ch_101');
+  await db.logConfigs.applyDefaultChannel(logGuildId, 'ch_default_999', eventLogger.LOG_EVENT_KEYS);
+  const afterApplyMap = await db.logConfigs.getMap(logGuildId);
+  assert.strictEqual(afterApplyMap.voice_move.channelId, 'ch_default_999');
+
+  // Test isLogIgnored filters
+  const ignSettings = { logging: { ignoredChannels: ['ch_muted'], ignoredRoles: ['r_ignored'] } };
+  assert.strictEqual(eventLogger.isLogIgnored({ guildSettings: ignSettings, channelId: 'ch_muted' }), true);
+  assert.strictEqual(eventLogger.isLogIgnored({ guildSettings: ignSettings, channelId: 'ch_ok' }), false);
+  assert.strictEqual(
+    eventLogger.isLogIgnored({
+      guildSettings: ignSettings,
+      member: { roles: { cache: { has: (id) => id === 'r_ignored' } } }
+    }),
+    true
+  );
+
+  // Test buildLogEmbed applies inline template
+  const builtLog = eventLogger.buildLogEmbed({
+    eventKey: 'message_delete',
+    guild: { name: 'Alpha Guild' },
+    title: 'Message Deleted',
+    description: 'Body content',
+    template: {
+      authorName: 'Audit • {server}',
+      thumbnailUrl: 'https://example.com/thumb.png',
+      imageUrl: 'https://example.com/bottom.png',
+      footerText: 'Log Footer {event_key}',
+      color: '#10B981',
+      fields: [{ name: 'Extra', value: '{server}', inline: true }]
+    }
+  });
+  const logJson = builtLog.toJSON();
+  assert.strictEqual(logJson.author.name, 'Audit • Alpha Guild');
+  assert.strictEqual(logJson.thumbnail.url, 'https://example.com/thumb.png');
+  assert.strictEqual(logJson.image.url, 'https://example.com/bottom.png');
+  assert.strictEqual(logJson.footer.text, 'Log Footer message_delete');
+  assert.strictEqual(logJson.color, 0x10B981);
+  assert(logJson.fields.some(f => f.name === 'Extra' && f.value === 'Alpha Guild'));
+
+  // Test welcome variable interpolation
+  const interpolated = welcomeMod.interpolateGreetingVars(
+    'Hi {user} ({username}) in {server} #{memberCount} img={user_avatar}',
+    {
+      userId: '123',
+      username: 'Alex',
+      serverName: 'OmniTest',
+      memberCount: 42,
+      userAvatar: 'https://example.com/a.png'
+    }
+  );
+  assert.strictEqual(interpolated, 'Hi <@123> (Alex) in OmniTest #42 img=https://example.com/a.png');
+
+  // Test resolveTargetChannel fetch fallback
+  let fetchCalled = false;
+  const fakeGuild = {
+    id: 'g_fetch',
+    channels: {
+      cache: { get: () => null },
+      fetch: async (id) => {
+        fetchCalled = true;
+        return { id, name: 'welcome', isTextBased: () => true };
+      }
+    }
+  };
+  const fetchedCh = await welcomeMod.resolveTargetChannel(fakeGuild, 'ch_fetched');
+  assert.strictEqual(fetchCalled, true, 'resolveTargetChannel must fall back to guild.channels.fetch');
+  assert.strictEqual(fetchedCh.id, 'ch_fetched');
+
+  // Test checkChannelPermissions detection
+  const permCheck = welcomeMod.checkChannelPermissions(
+    {
+      id: 'ch_p',
+      name: 'restricted',
+      permissionsFor: () => ({
+        has: (flag) => flag === PermissionsBitField.Flags.SendMessages
+      })
+    },
+    { id: 'g_p', name: 'TestGuild', members: { me: {} } },
+    { needsEmbed: true, needsAttach: true }
+  );
+  assert.strictEqual(permCheck.ok, false);
+  assert(permCheck.missing.includes('EmbedLinks'));
+  assert(permCheck.missing.includes('AttachFiles'));
+
+  // Test displayCard renderer (PNG or SVG fallback)
+  const card = await displayCardMod.generateDisplayCard({
+    title: 'Welcome Card',
+    description: 'Clean generated card for OmniBots tests.',
+    serverName: 'OmniTest',
+    statusLabel: 'OPEN',
+    footerText: 'Member #42',
+    accentColor: '#6366F1'
+  });
+  assert(Buffer.isBuffer(card.buffer) && card.buffer.length > 50, 'Display card must return non-empty Buffer');
+  assert(['canvas', 'svg-fallback'].includes(card.renderer), `Unexpected renderer: ${card.renderer}`);
+
+  // Test all 3 welcome payload output modes
+  const greetCtx = {
+    userId: '123',
+    username: 'Alex',
+    userTag: 'Alex#0001',
+    serverName: 'OmniTest',
+    memberCount: 42,
+    userAvatar: 'https://example.com/a.png',
+    serverIconUrl: ''
+  };
+  const pText = await welcomeMod.buildGreetingPayload({
+    type: 'welcome',
+    cfg: { outputMode: 'plain_text', message: 'Hi {username} #{memberCount}' },
+    ctx: greetCtx
+  });
+  assert.strictEqual(pText.mode, 'plain_text');
+  assert.strictEqual(pText.payload.content, 'Hi Alex #42');
+
+  const pEmbed = await welcomeMod.buildGreetingPayload({
+    type: 'welcome',
+    cfg: {
+      outputMode: 'embed',
+      embed: { title: 'Welcome {username}', imageUrl: 'https://example.com/banner.png', color: '#10B981' }
+    },
+    ctx: greetCtx
+  });
+  assert.strictEqual(pEmbed.mode, 'embed');
+  assert.strictEqual(pEmbed.payload.embeds[0].toJSON().image.url, 'https://example.com/banner.png');
+
+  const pCard = await welcomeMod.buildGreetingPayload({
+    type: 'welcome',
+    cfg: { outputMode: 'display_card', message: 'Welcome {username}' },
+    ctx: greetCtx
+  });
+  assert.strictEqual(pCard.mode, 'display_card');
+  assert(Array.isArray(pCard.payload.files) && pCard.payload.files.length === 1);
+
+  console.log('Granular Audit Logs, Welcome/Farewell, Custom Apps & Display Card: PASSED');
+
   console.log('\n========================================');
-  console.log('ALL 15 TEST SUITES PASSED FLAWLESSLY!');
+  console.log('ALL 16 TEST SUITES PASSED FLAWLESSLY!');
   console.log('========================================');
 }
 

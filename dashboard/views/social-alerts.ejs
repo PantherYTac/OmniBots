@@ -202,6 +202,22 @@
             </div>
           </div>
 
+          <!-- Inline Rich Embed Editor (Synced with Embed Preview) -->
+          <%- include('partials/inline-embed-editor', {
+            prefix: 'socialAlertEmbed',
+            namePrefix: 'embedConfig',
+            heading: 'Inline Rich Embed Editor — Alert Card Styling',
+            embed: {
+              title: '{title}',
+              description: 'New update posted by **{creator}** on {platform}.',
+              color: '#FF0000',
+              authorName: '{creator} • {platform}',
+              footerText: 'OmniBots • Social & Live Alerts'
+            },
+            vars: ['{creator}', '{title}', '{url}', '{platform}'],
+            hidePreview: true
+          }) %>
+
           <div class="flex items-center justify-between gap-3 pt-1">
             <span class="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
               <i data-lucide="shield-check" class="w-3.5 h-3.5 text-[#10B981]"></i>
@@ -462,15 +478,22 @@
     const pingVal = pingSel.value;
     const pingText = pingSel.selectedOptions[0] ? pingSel.selectedOptions[0].text : '';
     const filterVal = document.getElementById('alert-filter').value;
+    const ieVals = window.ieReadValues ? window.ieReadValues('socialAlertEmbed') : {};
     const customHexEl = document.getElementById('alert-custom-color');
     const customBrandEl = document.getElementById('alert-custom-brand');
 
     const activeColor = (isPremiumGuild && customHexEl && /^#[0-9A-Fa-f]{6}$/.test(customHexEl.value.trim()))
       ? customHexEl.value.trim()
-      : meta.color;
+      : ((/^#[0-9A-Fa-f]{6}$/.test(ieVals.color || '') && ieVals.color !== '#FF0000') ? ieVals.color : meta.color);
     const brandAuthor = (isPremiumGuild && customBrandEl && customBrandEl.value.trim())
       ? customBrandEl.value.trim()
-      : `${creator} • ${meta.name}`;
+      : (ieVals.authorName || `${creator} • ${meta.name}`)
+          .replace(/\{creator\}/gi, creator)
+          .replace(/\{platform\}/gi, meta.name);
+    const embedTitlePreview = (ieVals.title || meta.sampleTitle)
+      .replace(/\{title\}/gi, meta.sampleTitle)
+      .replace(/\{creator\}/gi, creator)
+      .replace(/\{platform\}/gi, meta.name);
 
     let msgText = customMsgInput || meta.defaultMsg;
     msgText = msgText
@@ -488,7 +511,7 @@
     document.getElementById('preview-embed-box').style.borderLeftColor = activeColor;
     document.getElementById('preview-ping-message').innerHTML = pingBadge + escapePreviewHtml(msgText);
     document.getElementById('preview-embed-author').textContent = brandAuthor;
-    document.getElementById('preview-embed-title').textContent = meta.sampleTitle;
+    document.getElementById('preview-embed-title').textContent = embedTitlePreview;
     document.getElementById('preview-field-platform').textContent = meta.name;
     document.getElementById('preview-field-category').textContent = filterVal === 'live_only' ? 'Live Stream' : meta.category;
   }
@@ -546,7 +569,8 @@
         alertTypes: document.getElementById('alert-filter').value,
         customMessage: document.getElementById('alert-message').value.trim(),
         customEmbedColor: document.getElementById('alert-custom-color')?.value.trim() || '',
-        customBrandTitle: document.getElementById('alert-custom-brand')?.value.trim() || ''
+        customBrandTitle: document.getElementById('alert-custom-brand')?.value.trim() || '',
+        embedConfig: window.ieReadValues ? window.ieReadValues('socialAlertEmbed') : {}
       };
 
       const res = await fetch(`/api/guilds/${guildId}/social-alerts`, {

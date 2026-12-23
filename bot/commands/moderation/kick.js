@@ -4,6 +4,7 @@
 
 const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
 const { db } = require('../../../shared');
+const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -46,6 +47,21 @@ module.exports = {
       moderatorId: interaction.user.id,
       reason
     });
+
+    await dispatchLogEvent({
+      guild: interaction.guild,
+      eventKey: 'mod_kick',
+      title: 'Member Kicked',
+      author: { name: targetUser.tag, iconURL: targetUser.displayAvatarURL?.() },
+      fields: [
+        { name: 'Target', value: `${targetUser.tag} (\`${targetUser.id}\`)`, inline: true },
+        { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true },
+        { name: 'Reason', value: reason, inline: false }
+      ],
+      footer: `User ID: ${targetUser.id}`,
+      auditSummary: `${targetUser.tag} kicked by ${interaction.user.tag}`,
+      auditMeta: { userId: targetUser.id, moderatorId: interaction.user.id, reason }
+    }).catch(() => {});
 
     const embed = new EmbedBuilder()
       .setTitle('🚪 Member Kicked')

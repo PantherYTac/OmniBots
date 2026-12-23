@@ -523,4 +523,31 @@ router.get('/:guildId/social-alerts', requireAdminAuth, canManageGuild, asyncHan
   });
 }));
 
+// 15. Granular Audit & Event Logs (Carl-bot / Dyno Style)
+router.get('/:guildId/logs', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const { LOG_EVENTS, LOG_CATEGORIES } = require('../../modules/eventLogger');
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const roles = await getGuildRoles(guildId);
+  const logConfigMap = await db.logConfigs.getMap(guildId);
+
+  res.render('logs', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    roles,
+    logEvents: LOG_EVENTS,
+    logCategories: LOG_CATEGORIES,
+    logConfigMap,
+    tab: 'logs'
+  });
+}));
+
+// 16. Custom Applications Alias Route (Full Parity with Staff Applications)
+router.get('/:guildId/custom-applications', requireAdminAuth, canManageGuild, (req, res) => {
+  return res.redirect(`/dashboard/${req.params.guildId}/applications?category=custom`);
+});
+
 module.exports = router;

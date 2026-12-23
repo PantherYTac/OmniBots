@@ -14,10 +14,13 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  StringSelectMenuBuilder
+  StringSelectMenuBuilder,
+  AttachmentBuilder
 } = require('discord.js');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
+const { dispatchLogEvent } = require('../../modules/eventLogger');
+const { generateDisplayCard } = require('../../modules/displayCard');
 
 // In-memory active DM interviews: Map<userId, { form, currentQuestionIndex, answers: [], dmChannel, timeoutHandle }>
 const activeInterviews = new Map();
@@ -497,64 +500,108 @@ async function submitApplication(guild, member, form, answers, source = 'discord
     createdAt: Date.now()
   });
 
-  // Post in Staff Review Channel
+  // Post in Staff Review Channel (supports Output Modes: embed | plain_text | display_card + Ping Role + Bottom Image)
   if (form.reviewChannelId) {
     const accountCreated = user.createdTimestamp ? Math.floor(user.createdTimestamp / 1000) : null;
     const joinedServer = member.joinedTimestamp ? Math.floor(member.joinedTimestamp / 1000) : null;
     const sourceLabel = source === 'web' ? 'Custom Website Form' : (source === 'dm' ? 'Discord DM' : 'Discord Modal');
-
-    const reviewEmbed = new EmbedBuilder()
-      .setTitle(`New Application: ${form.name}`)
-      .setColor(form.web_theme_config?.accentColor || '#6366F1')
-      .setThumbnail(avatarUrl)
-      .setDescription(
-        `**Applicant:** <@${user.id}> (\`${tagText}\`)\n` +
-        `**User ID:** \`${user.id}\`\n` +
-        (accountCreated ? `**Account Created:** <t:${accountCreated}:R>\n` : '') +
-        (joinedServer ? `**Joined Server:** <t:${joinedServer}:R>\n` : '') +
-        `**Submission Channel:** ${sourceLabel}\n` +
-        `**Position:** ${form.name}`
-      )
-      .addFields(
-        answers.map((a, idx) => ({
-          name: `${idx + 1}. ${a.prompt}`,
-          value: a.answer ? `> ${String(a.answer).substring(0, 1000)}` : '*(No answer)*',
-          inline: false
-        }))
-      )
-      .addFields(
-        { name: 'Status', value: '**Pending Review**', inline: true },
-        { name: 'Tally', value: '0 Upvotes | 0 Downvotes', inline: true }
-      )
-      .setFooter({ text: `Submission ID: ${submissionId}` })
-      .setTimestamp();
+    const outputMode = ['embed', 'plain_text', 'display_card'].includes(form.outputMode) ? form.outputMode : 'embed';
+    const subEmbedCfg = form.submissionEmbed || {};
+    const accentColor = subEmbedCfg.color || form.panelEmbed?.color || form.web_theme_config?.accentColor || '#6366F1';
+    const bottomImg = subEmbedCfg.imageUrl || form.panelEmbed?.imageUrl || form.panelEmbed?.bannerUrl || '';
+    const pingRoleId = String(form.pingRoleId || '').trim();
+    const pingPrefix = pingRoleId === 'everyone'
+      ? '@everyone '
+      : (pingRoleId === 'here' ? '@here ' : (/^\d{5,30}$/.test(pingRoleId) ? `<@&${pingRoleId}> ` : ''));
 
     const row1 = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`app_vote:${submissionId}:up`).setLabel('Upvote (0)').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`app_vote:${submissionId}:down`).setLabel('Downvote (0)').setStyle(ButtonStyle.Danger)
     );
-
     const row2 = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`app_accept_prompt:${submissionId}`).setLabel('Approve').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`app_deny_prompt:${submissionId}`).setLabel('Deny').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId(`app_interview:${submissionId}`).setLabel('Interview').setStyle(ButtonStyle.Primary)
     );
 
-    const reviewChan = guild.channels?.cache?.get(form.reviewChannelId);
+    const payload = { components: [row1, row2] };
+    if (outputMode === 'plain_text') {
+      const answerBlock = answers.map((a, idx) => `**${idx + 1}. ${a.prompt}**\n> ${String(a.answer || 'No answer').slice(0, 400)}`).join('\n');
+      payload.content = `${pingPrefix}**New Application: ${form.name}**\nApplicant: <@${user.id}> (\`${tagText}\`) | Via: ${sourceLabel}\n\n${answerBlock}\n\nSubmission ID: \`${submissionId}\``;
+    } else if (outputMode === 'display_card') {
+      const card = await generateDisplayCard({
+        title: `New Application: ${form.name}`,
+        description: `${tagText} submitted via ${sourceLabel}. ${answers.length} question(s) answered.`,
+        serverName: guild.name || 'Discord Server',
+        serverIconUrl: typeof guild.iconURL === 'function' ? (guild.iconURL({ extension: 'png', size: 256 }) || '') : '',
+        avatarUrl,
+        statusLabel: 'PENDING',
+        footerText: `Submission ID: ${submissionId}`,
+        accentColor
+      });
+      payload.content = `${pingPrefix}New **${form.name}** submission from <@${user.id}>`.trim();
+      payload.files = [new AttachmentBuilder(card.buffer, { name: card.filename })];
+    } else {
+      const reviewEmbed = new EmbedBuilder()
+        .setTitle((subEmbedCfg.title || `New Application: ${form.name}`).replace(/\{position\}/g, form.name).slice(0, 256))
+        .setColor(accentColor)
+        .setThumbnail(avatarUrl)
+        .setDescription(
+          `**Applicant:** <@${user.id}> (\`${tagText}\`)\n` +
+          `**User ID:** \`${user.id}\`\n` +
+          (accountCreated ? `**Account Created:** <t:${accountCreated}:R>\n` : '') +
+          (joinedServer ? `**Joined Server:** <t:${joinedServer}:R>\n` : '') +
+          `**Submission Channel:** ${sourceLabel}\n` +
+          `**Category:** ${(form.category === 'custom') ? 'Custom Application' : 'Staff Application'}\n` +
+          `**Position:** ${form.name}`
+        )
+        .addFields(
+          answers.map((a, idx) => ({
+            name: `${idx + 1}. ${a.prompt}`,
+            value: a.answer ? `> ${String(a.answer).substring(0, 1000)}` : '*(No answer)*',
+            inline: false
+          }))
+        )
+        .addFields(
+          { name: 'Status', value: '**Pending Review**', inline: true },
+          { name: 'Tally', value: '0 Upvotes | 0 Downvotes', inline: true }
+        )
+        .setFooter({ text: subEmbedCfg.footerText || `Submission ID: ${submissionId}` })
+        .setTimestamp();
+      if (bottomImg && /^https?:\/\//i.test(bottomImg)) {
+        reviewEmbed.setImage(bottomImg);
+      }
+      if (pingPrefix) payload.content = pingPrefix.trim();
+      payload.embeds = [reviewEmbed];
+    }
+
+    const reviewChan = guild.channels?.cache?.get(form.reviewChannelId) ||
+      (typeof guild.channels?.fetch === 'function' ? await guild.channels.fetch(form.reviewChannelId).catch(() => null) : null);
     if (reviewChan && reviewChan.isTextBased()) {
-      const reviewMsg = await reviewChan.send({ embeds: [reviewEmbed], components: [row1, row2] }).catch(() => null);
+      const reviewMsg = await reviewChan.send(payload).catch(() => null);
       if (reviewMsg) await db.applicationSubmissions.update(submissionId, { reviewMessageId: reviewMsg.id });
     } else if (guild.restClient) {
       const { Routes } = require('discord.js');
-      const rawMsg = await guild.restClient.post(Routes.channelMessages(form.reviewChannelId), {
-        body: {
-          embeds: [reviewEmbed.toJSON()],
-          components: [row1.toJSON(), row2.toJSON()]
-        }
-      }).catch(() => null);
+      const restBody = {
+        ...(payload.content ? { content: payload.content } : {}),
+        ...(payload.embeds ? { embeds: payload.embeds.map(e => e.toJSON()) } : {}),
+        components: [row1.toJSON(), row2.toJSON()]
+      };
+      const rawMsg = await guild.restClient.post(Routes.channelMessages(form.reviewChannelId), { body: restBody }).catch(() => null);
       if (rawMsg?.id) await db.applicationSubmissions.update(submissionId, { reviewMessageId: rawMsg.id });
     }
   }
+
+  await dispatchLogEvent({
+    guild,
+    eventKey: 'form_application_event',
+    title: `Application Submitted: ${form.name}`,
+    description: `<@${user.id}> (\`${tagText}\`) submitted an application for **${form.name}** via **${source}**.`,
+    footer: `Submission ID: ${submissionId}`,
+    member: member?.roles ? member : null,
+    auditSummary: `Application submitted: ${form.name} by ${tagText}`,
+    auditMeta: { formId: form.id, submissionId, userId: user.id, source }
+  }).catch(() => {});
 
   return submission;
 }
@@ -796,6 +843,14 @@ async function handleStaffDecisionModal(interaction) {
       reviewedAt: Date.now()
     });
 
+    await dispatchLogEvent({
+      guild,
+      eventKey: 'form_application_event',
+      title: `Application Approved: ${form?.name || submission.formId}`,
+      description: `<@${submission.applicantId}> was **approved** by <@${reviewer.id}>.\n\n**Note:** ${note}`,
+      footer: `Submission ID: ${submissionId}`
+    }).catch(() => {});
+
     // Send DM to applicant
     if (applicantMember) {
       try {
@@ -836,6 +891,14 @@ async function handleStaffDecisionModal(interaction) {
       reviewNote: reason,
       reviewedAt: Date.now()
     });
+
+    await dispatchLogEvent({
+      guild,
+      eventKey: 'form_application_event',
+      title: `Application Denied: ${form?.name || submission.formId}`,
+      description: `<@${submission.applicantId}> was **denied** by <@${reviewer.id}>.\n\n**Reason:** ${reason}`,
+      footer: `Submission ID: ${submissionId}`
+    }).catch(() => {});
 
     // Send DM to applicant
     if (applicantMember) {

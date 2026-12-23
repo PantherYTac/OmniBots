@@ -25,7 +25,15 @@
         <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Welcome &amp; Farewell Greetings</h1>
         <p class="text-sm text-[#A1A1AA] mt-1">Configure server channel announcements and Direct Message onboarding with live Discord preview.</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" onclick="sendTestGreeting('welcome')" class="btn-secondary text-xs px-3 py-1.5">
+          <i data-lucide="send" class="w-3.5 h-3.5 text-[#10B981]"></i>
+          <span>Send Test Welcome</span>
+        </button>
+        <button type="button" onclick="sendTestGreeting('farewell')" class="btn-secondary text-xs px-3 py-1.5">
+          <i data-lucide="send" class="w-3.5 h-3.5 text-[#EF4444]"></i>
+          <span>Send Test Farewell</span>
+        </button>
         <div class="px-3 py-1.5 rounded-md bg-[#101217] border border-white/[0.08] text-xs flex items-center gap-2">
           <i data-lucide="mail-x" class="w-3.5 h-3.5 text-[#F59E0B]"></i>
           <span class="text-[#A1A1AA]">Closed DMs (50007):</span>
@@ -41,7 +49,7 @@
         <span>Supported dynamic tokens (click to copy):</span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
-        <% ['{user.name}', '{user.tag}', '{server.name}', '{member.count}'].forEach(tok => { %>
+        <% ['{user}', '{username}', '{server}', '{memberCount}', '{user_avatar}', '{user.tag}'].forEach(tok => { %>
           <button
             type="button"
             onclick="navigator.clipboard.writeText('<%= tok %>'); showToast('Copied <%= tok %>');"
@@ -104,18 +112,36 @@
                     <% }); %>
                   </select>
                 </div>
-                <div class="flex items-end pb-1">
-                  <label class="flex items-center gap-2.5 cursor-pointer text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
-                    <input type="checkbox" name="welcomeSendCard" class="w-4 h-4 rounded accent-[#10B981]" <%= welcome.sendCard ? 'checked' : '' %>>
-                    <span>Render rich embed card with user avatar</span>
-                  </label>
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Output Style</label>
+                  <select name="welcomeOutputMode" class="w-full px-3 py-2 text-xs">
+                    <option value="embed" <%= (welcome.outputMode || 'embed') === 'embed' ? 'selected' : '' %>>Rich Embed (Inline Editor)</option>
+                    <option value="plain_text" <%= welcome.outputMode === 'plain_text' ? 'selected' : '' %>>Plain Text</option>
+                    <option value="display_card" <%= welcome.outputMode === 'display_card' ? 'selected' : '' %>>Display Card (PNG / SVG)</option>
+                  </select>
                 </div>
               </div>
 
               <div>
-                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message Template</label>
-                <textarea name="welcomeMessage" rows="3" class="w-full p-3 text-xs font-mono"><%= welcome.message || 'Welcome {user} to **{server}**! You are member #{member_count}.' %></textarea>
+                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message / Plain Text Template</label>
+                <textarea name="welcomeMessage" rows="2" class="w-full p-3 text-xs font-mono"><%= welcome.message || 'Welcome {user} to **{server}**! You are member #{memberCount}.' %></textarea>
               </div>
+
+              <%- include('partials/inline-embed-editor', {
+                prefix: 'welcomeEmbed',
+                namePrefix: 'welcomeEmbed',
+                heading: 'Welcome Rich Embed Editor',
+                embed: welcome.embed || {
+                  title: 'Welcome to {server}',
+                  description: 'Welcome {user} (**{username}**) to **{server}**! You are member #{memberCount}.',
+                  color: '#6366F1',
+                  authorName: '{server}',
+                  thumbnailUrl: '{user_avatar}',
+                  footerText: 'Member #{memberCount}'
+                },
+                vars: ['{user}', '{username}', '{server}', '{memberCount}', '{user_avatar}'],
+                hidePreview: true
+              }) %>
             </div>
 
             <!-- Welcome: Direct Message (DM) Tab -->
@@ -243,18 +269,36 @@
                     <% }); %>
                   </select>
                 </div>
-                <div class="flex items-end pb-1">
-                  <label class="flex items-center gap-2.5 cursor-pointer text-xs text-[#A1A1AA] hover:text-[#FAFAFA]">
-                    <input type="checkbox" name="farewellSendCard" class="w-4 h-4 rounded accent-[#10B981]" <%= farewell.sendCard ? 'checked' : '' %>>
-                    <span>Format channel notice as embed card</span>
-                  </label>
+                <div>
+                  <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Output Style</label>
+                  <select name="farewellOutputMode" class="w-full px-3 py-2 text-xs">
+                    <option value="embed" <%= (farewell.outputMode || 'embed') === 'embed' ? 'selected' : '' %>>Rich Embed (Inline Editor)</option>
+                    <option value="plain_text" <%= farewell.outputMode === 'plain_text' ? 'selected' : '' %>>Plain Text</option>
+                    <option value="display_card" <%= farewell.outputMode === 'display_card' ? 'selected' : '' %>>Display Card (PNG / SVG)</option>
+                  </select>
                 </div>
               </div>
 
               <div>
-                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message Template</label>
-                <textarea name="farewellMessage" rows="3" class="w-full p-3 text-xs font-mono"><%= farewell.message || '{user.tag} has left **{server.name}**.' %></textarea>
+                <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Channel Message / Plain Text Template</label>
+                <textarea name="farewellMessage" rows="2" class="w-full p-3 text-xs font-mono"><%= farewell.message || '{username} has left **{server}**.' %></textarea>
               </div>
+
+              <%- include('partials/inline-embed-editor', {
+                prefix: 'farewellEmbed',
+                namePrefix: 'farewellEmbed',
+                heading: 'Farewell Rich Embed Editor',
+                embed: farewell.embed || {
+                  title: 'Member Departed — {server}',
+                  description: '**{username}** has left **{server}**. We now have {memberCount} members.',
+                  color: '#EF4444',
+                  authorName: '{server}',
+                  thumbnailUrl: '{user_avatar}',
+                  footerText: 'Remaining Members: {memberCount}'
+                },
+                vars: ['{user}', '{username}', '{server}', '{memberCount}', '{user_avatar}'],
+                hidePreview: true
+              }) %>
             </div>
 
             <!-- Farewell: Direct Message (DM) Tab -->
@@ -455,18 +499,44 @@
     if (mode === 'welcome_channel' || mode === 'farewell_channel') {
       const isJoin = mode === 'welcome_channel';
       const enabled = getBool(isJoin ? 'welcomeEnabled' : 'farewellEnabled');
-      const useCard = getBool(isJoin ? 'welcomeSendCard' : 'farewellSendCard');
+      const outputMode = getVal(isJoin ? 'welcomeOutputMode' : 'farewellOutputMode') || 'embed';
       const msg = getVal(isJoin ? 'welcomeMessage' : 'farewellMessage');
-      status.textContent = enabled ? 'enabled' : 'disabled';
+      const iePrefix = isJoin ? 'welcomeEmbed' : 'farewellEmbed';
+      const embedVals = window.ieReadValues ? window.ieReadValues(iePrefix) : {};
+      status.textContent = enabled ? `${outputMode} · enabled` : `${outputMode} · disabled`;
       status.className = enabled ? 'text-[#10B981]' : 'text-[#71717A]';
 
-      const rendered = substituteTokens(escapeSafe(msg));
-      body.innerHTML = useCard
-        ? `<div class="rounded bg-[#101217] border border-white/[0.08] border-l-[3px] ${isJoin ? 'border-l-[#10B981]' : 'border-l-[#EF4444]'} p-3 space-y-1.5">
-             <div class="text-xs font-semibold text-[#FAFAFA]">${isJoin ? 'Member Joined' : 'Member Left'}</div>
-             <div class="text-xs text-[#D4D4D8]">${rendered}</div>
-           </div>`
-        : `<p>${rendered}</p>`;
+      const renderedMsg = substituteTokens(escapeSafe(msg));
+      if (outputMode === 'plain_text') {
+        body.innerHTML = `<p>${renderedMsg}</p>`;
+      } else if (outputMode === 'display_card') {
+        const cardColor = escapeSafe(embedVals.color || (isJoin ? '#10B981' : '#EF4444'));
+        const cardTitle = substituteTokens(escapeSafe(embedVals.title || (isJoin ? 'Welcome to {server}' : 'Member Departed')));
+        const cardDesc = substituteTokens(escapeSafe(embedVals.description || msg));
+        body.innerHTML = `
+          <div class="rounded-lg bg-[#101217] border border-white/[0.1] overflow-hidden">
+            <div class="p-3.5 space-y-1.5">
+              <div class="text-[10px] font-mono uppercase tracking-wider text-[#949BA4]">Display Card Preview (900&times;360)</div>
+              <div class="text-sm font-semibold text-[#FAFAFA]">${cardTitle}</div>
+              <div class="text-xs text-[#D4D4D8]">${cardDesc}</div>
+            </div>
+            <div class="h-1.5" style="background-color: ${cardColor};"></div>
+          </div>`;
+      } else {
+        const eColor = escapeSafe(embedVals.color || (isJoin ? '#6366F1' : '#EF4444'));
+        const eAuthor = substituteTokens(escapeSafe(embedVals.authorName || ''));
+        const eTitle = substituteTokens(escapeSafe(embedVals.title || (isJoin ? 'Member Joined' : 'Member Left')));
+        const eDesc = substituteTokens(escapeSafe(embedVals.description || msg));
+        const eFooter = substituteTokens(escapeSafe(embedVals.footerText || ''));
+        const eImage = /^https?:\/\//i.test(embedVals.imageUrl || '') ? escapeSafe(embedVals.imageUrl) : '';
+        body.innerHTML = `<div class="rounded bg-[#101217] border border-white/[0.08] p-3 space-y-1.5" style="border-left: 3px solid ${eColor};">
+             ${eAuthor ? `<div class="text-[10px] font-semibold text-[#A1A1AA]">${eAuthor}</div>` : ''}
+             <div class="text-xs font-semibold text-[#FAFAFA]">${eTitle}</div>
+             <div class="text-xs text-[#D4D4D8] whitespace-pre-wrap">${eDesc}</div>
+             ${eImage ? `<img src="${eImage}" alt="" class="w-full max-h-28 rounded object-cover mt-1.5">` : ''}
+             ${eFooter ? `<div class="text-[10px] text-[#71717A] pt-1 border-t border-white/[0.06]">${eFooter}</div>` : ''}
+           </div>`;
+      }
     } else {
       const isJoin = mode === 'welcome_dm';
       const prefix = isJoin ? 'welcomeDm' : 'farewellDm';
@@ -502,6 +572,26 @@
           ${btnHtml}
         `;
       }
+    }
+  }
+
+  async function sendTestGreeting(type) {
+    try {
+      const selName = type === 'farewell' ? 'farewellChannelId' : 'welcomeChannelId';
+      const channelId = document.querySelector(`[name="${selName}"]`)?.value || '';
+      const res = await fetch('/api/guilds/<%= guild.id %>/welcomer/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, channelId })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Could not send test greeting.', 'error');
+      } else if (window.showToast) {
+        showToast(data.message || `Test ${type} sent!`, 'success');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error sending test greeting.', 'error');
     }
   }
 
