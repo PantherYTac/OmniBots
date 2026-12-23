@@ -81,9 +81,12 @@ function dispatchHttp(app, method, reqPath, { headers = {}, body = null } = {}) 
 }
 
 async function runIsolatedSetupTests() {
+  process.env.PORT = '0';
+  process.env.RUN_BOT_WORKER = 'false';
   const { db, setupState } = require('../shared');
   await db.init();
-  const { app } = require('../dashboard/server');
+  const { app, server } = require('../dashboard/server');
+  if (server && typeof server.unref === 'function') server.unref();
   const { initAdminCredentials } = require('../dashboard/middleware/auth');
   await initAdminCredentials();
 
@@ -97,13 +100,16 @@ async function runIsolatedSetupTests() {
 
   // Verify LiteSpeed timeout protections exist in server.js, app.js, database.js, BotManager.js, auth.js, botClient.js
   const srvSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'server.js'), 'utf8');
+  const appJsSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const authSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'routes', 'auth.js'), 'utf8');
   const bcSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'middleware', 'botClient.js'), 'utf8');
   const dbSrc = fs.readFileSync(path.join(__dirname, '..', 'shared', 'database.js'), 'utf8');
   const bmSrc = fs.readFileSync(path.join(__dirname, '..', 'bot', 'BotManager.js'), 'utf8');
   assert(fs.existsSync(path.join(__dirname, '..', 'app.js')), 'Root app.js entrypoint must exist for Hostinger lsnode');
   assert(srvSrc.includes('timeoutMs = 15000') && srvSrc.includes('504'), 'server.js must include 15s global request timeout middleware');
-  assert(srvSrc.includes('LSNODE'), 'server.js must detect Hostinger LSNODE environment for auto-start');
+  assert(!srvSrc.includes('require.main === module'), 'server.js must NOT guard app.listen() with require.main === module');
+  assert(!appJsSrc.includes('require.main === module'), 'app.js must NOT guard startup with require.main === module');
+  assert(srvSrc.includes('app.listen(PORT, HOST'), 'server.js must call app.listen(PORT, HOST) unconditionally at top level');
   assert(authSrc.includes('AbortSignal.timeout(8000)'), 'auth.js OAuth fetches must use 8s AbortSignal.timeout');
   assert(bcSrc.includes('timeout: 8000') && bcSrc.includes('AbortSignal.timeout(8000)'), 'botClient REST calls must enforce 8s timeout');
   assert(
@@ -940,7 +946,10 @@ async function runTests() {
 
   // 7. Express Dashboard Server & Public Legal Routes
   console.log('\n[7/7] Testing Express Dashboard Server & Public Routes (/health, /privacy, /terms)...');
-  const { app } = require('../dashboard/server');
+  process.env.PORT = '0';
+  process.env.RUN_BOT_WORKER = 'false';
+  const { app, server } = require('../dashboard/server');
+  if (server && typeof server.unref === 'function') server.unref();
 
   function testRoute(targetPath) {
     return new Promise((resolve) => {
@@ -1622,8 +1631,10 @@ if (process.argv.includes('--setup-isolated')) {
       process.exit(1);
     });
 } else {
-  runTests().catch(err => {
-    console.error('\n❌ TEST FAILURE:', err);
-    process.exit(1);
-  });
+  runTests()
+    .then(() => process.exit(0))
+    .catch(err => {
+      console.error('\n❌ TEST FAILURE:', err);
+      process.exit(1);
+    });
 }

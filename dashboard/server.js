@@ -1,6 +1,9 @@
 /**
  * Hostinger Web App Node.js Entrypoint
  * Express.js Server + EJS View Engine + Master Admin Access Control
+ *
+ * Calls app.listen() synchronously and unconditionally at module load (< 1s)
+ * so Hostinger Node.js / LiteSpeed always detects the bound port immediately.
  */
 
 require('dotenv').config();
@@ -18,13 +21,16 @@ const express = require('express');
 const session = require('express-session');
 const cookieParser = require('cookie-parser');
 const cors = require('cors');
-
-const { db, setupState, instanceSettings } = require('../shared');
-const config = require('../shared/config');
 const logger = require('../shared/utils/logger');
-const { initAdminCredentials, setupGuardMiddleware } = require('./middleware/auth');
-const { withTimeout } = require('./middleware/asyncHandler');
-const DatabaseSessionStore = require('./middleware/sessionStore');
+
+// Global Process Crash-Guards: Prevent unhandled Discord API / Gateway errors from crashing web app
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled Promise Rejection safely trapped:', reason, 'CRASH_GUARD');
+});
+
+process.on('uncaughtException', (err) => {
+  logger.error('Uncaught Exception safely trapped:', err, 'CRASH_GUARD');
+});
 
 // Express App Initialization
 const app = express();
@@ -39,6 +45,28 @@ app.get('/health', (req, res) => {
     uptime: process.uptime()
   });
 });
+
+// Bind HTTP Server IMMEDIATELY and UNCONDITIONALLY (no require.main guard, no async await before listen)
+const parsedPort = parseInt(process.env.PORT, 10);
+const PORT = Number.isInteger(parsedPort) && parsedPort >= 0 ? parsedPort : 3000;
+const HOST = '0.0.0.0'; // Essential for Hostinger reverse proxy routing
+
+const server = app.listen(PORT, HOST, () => {
+  logger.success(`OmniBots Web Dashboard online and listening on ${HOST}:${PORT}`, 'HOSTINGER_DASHBOARD');
+  logger.info(`Master Admin Login Gate active at http://${HOST}:${PORT}/login`, 'HOSTINGER_DASHBOARD');
+  logger.info('Hostinger Entrypoint: dashboard/server.js bound immediately', 'HOSTINGER_DASHBOARD');
+});
+
+server.on('error', (err) => {
+  logger.error('Dashboard HTTP server error:', err, 'HOSTINGER_DASHBOARD');
+});
+
+// Load remaining dependencies & attach middleware/routes synchronously right after listen()
+const { db, setupState, instanceSettings } = require('../shared');
+const config = require('../shared/config');
+const { initAdminCredentials, setupGuardMiddleware } = require('./middleware/auth');
+const { withTimeout } = require('./middleware/asyncHandler');
+const DatabaseSessionStore = require('./middleware/sessionStore');
 
 // Synchronous Base Locals (ensures error/504 views always have theme tokens even if session/DB stalls)
 app.use((req, res, next) => {
@@ -202,76 +230,50 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Global Process Crash-Guards: Prevent unhandled Discord API / Gateway errors from crashing web app
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error('Unhandled Promise Rejection safely trapped:', reason, 'CRASH_GUARD');
-});
+// Async background bootstrap (runs strictly AFTER app.listen() so HTTP never stalls)
+let bootstrapStarted = false;
+async function runBackgroundBootstrap(options = {}) {
+  if (bootstrapStarted) return;
+  bootstrapStarted = true;
 
-process.on('uncaughtException', (err) => {
-  logger.error('Uncaught Exception safely trapped:', err, 'CRASH_GUARD');
-});
+  const shouldRunBotWorker =
+    !options.skipBotInit &&
+    process.env.RUN_BOT_WORKER !== 'false' &&
+    (process.env.APP_MODE || '').toLowerCase() !== 'dashboard';
 
-// Server Starter
-async function startDashboard(options = {}) {
   try {
-    const PORT = parseInt(process.env.PORT, 10) || 3000;
-    const HOST = '0.0.0.0'; // Essential for Hostinger reverse proxy routing
-    const shouldRunBotWorker =
-      !options.skipBotInit &&
-      process.env.RUN_BOT_WORKER !== 'false' &&
-      (process.env.APP_MODE || '').toLowerCase() !== 'dashboard';
-
-    // 1. Start Express HTTP Server FIRST so the website is immediately accessible
-    const server = app.listen(PORT, HOST, () => {
-      logger.success(`OmniBots Web Dashboard online and listening on ${HOST}:${PORT}`, 'HOSTINGER_DASHBOARD');
-      logger.info(`Master Admin Login Gate active at http://${HOST}:${PORT}/login`, 'HOSTINGER_DASHBOARD');
-      logger.info(`Hostinger Entrypoint: dashboard/server.js ready (worker=${shouldRunBotWorker})`, 'HOSTINGER_DASHBOARD');
-    });
-
-    // 2. Initialize Database & Bot Fleet asynchronously in the background
-    (async () => {
-      try {
-        await db.init();
-        await initAdminCredentials();
-        logger.success('Shared database and Master Admin initialized.', 'STARTUP');
-      } catch (dbErr) {
-        logger.error('Non-fatal error during database initialization:', dbErr, 'STARTUP');
-      }
-
-      if (shouldRunBotWorker) {
-        try {
-          const { botManager } = require('../bot/BotManager');
-          await botManager.init();
-          logger.success('BotManager fleet initialization completed.', 'STARTUP');
-        } catch (botErr) {
-          logger.error('Non-fatal error during BotManager fleet initialization:', botErr, 'STARTUP');
-        }
-      } else {
-        logger.info('Running in Dashboard-Only mode (RUN_BOT_WORKER=false); skipping in-process bot gateway startup.', 'STARTUP');
-      }
-    })();
-
-    return server;
-  } catch (err) {
-    logger.error('Failed to bind Dashboard server port', err, 'HOSTINGER_DASHBOARD');
-    throw err;
+    await db.init();
+    await initAdminCredentials();
+    logger.success('Shared database and Master Admin initialized.', 'STARTUP');
+  } catch (dbErr) {
+    logger.error('Non-fatal error during database initialization:', dbErr, 'STARTUP');
   }
-}
 
-// Auto-start if executed directly (node dashboard/server.js) or loaded by Hostinger LiteSpeed (lsnode)
-const isLiteSpeedEntry = Boolean(
-  process.env.LSNODE ||
-  process.env.PASSENGER_BASE_URI ||
-  typeof globalThis.PhusionPassenger !== 'undefined'
-);
-if (require.main === module || isLiteSpeedEntry) {
-  const runDash = process.env.RUN_DASHBOARD !== 'false';
-  if (runDash) {
-    startDashboard();
+  if (shouldRunBotWorker) {
+    try {
+      const { botManager } = require('../bot/BotManager');
+      await botManager.init();
+      logger.success('BotManager fleet initialization completed.', 'STARTUP');
+    } catch (botErr) {
+      logger.error('Non-fatal error during BotManager fleet initialization:', botErr, 'STARTUP');
+    }
   } else {
-    const { startBot } = require('../bot/index');
-    startBot();
+    logger.info('Running in Dashboard-Only mode (RUN_BOT_WORKER=false); skipping in-process bot gateway startup.', 'STARTUP');
   }
 }
 
-module.exports = { app, startDashboard };
+setImmediate(() => {
+  runBackgroundBootstrap();
+});
+
+// Kept for backward compatibility with orchestrators (does not re-bind port)
+function startDashboard(options = {}) {
+  if (!bootstrapStarted) {
+    setImmediate(() => {
+      runBackgroundBootstrap(options);
+    });
+  }
+  return server;
+}
+
+module.exports = { app, server, startDashboard, runBackgroundBootstrap };

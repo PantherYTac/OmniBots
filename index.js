@@ -5,9 +5,6 @@
  */
 
 require('dotenv').config();
-const { startDashboard } = require('./dashboard/server');
-const { startBot } = require('./bot/index');
-const { setInProcessClient } = require('./dashboard/middleware/botClient');
 const logger = require('./shared/utils/logger');
 
 const mode = (process.env.APP_MODE || 'all').toLowerCase();
@@ -18,36 +15,38 @@ const runBotWorker = process.env.RUN_BOT_WORKER !== undefined
   ? process.env.RUN_BOT_WORKER.toLowerCase() !== 'false'
   : (mode === 'all' || mode === 'bot');
 
-(async () => {
-  logger.info(
-    `Starting OmniBots [DASHBOARD=${runDashboard}, BOT_WORKER=${runBotWorker}]...`,
-    'ORCHESTRATOR'
-  );
+logger.info(
+  `Starting OmniBots [DASHBOARD=${runDashboard}, BOT_WORKER=${runBotWorker}]...`,
+  'ORCHESTRATOR'
+);
 
-  try {
-    if (!runDashboard && !runBotWorker) {
-      logger.error('Both RUN_DASHBOARD and RUN_BOT_WORKER are disabled. Nothing to run.', null, 'ORCHESTRATOR');
-      process.exit(1);
-    }
+if (!runDashboard && !runBotWorker) {
+  logger.error('Both RUN_DASHBOARD and RUN_BOT_WORKER are disabled. Nothing to run.', null, 'ORCHESTRATOR');
+  process.exit(1);
+}
 
-    if (runDashboard) {
-      // Bind HTTP server IMMEDIATELY before bot gateway login so LiteSpeed/reverse proxies respond instantly
-      await startDashboard({ skipBotInit: true });
-    }
+// 1. Bind HTTP server synchronously FIRST when dashboard is enabled
+let setInProcessClient = () => {};
+if (runDashboard) {
+  // Let orchestrator own startBot() below so BotManager is initialized exactly once
+  const originalRunBotWorker = process.env.RUN_BOT_WORKER;
+  process.env.RUN_BOT_WORKER = 'false';
+  require('./dashboard/server');
+  if (originalRunBotWorker === undefined) delete process.env.RUN_BOT_WORKER;
+  else process.env.RUN_BOT_WORKER = originalRunBotWorker;
+  setInProcessClient = require('./dashboard/middleware/botClient').setInProcessClient;
+}
 
-    if (runBotWorker) {
-      startBot()
-        .then((botClient) => {
-          if (botClient) setInProcessClient(botClient);
-        })
-        .catch((botErr) => {
-          logger.error('Non-fatal background bot worker startup error', botErr, 'ORCHESTRATOR');
-        });
-    }
+// 2. Start Discord Bot Worker asynchronously AFTER HTTP bind
+if (runBotWorker) {
+  const { startBot } = require('./bot/index');
+  startBot()
+    .then((botClient) => {
+      if (botClient) setInProcessClient(botClient);
+    })
+    .catch((botErr) => {
+      logger.error('Non-fatal background bot worker startup error', botErr, 'ORCHESTRATOR');
+    });
+}
 
-    logger.success('OmniBots orchestrator active and ready.', 'ORCHESTRATOR');
-  } catch (err) {
-    logger.error('Fatal crash during application startup', err, 'ORCHESTRATOR');
-    process.exit(1);
-  }
-})();
+logger.success('OmniBots orchestrator active and ready.', 'ORCHESTRATOR');
