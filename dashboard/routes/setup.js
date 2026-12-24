@@ -109,9 +109,12 @@ router.post('/api/setup/test-db', async (req, res) => {
       database = '',
       user = '',
       dbPassword = '',
-      password = ''
+      password = '',
+      ssl = false,
+      dbSsl = false
     } = req.body || {};
 
+    const sslEnabled = Boolean(ssl === true || ssl === 'true' || dbSsl === true || dbSsl === 'true');
     const result = typeof db.inspectConnection === 'function'
       ? await db.inspectConnection({
           driver,
@@ -122,7 +125,8 @@ router.post('/api/setup/test-db', async (req, res) => {
           port,
           database,
           user,
-          password: dbPassword || password
+          password: dbPassword || password,
+          ssl: sslEnabled
         })
       : await db.testConnection({
           driver,
@@ -133,7 +137,8 @@ router.post('/api/setup/test-db', async (req, res) => {
           port,
           database,
           user,
-          password: dbPassword || password
+          password: dbPassword || password,
+          ssl: sslEnabled
         });
 
     if (result.ok) {
@@ -147,6 +152,7 @@ router.post('/api/setup/test-db', async (req, res) => {
 
     return res.status(400).json({
       success: false,
+      errorCode: result.errorCode || null,
       error: result.error || 'Connection failed'
     });
   } catch (err) {
@@ -228,6 +234,8 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
     // Step 3: Configure & Initialize Storage Engine
     const dbChoice = body.dbChoice === 'external' ? 'external' : 'sqlite';
     const effectiveDriver = dbChoice === 'sqlite' ? 'sqlite' : String(body.driver || 'mysql').toLowerCase();
+    const sslEnabled = dbChoice === 'external' && Boolean(body.ssl === true || body.ssl === 'true' || body.dbSsl === true || body.dbSsl === 'true');
+    const customSqlitePath = String(body.sqlitePath || '').trim() || setupState.getDefaultSqlitePath();
 
     let databaseUrl = '';
     if (dbChoice === 'external') {
@@ -240,12 +248,14 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
         port: body.port || '',
         database: body.database || '',
         user: body.user || '',
-        password: extPassword
+        password: extPassword,
+        ssl: sslEnabled
       });
 
       if (!testRes.ok) {
         return res.status(400).json({
           success: false,
+          errorCode: testRes.errorCode || null,
           error: `Database connection failed: ${testRes.error}`
         });
       }
@@ -258,13 +268,13 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
         port: body.port || '',
         database: body.database || '',
         user: body.user || '',
-        password: extPassword
+        password: extPassword,
+        ssl: sslEnabled
       });
 
       await db.reconfigureAndInit(databaseUrl);
     } else {
-      const customSqlitePath = String(body.sqlitePath || '').trim();
-      databaseUrl = `sqlite:${customSqlitePath || setupState.getDefaultSqlitePath()}`;
+      databaseUrl = `sqlite:${customSqlitePath}`;
       await db.reconfigureAndInit(databaseUrl);
     }
 
@@ -369,7 +379,9 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       username: activeUsername,
       panelName,
       databaseUrl,
-      driver: effectiveDriver
+      driver: effectiveDriver,
+      sqlitePath: dbChoice === 'sqlite' ? customSqlitePath : '',
+      ssl: sslEnabled
     });
     markSetupCompleteInMemory(true);
 

@@ -2303,6 +2303,7 @@ router.post('/settings/discord', requireAdminAuth, async (req, res) => {
 router.post('/settings/database/test', requireAdminAuth, async (req, res) => {
   try {
     const body = req.body || {};
+    const sslEnabled = Boolean(body.ssl === true || body.ssl === 'true' || body.dbSsl === true || body.dbSsl === 'true');
     const result = await db.testConnection({
       driver: body.driver || 'sqlite',
       connectionMode: body.connectionMode || 'fields',
@@ -2312,13 +2313,14 @@ router.post('/settings/database/test', requireAdminAuth, async (req, res) => {
       database: body.database || '',
       user: body.user || '',
       password: body.dbPassword !== undefined ? body.dbPassword : (body.password || ''),
-      sqlitePath: body.sqlitePath || ''
+      sqlitePath: body.sqlitePath || '',
+      ssl: sslEnabled
     });
 
     if (result.ok) {
       return res.json({ success: true, driver: result.driver, message: result.message || 'Connection verified.' });
     }
-    return res.status(400).json({ success: false, error: result.error || 'Database connection failed.' });
+    return res.status(400).json({ success: false, errorCode: result.errorCode || null, error: result.error || 'Database connection failed.' });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || 'Error testing database connection.' });
   }
@@ -2329,6 +2331,7 @@ router.post('/settings/database', requireAdminAuth, async (req, res) => {
     const body = req.body || {};
     const driver = String(body.driver || 'sqlite').toLowerCase();
     const sqlitePath = String(body.sqlitePath || '').trim() || setupState.getDefaultSqlitePath();
+    const sslEnabled = driver !== 'sqlite' && Boolean(body.ssl === true || body.ssl === 'true' || body.dbSsl === true || body.dbSsl === 'true');
 
     const testRes = await db.testConnection({
       driver,
@@ -2339,11 +2342,12 @@ router.post('/settings/database', requireAdminAuth, async (req, res) => {
       database: body.database || '',
       user: body.user || '',
       password: body.dbPassword !== undefined ? body.dbPassword : (body.password || ''),
-      sqlitePath
+      sqlitePath,
+      ssl: sslEnabled
     });
 
     if (!testRes.ok) {
-      return res.status(400).json({ success: false, error: `Connection check failed: ${testRes.error}` });
+      return res.status(400).json({ success: false, errorCode: testRes.errorCode || null, error: `Connection check failed: ${testRes.error}` });
     }
 
     const dbUrl = driver === 'sqlite'
@@ -2356,7 +2360,8 @@ router.post('/settings/database', requireAdminAuth, async (req, res) => {
           port: body.port || '',
           database: body.database || '',
           user: body.user || '',
-          password: body.dbPassword !== undefined ? body.dbPassword : (body.password || '')
+          password: body.dbPassword !== undefined ? body.dbPassword : (body.password || ''),
+          ssl: sslEnabled
         });
 
     await db.reconfigureAndInit(dbUrl);
@@ -2368,11 +2373,12 @@ router.post('/settings/database', requireAdminAuth, async (req, res) => {
       database: {
         driver,
         sqlitePath: driver === 'sqlite' ? sqlitePath : null,
+        ssl: sslEnabled,
         urlEncrypted: encrypt(dbUrl)
       }
     });
 
-    if (!process.env.DATA_DIR) {
+    if (!process.env.PERSISTENT_DATA_DIR && !process.env.DATA_DIR) {
       instanceSettings.updateDotEnv({ DATABASE_URL: dbUrl });
     }
 

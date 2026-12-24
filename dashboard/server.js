@@ -54,10 +54,19 @@ app.get('/ping', (req, res) => {
   });
 });
 
+let getDbHealthSnapshot = () => ({
+  driver: 'initializing',
+  ready: false,
+  unavailable: false,
+  error: null
+});
+
 app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.status(200).json({
     status: 'ok',
-    uptime: process.uptime()
+    uptime: process.uptime(),
+    db: getDbHealthSnapshot()
   });
 });
 
@@ -78,6 +87,19 @@ server.on('error', (err) => {
 
 // Load remaining dependencies & attach middleware/routes synchronously right after listen()
 const { db, setupState, instanceSettings } = require('../shared');
+getDbHealthSnapshot = () => {
+  try {
+    if (typeof db.getHealthInfo === 'function') return db.getHealthInfo();
+    return {
+      driver: db.getDriver(),
+      ready: !db.isUnavailable(),
+      unavailable: db.isUnavailable(),
+      error: db.getLastError() ? { code: 'DB_UNAVAILABLE', message: db.getLastError() } : null
+    };
+  } catch (err) {
+    return { driver: 'unknown', ready: false, unavailable: true, error: { code: 'HEALTH_ERR', message: err.message } };
+  }
+};
 const config = require('../shared/config');
 const { initAdminCredentials, setupGuardMiddleware } = require('./middleware/auth');
 const { withTimeout } = require('./middleware/asyncHandler');

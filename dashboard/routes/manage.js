@@ -125,6 +125,7 @@ router.get('/settings', requireAdminAuth, async (req, res) => {
     setupMeta,
     instanceInfo,
     activeDriver: db.getDriver(),
+    dbHealth: typeof db.getHealthInfo === 'function' ? db.getHealthInfo() : { driver: db.getDriver(), ready: !db.isUnavailable(), unavailable: db.isUnavailable(), error: null },
     oauthConfig: oauth,
     defaultCallback,
     adminAccount: {

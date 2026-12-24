@@ -1,34 +1,92 @@
 /**
  * OmniBots First-Time Setup State & Persistence Engine (/shared/setupState.js)
- * Tracks initialization in /data/setup.json, builds/masks DB URLs,
+ * Tracks explicit database choice & initialization in persistent db-config.json
+ * (outside the Git build directory in production), builds/masks DB URLs,
  * and handles automatic ENV-based provisioning for Docker/PaaS deployments.
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { encrypt, decrypt, updateConfig } = require('./config');
 
 const rootDir = path.resolve(__dirname, '..');
 
-function getSetupDataDir() {
-  const dir = process.env.DATA_DIR || path.join(rootDir, 'data');
-  if (!fs.existsSync(dir)) {
-    try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+/**
+ * Resolve persistent data directory strictly OUTSIDE the Git build directory on hosted deployments.
+ * Priority:
+ *  1. process.env.PERSISTENT_DATA_DIR
+ *  2. process.env.DATA_DIR
+ *  3. process.env.OMNIBOTS_STATE_DIR
+ *  4. In production / Hostinger: ../persistent-data -> ~/.omnibots -> ./data
+ *  5. Local dev fallback: ./data
+ */
+function getPersistentDataDir() {
+  const candidates = [];
+
+  if (process.env.PERSISTENT_DATA_DIR && String(process.env.PERSISTENT_DATA_DIR).trim()) {
+    candidates.push(path.resolve(String(process.env.PERSISTENT_DATA_DIR).trim()));
+  } else if (process.env.DATA_DIR && String(process.env.DATA_DIR).trim()) {
+    candidates.push(path.resolve(String(process.env.DATA_DIR).trim()));
+  } else if (process.env.OMNIBOTS_STATE_DIR && String(process.env.OMNIBOTS_STATE_DIR).trim()) {
+    candidates.push(path.resolve(String(process.env.OMNIBOTS_STATE_DIR).trim()));
+  } else {
+    const isHosted =
+      process.env.NODE_ENV === 'production' ||
+      Boolean(process.env.HOME && process.env.HOME.includes('/home/u')) ||
+      rootDir.includes('/domains/');
+
+    if (isHosted) {
+      candidates.push(path.resolve(rootDir, '..', 'persistent-data'));
+      try {
+        const home = os.homedir();
+        if (home && home !== '/' && home !== rootDir) {
+          candidates.push(path.join(home, '.omnibots'));
+        }
+      } catch {}
+    }
+    candidates.push(path.join(rootDir, 'data'));
   }
-  return dir;
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK);
+      return dir;
+    } catch {}
+  }
+
+  const fallback = path.join(rootDir, 'data');
+  try {
+    if (!fs.existsSync(fallback)) fs.mkdirSync(fallback, { recursive: true });
+  } catch {}
+  return fallback;
+}
+
+function getSetupDataDir() {
+  return getPersistentDataDir();
+}
+
+function getDbConfigFilePath() {
+  return path.join(getPersistentDataDir(), 'db-config.json');
+}
+
+function getLegacySetupFilePath() {
+  return path.join(getPersistentDataDir(), 'setup.json');
 }
 
 function getSetupFilePath() {
-  return path.join(getSetupDataDir(), 'setup.json');
+  return getDbConfigFilePath();
 }
 
 function getDefaultSqlitePath() {
-  return path.join(getSetupDataDir(), 'omnibots.db');
+  return path.join(getPersistentDataDir(), 'omnibots.db');
 }
 
-function readSetupFile() {
-  const filePath = getSetupFilePath();
-  if (!fs.existsSync(filePath)) return null;
+function readJsonSafe(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
@@ -38,8 +96,23 @@ function readSetupFile() {
   }
 }
 
+function readSetupFile() {
+  const primary = readJsonSafe(getDbConfigFilePath());
+  if (primary) return primary;
+
+  const legacy = readJsonSafe(getLegacySetupFilePath());
+  if (legacy) return legacy;
+
+  // Backward compatibility if an older install stored setup.json inside repo ./data
+  const repoLegacy = path.join(rootDir, 'data', 'setup.json');
+  if (repoLegacy !== getLegacySetupFilePath() && !process.env.PERSISTENT_DATA_DIR && !process.env.DATA_DIR) {
+    return readJsonSafe(repoLegacy);
+  }
+  return null;
+}
+
 function writeSetupFile(payload) {
-  const filePath = getSetupFilePath();
+  const filePath = getDbConfigFilePath();
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -50,11 +123,27 @@ function writeSetupFile(payload) {
   return payload;
 }
 
+function normalizeSslFlag(val) {
+  return val === true || val === 'true' || val === '1' || val === 1;
+}
+
+/**
+ * Append or preserve ssl=true query flag on external SQL URIs
+ */
+function applySslToUrl(urlStr, sslEnabled) {
+  if (!urlStr || urlStr.startsWith('sqlite:') || !sslEnabled) return urlStr;
+  if (/[?&](ssl|sslmode)=/i.test(urlStr)) return urlStr;
+  const sep = urlStr.includes('?') ? '&' : '?';
+  return `${urlStr}${sep}ssl=true`;
+}
+
 /**
  * Construct a normalized database URL from wizard fields
  */
 function buildDatabaseUrl(opts = {}) {
   const driver = (opts.driver || 'sqlite').toLowerCase();
+  const sslEnabled = normalizeSslFlag(opts.ssl ?? opts.dbSsl);
+
   if (driver === 'sqlite' || driver === 'local') {
     const sqliteFile = opts.sqlitePath || getDefaultSqlitePath();
     return `sqlite:${sqliteFile}`;
@@ -62,7 +151,8 @@ function buildDatabaseUrl(opts = {}) {
 
   const mode = opts.connectionMode === 'fields' ? 'fields' : 'uri';
   if (mode === 'uri') {
-    return String(opts.connectionUri || '').trim();
+    const rawUri = String(opts.connectionUri || '').trim();
+    return applySslToUrl(rawUri, sslEnabled);
   }
 
   const host = String(opts.host || '127.0.0.1').trim();
@@ -73,7 +163,26 @@ function buildDatabaseUrl(opts = {}) {
   const password = encodeURIComponent(String(opts.password || ''));
   const scheme = driver === 'mysql' ? 'mysql' : 'postgresql';
   const auth = password ? `${user}:${password}` : user;
-  return `${scheme}://${auth}@${host}:${port}/${encodeURIComponent(database)}`;
+  const base = `${scheme}://${auth}@${host}:${port}/${encodeURIComponent(database)}`;
+  return applySslToUrl(base, sslEnabled);
+}
+
+/**
+ * Extract SSL preference from a DB URI and return a clean URI without custom ssl= query param for mysql2
+ */
+function parseSslFromUrl(urlStr) {
+  if (!urlStr || typeof urlStr !== 'string') return { url: urlStr || '', ssl: null };
+  const match = urlStr.match(/[?&](?:ssl|sslmode)=([^&]+)/i);
+  let ssl = null;
+  if (match) {
+    const val = String(match[1]).toLowerCase();
+    ssl = val === 'true' || val === '1' || val === 'require' || val === 'required' || val === 'verify-ca' || val === 'verify-full';
+  }
+  const cleanUrl = urlStr
+    .replace(/([?&])ssl=[^&]*&?/i, '$1')
+    .replace(/([?&])sslmode=[^&]*&?/i, '$1')
+    .replace(/[?&]$/, '');
+  return { url: cleanUrl, ssl };
 }
 
 /**
@@ -86,7 +195,7 @@ function maskDatabaseUrl(urlStr) {
 }
 
 /**
- * Resolve configured DATABASE_URL (ENV takes priority over setup.json)
+ * Resolve configured DATABASE_URL (ENV takes priority over db-config.json)
  */
 function getConfiguredDatabaseUrl() {
   const envUrl = (process.env.DATABASE_URL || '').trim();
@@ -100,6 +209,13 @@ function getConfiguredDatabaseUrl() {
     return `sqlite:${setup.database.sqlitePath || getDefaultSqlitePath()}`;
   }
   return '';
+}
+
+function getConfiguredDatabaseSsl() {
+  const setup = readSetupFile();
+  if (setup?.database?.ssl === true) return true;
+  if (setup?.database?.ssl === false) return false;
+  return null;
 }
 
 function hasEnvAdminOverride() {
@@ -140,22 +256,28 @@ function getPublicSetupMeta() {
     panelName: getPanelName(),
     createdBy: setup?.createdBy || null,
     completedAt: setup?.completedAt || null,
+    configFilePath: getDbConfigFilePath(),
+    persistentDataDir: getPersistentDataDir(),
     database: {
       driver: setup?.database?.driver || (envUrl ? 'external' : 'sqlite'),
       sqlitePath: setup?.database?.sqlitePath || getDefaultSqlitePath(),
+      ssl: Boolean(setup?.database?.ssl),
       maskedUrl: maskDatabaseUrl(dbUrlDisplay || `sqlite:${getDefaultSqlitePath()}`)
     }
   };
 }
 
 /**
- * Persist completed setup configuration to /data/setup.json (and optionally .env if writable)
+ * Persist completed setup configuration to persistent db-config.json (and optionally .env if writable)
  */
-function markSetupCompleted({ username, panelName = 'OmniBots', databaseUrl = '', driver = 'sqlite' }) {
+function markSetupCompleted({ username, panelName = 'OmniBots', databaseUrl = '', driver = 'sqlite', sqlitePath = '', ssl = false }) {
   const cleanPanel = (panelName || 'OmniBots').trim() || 'OmniBots';
   const cleanDriver = (driver || 'sqlite').toLowerCase();
-  const sqlitePath = getDefaultSqlitePath();
-  const effectiveUrl = cleanDriver === 'sqlite' ? `sqlite:${sqlitePath}` : databaseUrl;
+  const resolvedSqlitePath = cleanDriver === 'sqlite' ? (sqlitePath || getDefaultSqlitePath()) : null;
+  const sslBool = cleanDriver === 'sqlite' ? false : normalizeSslFlag(ssl);
+  const effectiveUrl = cleanDriver === 'sqlite'
+    ? `sqlite:${resolvedSqlitePath}`
+    : applySslToUrl(databaseUrl, sslBool);
 
   const doc = {
     setupCompleted: true,
@@ -164,7 +286,8 @@ function markSetupCompleted({ username, panelName = 'OmniBots', databaseUrl = ''
     completedAt: new Date().toISOString(),
     database: {
       driver: cleanDriver,
-      sqlitePath: cleanDriver === 'sqlite' ? sqlitePath : null,
+      sqlitePath: resolvedSqlitePath,
+      ssl: sslBool,
       urlEncrypted: effectiveUrl ? encrypt(effectiveUrl) : null
     }
   };
@@ -173,12 +296,12 @@ function markSetupCompleted({ username, panelName = 'OmniBots', databaseUrl = ''
   updateConfig({ APP_NAME: cleanPanel });
 
   // Update process environment cleanly for current runtime
-  if (effectiveUrl && !process.env.DATABASE_URL) {
+  if (effectiveUrl) {
     process.env.DATABASE_URL = effectiveUrl;
   }
 
-  // Optionally persist DATABASE_URL into .env if writable and external DB was chosen
-  if (cleanDriver !== 'sqlite' && effectiveUrl) {
+  // Optionally persist DATABASE_URL into .env if writable, not isolated in test dir, and external DB was chosen
+  if (cleanDriver !== 'sqlite' && effectiveUrl && !process.env.PERSISTENT_DATA_DIR && !process.env.DATA_DIR) {
     try {
       const envPath = path.join(rootDir, '.env');
       let envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
@@ -197,14 +320,20 @@ function markSetupCompleted({ username, panelName = 'OmniBots', databaseUrl = ''
 }
 
 module.exports = {
+  getPersistentDataDir,
   getSetupDataDir,
+  getDbConfigFilePath,
   getSetupFilePath,
   getDefaultSqlitePath,
   readSetupFile,
   writeSetupFile,
   buildDatabaseUrl,
+  parseSslFromUrl,
+  applySslToUrl,
+  normalizeSslFlag,
   maskDatabaseUrl,
   getConfiguredDatabaseUrl,
+  getConfiguredDatabaseSsl,
   hasEnvAdminOverride,
   isSetupCompletedSync,
   getPanelName,

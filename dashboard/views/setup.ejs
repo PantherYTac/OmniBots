@@ -182,15 +182,23 @@
                 class="w-full px-2.5 py-1.5 text-xs font-mono"
               >
             </div>
+
+            <label class="flex items-center gap-2 pt-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+              <input type="checkbox" id="db-ssl" class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <span>Use SSL / TLS encrypted connection (recommended for remote hosts)</span>
+            </label>
           </div>
 
           <!-- Test Connection Bar (5s Timeout) -->
-          <div class="flex items-center justify-between gap-2">
-            <button type="button" id="test-db-btn" class="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-              <i data-lucide="plug-zap" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
-              <span>Test Connection</span>
-            </button>
-            <span id="db-test-pill" class="hidden text-[11px] px-2.5 py-1 rounded font-mono"></span>
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" id="test-db-btn" class="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
+                <i data-lucide="plug-zap" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+                <span>Test Connection</span>
+              </button>
+              <span id="step1-gate-hint" class="text-[11px] text-[var(--text-muted)]">Test your chosen database before continuing.</span>
+            </div>
+            <div id="db-test-pill" class="hidden text-[11px] px-3 py-2 rounded font-mono break-words leading-relaxed"></div>
           </div>
 
           <!-- Automatic Database Config Restoration Banner -->
@@ -224,7 +232,7 @@
               <i data-lucide="check" class="w-3.5 h-3.5"></i>
               <span>Complete Setup &amp; Launch</span>
             </button>
-            <button type="button" id="step1-next-btn" onclick="goToSetupStep(2)" class="btn-primary text-xs px-4 py-2">
+            <button type="button" id="step1-next-btn" onclick="goToSetupStep(2)" disabled class="btn-primary text-xs px-4 py-2 opacity-50 cursor-not-allowed">
               <span>Master Admin Credentials</span>
               <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
             </button>
@@ -516,6 +524,26 @@
   let setupAccentPreset = 'indigo';
   let setupAccentColor = '#6366F1';
   let restoredDbState = null;
+  let dbConnectionVerified = false;
+
+  function setDbVerifiedState(verified) {
+    dbConnectionVerified = Boolean(verified);
+    const nextBtn = document.getElementById('step1-next-btn');
+    const hint = document.getElementById('step1-gate-hint');
+    if (nextBtn) {
+      nextBtn.disabled = !dbConnectionVerified;
+      nextBtn.classList.toggle('opacity-50', !dbConnectionVerified);
+      nextBtn.classList.toggle('cursor-not-allowed', !dbConnectionVerified);
+    }
+    if (hint) {
+      hint.textContent = dbConnectionVerified
+        ? 'Database verified and schema ready.'
+        : 'Test your chosen database before continuing.';
+      hint.className = dbConnectionVerified
+        ? 'text-[11px] text-[#10B981]'
+        : 'text-[11px] text-[var(--text-muted)]';
+    }
+  }
 
   function toggleFieldVisibility(inputId, iconId) {
     const inp = document.getElementById(inputId);
@@ -528,7 +556,19 @@
   }
 
   function goToSetupStep(step) {
-    currentSetupStep = Math.max(1, Math.min(3, step));
+    const targetStep = Math.max(1, Math.min(3, step));
+    if (targetStep > 1 && !dbConnectionVerified) {
+      const alertBox = document.getElementById('setup-alert');
+      if (alertBox) {
+        alertBox.className = 'mb-5 px-3 py-2.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs text-amber-400 flex items-start gap-2';
+        alertBox.innerHTML = '<i data-lucide="alert-circle" class="w-4 h-4 flex-shrink-0 mt-0.5"></i><span>Please select a database engine and click Test Connection to verify it before continuing to Step 2.</span>';
+        alertBox.classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+      }
+      currentSetupStep = 1;
+      return;
+    }
+    currentSetupStep = targetStep;
     [1, 2, 3].forEach(n => {
       const panel = document.getElementById(`wizard-step-${n}`);
       if (!panel) return;
@@ -561,10 +601,6 @@
     document.getElementById('setup-step-kicker').textContent = kickers[currentSetupStep];
     document.getElementById('setup-step-subtitle').textContent = subtitles[currentSetupStep];
     if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
-
-    if (currentSetupStep === 1 && dbChoice === 'sqlite' && !restoredDbState) {
-      runDbInspectCheck(true);
-    }
   }
 
   function syncSetupThemeControls() {
@@ -801,11 +837,22 @@
           ? 'mysql://user:password@host:3306/omnibots'
           : 'postgresql://user:password@host:5432/omnibots';
       }
+      setDbVerifiedState(false);
+      applyRestoredState({ found: false });
+      testPill.classList.add('hidden');
     }
 
     tabSqlite.addEventListener('click', () => setDbEngine('sqlite'));
     tabMysql.addEventListener('click', () => setDbEngine('mysql'));
     tabPostgres.addEventListener('click', () => setDbEngine('postgres'));
+
+    ['setup-sqlite-path', 'db-host', 'db-port', 'db-database', 'db-user', 'db-pass', 'db-uri', 'db-ssl'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', () => setDbVerifiedState(false));
+        el.addEventListener('change', () => setDbVerifiedState(false));
+      }
+    });
 
     function setConnMode(mode) {
       connectionMode = mode;
@@ -814,6 +861,7 @@
       modeFieldsBtn.className = !isUri ? 'px-2 py-1 rounded text-[11px] font-medium bg-[var(--bg-elevated)] text-[var(--text-primary)]' : 'px-2 py-1 rounded text-[11px] font-medium text-[var(--text-muted)]';
       uriWrap.classList.toggle('hidden', !isUri);
       fieldsWrap.classList.toggle('hidden', isUri);
+      setDbVerifiedState(false);
     }
 
     modeUriBtn.addEventListener('click', () => setConnMode('uri'));
@@ -831,6 +879,7 @@
         database: document.getElementById('db-database').value.trim(),
         user: document.getElementById('db-user').value.trim(),
         dbPassword: document.getElementById('db-pass').value,
+        ssl: Boolean(document.getElementById('db-ssl')?.checked),
       };
     }
 
@@ -924,18 +973,22 @@
         });
         const data = await res.json();
         if (data.success) {
-          testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-emerald-500/15 border border-emerald-500/35 text-emerald-400';
-          testPill.textContent = data.restored?.found ? 'Connected & Config Restored' : 'Connected (Schema Ready)';
+          setDbVerifiedState(true);
+          alertBox.classList.add('hidden');
+          testPill.className = 'text-[11px] px-3 py-2 rounded font-mono bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 break-words leading-relaxed';
+          testPill.textContent = data.restored?.found ? 'Connected & Config Restored — ready to continue.' : (data.message || 'Connected & schema ready.');
           applyRestoredState(data.restored || { found: false });
         } else {
-          testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400 max-w-[260px] truncate';
+          setDbVerifiedState(false);
+          testPill.className = 'text-[11px] px-3 py-2 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400 break-words leading-relaxed';
           testPill.title = data.error || 'Connection failed';
-          testPill.textContent = data.error || 'Failed';
+          testPill.textContent = data.error || 'Connection failed.';
           applyRestoredState({ found: false });
         }
       } catch (err) {
+        setDbVerifiedState(false);
         if (!silent) {
-          testPill.className = 'text-[11px] px-2.5 py-1 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400';
+          testPill.className = 'text-[11px] px-3 py-2 rounded font-mono bg-red-500/15 border border-red-500/35 text-red-400 break-words leading-relaxed';
           testPill.textContent = err.message || 'Network error';
         }
       } finally {

@@ -27,6 +27,9 @@ if (!fs.existsSync(dataDir)) {
  */
 function getPersistentStateDir() {
   const candidates = [];
+  if (process.env.PERSISTENT_DATA_DIR && String(process.env.PERSISTENT_DATA_DIR).trim()) {
+    candidates.push(path.resolve(process.env.PERSISTENT_DATA_DIR));
+  }
   if (process.env.OMNIBOTS_STATE_DIR && String(process.env.OMNIBOTS_STATE_DIR).trim()) {
     candidates.push(path.resolve(process.env.OMNIBOTS_STATE_DIR));
   }

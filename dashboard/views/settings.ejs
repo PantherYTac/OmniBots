@@ -266,8 +266,19 @@
           </h2>
           <p class="text-xs text-[var(--text-muted)] mt-0.5">Inspect active storage connection, switch drivers cleanly, or download database backups.</p>
         </div>
-        <span class="badge badge-success font-mono uppercase">Connected &middot; <%= curDriver %></span>
+        <% if (typeof dbHealth !== 'undefined' && dbHealth && dbHealth.unavailable) { %>
+          <span class="badge bg-red-500/15 border border-red-500/35 text-red-400 font-mono uppercase">Unavailable</span>
+        <% } else { %>
+          <span class="badge badge-success font-mono uppercase">Connected &middot; <%= curDriver %></span>
+        <% } %>
       </div>
+
+      <% if (typeof dbHealth !== 'undefined' && dbHealth && dbHealth.unavailable && dbHealth.error) { %>
+      <div class="p-3 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-400 space-y-1">
+        <div class="font-semibold">Database Connection Error (<%= dbHealth.error.code || 'DB_UNAVAILABLE' %>)</div>
+        <div class="font-mono text-[11px] break-words"><%= dbHealth.error.message %></div>
+      </div>
+      <% } %>
 
       <div class="p-3 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
         <div class="min-w-0 flex-1">
@@ -329,6 +340,10 @@
               <input type="password" id="s-db-pass" placeholder="Database password" class="w-full px-2.5 py-1.5 text-xs font-mono">
             </div>
           </div>
+          <label class="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+            <input type="checkbox" id="s-db-ssl" <%= setupMeta?.database?.ssl ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <span>Use SSL / TLS encrypted connection</span>
+          </label>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
@@ -523,7 +538,8 @@
       port: document.getElementById('s-db-port').value.trim(),
       database: document.getElementById('s-db-name').value.trim(),
       user: document.getElementById('s-db-user').value.trim(),
-      dbPassword: document.getElementById('s-db-pass').value
+      dbPassword: document.getElementById('s-db-pass').value,
+      ssl: Boolean(document.getElementById('s-db-ssl')?.checked)
     };
   }
 

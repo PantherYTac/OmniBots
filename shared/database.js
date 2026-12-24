@@ -21,13 +21,12 @@ let mysqlPool = null;
 let sqliteDb = null;
 let mongooseClient = null;
 
-// Multi-path persistence resolution (supports DATA_DIR env, shared/data, and root /data)
+// Single persistent data resolution outside Git build directory (shared with db-config.json & omnibots.db)
 const rootDir = path.resolve(__dirname, '..');
-const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
+const setupStateRef = require('./setupState');
+const dataDir = setupStateRef.getPersistentDataDir();
 const localStorePath = path.join(dataDir, 'store.json');
 const backupStorePath = path.join(dataDir, 'store.backup.json');
-const rootDataDir = path.join(rootDir, 'data');
-const fallbackStorePath = path.join(rootDataDir, 'store.json');
 const seedStorePath = path.join(rootDir, 'store.seed.json');
 const altSeedStorePath = path.join(dataDir, 'store.seed.json');
 
@@ -71,21 +70,17 @@ let memoryStore = {
   logConfigs: {}
 };
 
-// Ensure data directories exist
+// Ensure persistent data directory exists
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
-if (!fs.existsSync(rootDataDir)) {
-  try { fs.mkdirSync(rootDataDir, { recursive: true }); } catch {}
-}
 
-// Resilient load sequence: store.json -> fallback data/store.json -> store.backup.json -> store.seed.json
+// Resilient load sequence strictly from persistent data dir (never split-brain into shared/data)
 let loadedFromDisk = false;
-const storeCandidates = process.env.DATA_DIR
+const storeCandidates = (process.env.PERSISTENT_DATA_DIR || process.env.DATA_DIR)
   ? [localStorePath, backupStorePath]
   : [
       localStorePath,
-      fallbackStorePath,
       backupStorePath,
       altSeedStorePath,
       seedStorePath
@@ -113,27 +108,19 @@ if (!loadedFromDisk) {
 }
 
 /**
- * Persist memory store to disk atomically with redundant backup copy
+ * Persist memory store to disk atomically (used strictly when dbDriver === 'local')
  */
 function saveLocalStore() {
+  if (dbDriver !== 'local') return;
   try {
     const serialized = JSON.stringify(memoryStore, null, 2);
-    // 1. Atomic write to primary store.json
     const tempPath = `${localStorePath}.tmp`;
     fs.writeFileSync(tempPath, serialized, 'utf8');
     fs.renameSync(tempPath, localStorePath);
 
-    // 2. Rolling backup copy in dataDir
     try {
       fs.writeFileSync(backupStorePath, serialized, 'utf8');
     } catch {}
-
-    // 3. Mirror write to root /data if different directory
-    if (fallbackStorePath !== localStorePath) {
-      try {
-        fs.writeFileSync(fallbackStorePath, serialized, 'utf8');
-      } catch {}
-    }
   } catch (err) {
     logger.error('Failed to write local store.json', err, 'DATABASE');
   }
@@ -398,6 +385,35 @@ function createDefaultGuildSettings(guildId) {
  * Universal Collection CRUD Helpers (Supports SQLite, MySQL, PostgreSQL, and Local JSON Store)
  */
 let dbUnavailableReason = null;
+let lastDbError = null; // { code, message }
+
+function formatDbError(err, driver = 'database') {
+  const code = (err && err.code) ? String(err.code) : 'DB_ERROR';
+  let message = (err && err.message) ? String(err.message) : `Failed to connect to ${driver}.`;
+  if (code === 'MODULE_NOT_FOUND') {
+    message = `The optional driver package for ${driver} is not installed on this server.`;
+  } else if (code === 'ER_DBACCESS_DENIED_ERROR') {
+    message = `${message} — User does not have access to this database — check the paired username and database name in Hostinger hPanel -> Databases`;
+  } else if (code === 'ER_ACCESS_DENIED_ERROR') {
+    message = `${message} — Invalid database username or password — verify credentials in Hostinger hPanel -> Databases`;
+  }
+  return { code, message };
+}
+
+function resolveSslConfig(driver, dbUrl, explicitSsl = null) {
+  const { ssl: urlSsl } = setupStateRef.parseSslFromUrl(dbUrl || '');
+  const effective = explicitSsl === true || explicitSsl === false
+    ? explicitSsl
+    : (urlSsl !== null ? urlSsl : null);
+
+  if (effective === true) return { rejectUnauthorized: false };
+  if (effective === false) return false;
+  if (driver === 'postgres') {
+    if (!dbUrl || dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1')) return false;
+    return { rejectUnauthorized: false };
+  }
+  return undefined;
+}
 
 function createDbUnavailableError(message) {
   const err = new Error(message || 'Database temporarily unavailable.');
@@ -485,6 +501,9 @@ async function colSet(collectionName, docId, data, localMapKey = null) {
 }
 
 async function colList(collectionName, filterFn = null, localMapKey = null) {
+  if (dbDriver === 'unavailable') {
+    throw createDbUnavailableError(dbUnavailableReason);
+  }
   let items = [];
   if (dbDriver === 'postgres' && pgPool) {
     const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1', [collectionName]);
@@ -1119,23 +1138,27 @@ async function testDatabaseConnection(opts = {}) {
     return { ok: false, driver, error: 'Database connection details are required.' };
   }
 
+  const parsedUrl = setupState.parseSslFromUrl(dbUrl);
+  const explicitSsl = opts.ssl !== undefined ? setupState.normalizeSslFlag(opts.ssl) : (opts.dbSsl !== undefined ? setupState.normalizeSslFlag(opts.dbSsl) : undefined);
+
   if (driver === 'postgres' || dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
     let testPool = null;
     try {
       const { Pool } = require('pg');
       testPool = new Pool({
-        connectionString: dbUrl,
+        connectionString: parsedUrl.url,
         connectionTimeoutMillis: 5000,
         query_timeout: 5000,
         max: 5,
-        ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+        ssl: resolveSslConfig('postgres', dbUrl, explicitSsl)
       });
       const client = await testPool.connect();
       await client.query('SELECT 1');
       client.release();
       return { ok: true, driver: 'postgres', message: 'Connected successfully to PostgreSQL.' };
     } catch (err) {
-      return { ok: false, driver: 'postgres', error: err.message || 'Failed to connect to PostgreSQL.' };
+      const formatted = formatDbError(err, 'postgres');
+      return { ok: false, driver: 'postgres', errorCode: formatted.code, error: formatted.message };
     } finally {
       if (testPool) await testPool.end().catch(() => {});
     }
@@ -1145,20 +1168,20 @@ async function testDatabaseConnection(opts = {}) {
     let testPool = null;
     try {
       const mysql = require('mysql2/promise');
+      const sslCfg = resolveSslConfig('mysql', dbUrl, explicitSsl);
       testPool = mysql.createPool({
-        uri: dbUrl,
+        uri: parsedUrl.url,
         connectTimeout: 5000,
         waitForConnections: true,
         connectionLimit: 5,
-        enableKeepAlive: true
+        enableKeepAlive: true,
+        ...(sslCfg ? { ssl: sslCfg } : {})
       });
       await testPool.query('SELECT 1');
       return { ok: true, driver: 'mysql', message: 'Connected successfully to MySQL / MariaDB.' };
     } catch (err) {
-      const msg = err.code === 'MODULE_NOT_FOUND'
-        ? 'The optional mysql2 package is not installed on this server (run npm install mysql2).'
-        : (err.message || 'Failed to connect to MySQL.');
-      return { ok: false, driver: 'mysql', error: msg };
+      const formatted = formatDbError(err, 'mysql');
+      return { ok: false, driver: 'mysql', errorCode: formatted.code, error: formatted.message };
     } finally {
       if (testPool) await testPool.end().catch(() => {});
     }
@@ -1269,27 +1292,32 @@ async function inspectDatabaseConnection(opts = {}) {
       if (!dbUrl) {
         return { ok: false, driver, error: 'Database connection details are required.' };
       }
+      const parsedUrl = setupState.parseSslFromUrl(dbUrl);
+      const explicitSsl = opts.ssl !== undefined ? setupState.normalizeSslFlag(opts.ssl) : (opts.dbSsl !== undefined ? setupState.normalizeSslFlag(opts.dbSsl) : undefined);
+
       if (driver === 'postgres' || dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
         connType = 'postgres';
         const { Pool } = require('pg');
         pgPoolTmp = new Pool({
-          connectionString: dbUrl,
+          connectionString: parsedUrl.url,
           connectionTimeoutMillis: 5000,
           query_timeout: 5000,
           max: 5,
-          ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+          ssl: resolveSslConfig('postgres', dbUrl, explicitSsl)
         });
         pgClient = await pgPoolTmp.connect();
         await ensureSqlSchema('postgres', pgClient);
       } else if (driver === 'mysql' || dbUrl.startsWith('mysql://')) {
         connType = 'mysql';
         const mysql = require('mysql2/promise');
+        const sslCfg = resolveSslConfig('mysql', dbUrl, explicitSsl);
         mysqlPoolTmp = mysql.createPool({
-          uri: dbUrl,
+          uri: parsedUrl.url,
           connectTimeout: 5000,
           waitForConnections: true,
           connectionLimit: 5,
-          enableKeepAlive: true
+          enableKeepAlive: true,
+          ...(sslCfg ? { ssl: sslCfg } : {})
         });
         await ensureSqlSchema('mysql', mysqlPoolTmp);
       } else {
@@ -1437,10 +1465,8 @@ async function inspectDatabaseConnection(opts = {}) {
       }
     };
   } catch (err) {
-    const msg = err.code === 'MODULE_NOT_FOUND'
-      ? `The optional driver package for ${driver} is not installed on this server.`
-      : (err.message || `Failed to connect to ${driver}.`);
-    return { ok: false, driver: connType, error: msg };
+    const formatted = formatDbError(err, driver);
+    return { ok: false, driver: connType, errorCode: formatted.code, error: formatted.message };
   } finally {
     if (sqliteConn) try { sqliteConn.close(); } catch {}
     if (pgClient) try { pgClient.release(); } catch {}
@@ -1463,8 +1489,11 @@ async function initDatabase(overrideUrl = null) {
     const setupState = require('./setupState');
     const dbUrl = (overrideUrl || process.env.DATABASE_URL || setupState.getConfiguredDatabaseUrl() || '').trim();
     const explicitDriver = (process.env.DB_DRIVER || '').trim().toLowerCase();
-    const refuseEmptyFallback = Boolean(!overrideUrl && setupState.isSetupCompletedSync());
+    const setupDoc = setupState.readSetupFile();
+    const configuredSsl = setupState.getConfiguredDatabaseSsl();
+    const refuseEmptyFallback = Boolean(!overrideUrl && (setupState.isSetupCompletedSync() || (setupDoc && setupDoc.database && setupDoc.database.driver && setupDoc.database.driver !== 'local')));
     dbUnavailableReason = null;
+    lastDbError = null;
 
     // Close prior pools if reconfiguring live after /setup
     if (overrideUrl) {
@@ -1472,6 +1501,8 @@ async function initDatabase(overrideUrl = null) {
       if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
       if (sqliteDb) { try { sqliteDb.close(); } catch {} sqliteDb = null; }
     }
+
+    const parsedDbUrl = setupState.parseSslFromUrl(dbUrl);
 
     if (dbUrl.startsWith('mongodb://') || dbUrl.startsWith('mongodb+srv://')) {
       try {
@@ -1482,10 +1513,12 @@ async function initDatabase(overrideUrl = null) {
         logger.success('Connected successfully to MongoDB Database', 'DATABASE');
         return;
       } catch (err) {
+        const formatted = formatDbError(err, 'mongodb');
         if (refuseEmptyFallback) {
           dbDriver = 'unavailable';
-          dbUnavailableReason = err.message || 'MongoDB connection failed.';
-          logger.error('MongoDB connection failed after setup; refusing to fall back to an empty local DB.', err, 'DATABASE');
+          lastDbError = formatted;
+          dbUnavailableReason = formatted.message;
+          logger.error(`MongoDB connection failed [${formatted.code}]: ${formatted.message}; refusing to fall back to an empty local DB.`, err, 'DATABASE');
           return;
         }
         logger.error('MongoDB connection failed. Falling back to local store.', err, 'DATABASE');
@@ -1494,11 +1527,11 @@ async function initDatabase(overrideUrl = null) {
       try {
         const { Pool } = require('pg');
         pgPool = new Pool({
-          connectionString: dbUrl,
+          connectionString: parsedDbUrl.url,
           connectionTimeoutMillis: 5000,
           query_timeout: 5000,
           max: 5,
-          ssl: dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false }
+          ssl: resolveSslConfig('postgres', dbUrl, overrideUrl ? undefined : configuredSsl)
         });
         await Promise.race([
           (async () => {
@@ -1516,23 +1549,27 @@ async function initDatabase(overrideUrl = null) {
         return;
       } catch (err) {
         if (pgPool) { try { await pgPool.end(); } catch {} pgPool = null; }
+        const formatted = formatDbError(err, 'postgres');
         if (refuseEmptyFallback) {
           dbDriver = 'unavailable';
-          dbUnavailableReason = err.message || 'PostgreSQL connection failed.';
-          logger.error(`PostgreSQL connection failed (${err.message}); refusing to fall back to an empty SQLite file.`, err, 'DATABASE');
+          lastDbError = formatted;
+          dbUnavailableReason = formatted.message;
+          logger.error(`PostgreSQL connection failed [${formatted.code}]: ${formatted.message}; refusing to fall back to an empty SQLite file.`, err, 'DATABASE');
           return;
         }
-        logger.error(`PostgreSQL connection failed (${err.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
+        logger.error(`PostgreSQL connection failed (${formatted.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
       }
     } else if (dbUrl.startsWith('mysql://') || explicitDriver === 'mysql') {
       try {
         const mysql = require('mysql2/promise');
+        const sslCfg = resolveSslConfig('mysql', dbUrl, overrideUrl ? undefined : configuredSsl);
         mysqlPool = mysql.createPool(dbUrl ? {
-          uri: dbUrl,
+          uri: parsedDbUrl.url,
           connectTimeout: 5000,
           waitForConnections: true,
           connectionLimit: 5,
-          enableKeepAlive: true
+          enableKeepAlive: true,
+          ...(sslCfg ? { ssl: sslCfg } : {})
         } : {
           host: process.env.MYSQL_HOST || '127.0.0.1',
           port: parseInt(process.env.MYSQL_PORT || '3306', 10),
@@ -1542,7 +1579,8 @@ async function initDatabase(overrideUrl = null) {
           connectTimeout: 5000,
           waitForConnections: true,
           connectionLimit: 5,
-          enableKeepAlive: true
+          enableKeepAlive: true,
+          ...(sslCfg ? { ssl: sslCfg } : {})
         });
         await Promise.race([
           ensureSqlSchema('mysql', mysqlPool),
@@ -1553,17 +1591,19 @@ async function initDatabase(overrideUrl = null) {
         return;
       } catch (err) {
         if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
+        const formatted = formatDbError(err, 'mysql');
         if (refuseEmptyFallback) {
           dbDriver = 'unavailable';
-          dbUnavailableReason = err.message || 'MySQL connection failed.';
-          logger.error(`MySQL connection failed (${err.message}); refusing to fall back to an empty SQLite file.`, err, 'DATABASE');
+          lastDbError = formatted;
+          dbUnavailableReason = formatted.message;
+          logger.error(`MySQL connection failed [${formatted.code}]: ${formatted.message}; refusing to fall back to an empty SQLite file.`, err, 'DATABASE');
           return;
         }
-        logger.error(`MySQL connection failed (${err.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
+        logger.error(`MySQL connection failed (${formatted.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
       }
     }
 
-    // Default Zero-Config Database: Local SQLite (./data/omnibots.db)
+    // Default Zero-Config Database: Local SQLite in persistent data dir
     if (explicitDriver !== 'local') {
       try {
         const { DatabaseSync } = require('node:sqlite');
@@ -1579,7 +1619,15 @@ async function initDatabase(overrideUrl = null) {
         logger.success(`Connected successfully to SQLite Database (${sqlitePath})`, 'DATABASE');
         return;
       } catch (err) {
-        logger.warn(`SQLite unavailable (${err.message}). Falling back to local JSON database.`, 'DATABASE');
+        const formatted = formatDbError(err, 'sqlite');
+        if (refuseEmptyFallback) {
+          dbDriver = 'unavailable';
+          lastDbError = formatted;
+          dbUnavailableReason = formatted.message;
+          logger.error(`SQLite connection failed [${formatted.code}]: ${formatted.message}; refusing to fall back to JSON store.`, err, 'DATABASE');
+          return;
+        }
+        logger.warn(`SQLite unavailable (${formatted.message}). Falling back to local JSON database.`, 'DATABASE');
       }
     }
 
@@ -1604,6 +1652,14 @@ const db = {
   getDriver: () => dbDriver,
   isUnavailable: () => dbDriver === 'unavailable',
   getLastError: () => dbUnavailableReason,
+  getLastErrorDetail: () => lastDbError,
+  formatError: formatDbError,
+  getHealthInfo: () => ({
+    driver: dbDriver,
+    ready: dbDriver !== 'unavailable' && Boolean(sqliteDb || mysqlPool || pgPool || mongooseClient || dbDriver === 'local'),
+    unavailable: dbDriver === 'unavailable',
+    error: lastDbError
+  }),
 
   // 1. Guild Settings
   guilds: {
@@ -1671,41 +1727,23 @@ const db = {
         timestamp: Date.now(),
         ...record
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-        `, ['infractions', entry.id, entry]);
-      } else {
-        memoryStore.infractions.push(entry);
-        saveLocalStore();
-      }
+      await colSet('infractions', entry.id, entry, 'infractions');
       return entry;
     },
 
     async list(guildId, userId = null) {
-      if (dbDriver === 'postgres' && pgPool) {
-        let q = "SELECT data FROM shared_collections WHERE collection_name = 'infractions' AND data->>'guildId' = $1";
-        const params = [guildId];
-        if (userId) {
-          q += " AND data->>'userId' = $2";
-          params.push(userId);
-        }
-        q += " ORDER BY (data->>'timestamp')::bigint DESC";
-        const res = await pgPool.query(q, params);
-        return res.rows.map(r => r.data);
-      }
-      return memoryStore.infractions
-        .filter(i => i.guildId === guildId && (!userId || i.userId === userId))
-        .sort((a, b) => b.timestamp - a.timestamp);
+      const items = await colList(
+        'infractions',
+        i => i && i.guildId === guildId && (!userId || i.userId === userId),
+        'infractions'
+      );
+      return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     },
 
     async clear(guildId, userId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'infractions' AND data->>'guildId' = $1 AND data->>'userId' = $2", [guildId, userId]);
-      } else {
-        memoryStore.infractions = memoryStore.infractions.filter(i => !(i.guildId === guildId && i.userId === userId));
-        saveLocalStore();
+      const items = await this.list(guildId, userId);
+      for (const item of items) {
+        if (item?.id) await colDelete('infractions', item.id, 'infractions');
       }
       return true;
     },
@@ -1720,36 +1758,20 @@ const db = {
   stickyRoles: {
     async get(guildId, userId) {
       const key = `${guildId}_${userId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['stickyRoles', key]);
-        return res.rows.length > 0 ? res.rows[0].data.roles : [];
-      }
-      return memoryStore.stickyRoles[key] || [];
+      const doc = await colGet('stickyRoles', key, 'stickyRoles');
+      if (!doc) return [];
+      return Array.isArray(doc) ? doc : (doc.roles || []);
     },
 
     async set(guildId, userId, roles) {
       const key = `${guildId}_${userId}`;
-      const data = { guildId, userId, roles, updatedAt: Date.now() };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['stickyRoles', key, data]);
-      } else {
-        memoryStore.stickyRoles[key] = roles;
-        saveLocalStore();
-      }
+      const data = { id: key, guildId, userId, roles, updatedAt: Date.now() };
+      await colSet('stickyRoles', key, data, 'stickyRoles');
     },
 
     async remove(guildId, userId) {
       const key = `${guildId}_${userId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('DELETE FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['stickyRoles', key]);
-      } else {
-        delete memoryStore.stickyRoles[key];
-        saveLocalStore();
-      }
+      await colDelete('stickyRoles', key, 'stickyRoles');
     }
   },
 
@@ -1758,27 +1780,14 @@ const db = {
     async get(guildId, userId) {
       const key = `${guildId}_${userId}`;
       const def = { guildId, userId, xp: 0, level: 0, messages: 0, voiceMinutes: 0, lastXpEarned: 0 };
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['userLevels', key]);
-        if (res.rows.length > 0) return { ...def, ...res.rows[0].data };
-      } else if (memoryStore.userLevels[key]) {
-        return { ...def, ...memoryStore.userLevels[key] };
-      }
+      const existing = await colGet('userLevels', key, 'userLevels');
+      if (existing) return { ...def, ...existing };
       return def;
     },
 
     async save(guildId, userId, data) {
       const key = `${guildId}_${userId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['userLevels', key, data]);
-      } else {
-        memoryStore.userLevels[key] = data;
-        saveLocalStore();
-      }
+      await colSet('userLevels', key, { ...data, guildId, userId }, 'userLevels');
       return data;
     },
 
@@ -1815,16 +1824,8 @@ const db = {
     },
 
     async getLeaderboard(guildId, limit = 50) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query(`
-          SELECT data FROM shared_collections
-          WHERE collection_name = 'userLevels' AND data->>'guildId' = $1
-          ORDER BY (data->>'xp')::bigint DESC LIMIT $2
-        `, [guildId, limit]);
-        return res.rows.map(r => r.data);
-      }
-      return Object.values(memoryStore.userLevels)
-        .filter(u => u.guildId === guildId)
+      const items = await colList('userLevels', u => u && u.guildId === guildId, 'userLevels');
+      return items
         .sort((a, b) => (b.xp || 0) - (a.xp || 0))
         .slice(0, limit);
     }
@@ -1835,27 +1836,14 @@ const db = {
     async get(guildId, userId) {
       const key = `${guildId}_${userId}`;
       const def = { guildId, userId, wallet: 100, bank: 0, lastDaily: 0, dailyStreak: 0, lastWork: 0 };
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['economy', key]);
-        if (res.rows.length > 0) return { ...def, ...res.rows[0].data };
-      } else if (memoryStore.economy[key]) {
-        return { ...def, ...memoryStore.economy[key] };
-      }
+      const existing = await colGet('economy', key, 'economy');
+      if (existing) return { ...def, ...existing };
       return def;
     },
 
     async save(guildId, userId, data) {
       const key = `${guildId}_${userId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['economy', key, data]);
-      } else {
-        memoryStore.economy[key] = data;
-        saveLocalStore();
-      }
+      await colSet('economy', key, { ...data, guildId, userId }, 'economy');
       return data;
     },
 
@@ -1866,16 +1854,8 @@ const db = {
     },
 
     async getLeaderboard(guildId, limit = 50) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query(`
-          SELECT data FROM shared_collections
-          WHERE collection_name = 'economy' AND data->>'guildId' = $1
-          ORDER BY ((data->>'wallet')::bigint + (data->>'bank')::bigint) DESC LIMIT $2
-        `, [guildId, limit]);
-        return res.rows.map(r => r.data);
-      }
-      return Object.values(memoryStore.economy)
-        .filter(u => u.guildId === guildId)
+      const items = await colList('economy', u => u && u.guildId === guildId, 'economy');
+      return items
         .sort((a, b) => ((b.wallet || 0) + (b.bank || 0)) - ((a.wallet || 0) + (a.bank || 0)))
         .slice(0, limit);
     }
@@ -1884,11 +1864,7 @@ const db = {
   // 6. Shop Items
   shop: {
     async list(guildId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'shopItems' AND data->>'guildId' = $1", [guildId]);
-        return res.rows.map(r => r.data);
-      }
-      return memoryStore.shopItems.filter(i => i.guildId === guildId);
+      return colList('shopItems', i => i && i.guildId === guildId, 'shopItems');
     },
 
     async add(item) {
@@ -1897,27 +1873,14 @@ const db = {
         createdAt: Date.now(),
         ...item
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['shopItems', entry.id, entry]);
-      } else {
-        const idx = memoryStore.shopItems.findIndex(i => i.id === entry.id);
-        if (idx >= 0) memoryStore.shopItems[idx] = entry;
-        else memoryStore.shopItems.push(entry);
-        saveLocalStore();
-      }
+      await colSet('shopItems', entry.id, entry, 'shopItems');
       return entry;
     },
 
     async remove(guildId, itemId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'shopItems' AND doc_id = $1 AND data->>'guildId' = $2", [itemId, guildId]);
-      } else {
-        memoryStore.shopItems = memoryStore.shopItems.filter(i => !(i.id === itemId && i.guildId === guildId));
-        saveLocalStore();
+      const existing = await colGet('shopItems', itemId, 'shopItems');
+      if (!existing || existing.guildId === guildId) {
+        await colDelete('shopItems', itemId, 'shopItems');
       }
       return true;
     }
@@ -1951,30 +1914,20 @@ const db = {
         createdAt: ticket.createdAt || Date.now(),
         closedAt: ticket.closedAt || null
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('INSERT INTO shared_collections (collection_name, doc_id, data) VALUES ($1, $2, $3)', ['tickets', entry.id, entry]);
-      } else {
-        if (!Array.isArray(memoryStore.tickets)) memoryStore.tickets = [];
-        memoryStore.tickets.push(entry);
-        saveLocalStore();
-      }
+      await colSet('tickets', entry.id, entry, 'tickets');
       return entry;
     },
 
     async get(ticketId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND (doc_id = $2 OR data->>\'ticketId\' = $2)', ['tickets', ticketId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return (memoryStore.tickets || []).find(t => t.id === ticketId || t.ticketId === ticketId) || null;
+      const direct = await colGet('tickets', ticketId, 'tickets');
+      if (direct) return direct;
+      const all = await colList('tickets', t => t && (t.id === ticketId || t.ticketId === ticketId), 'tickets');
+      return all[0] || null;
     },
 
     async getByChannel(channelId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'tickets' AND data->>'channelId' = $1", [channelId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return (memoryStore.tickets || []).find(t => t.channelId === channelId) || null;
+      const all = await colList('tickets', t => t && t.channelId === channelId, 'tickets');
+      return all[0] || null;
     },
 
     async update(ticketId, updateData) {
@@ -1986,42 +1939,22 @@ const db = {
         htmlTranscript: updateData.htmlTranscript || updateData.transcriptHtml || current.htmlTranscript,
         transcriptHtml: updateData.htmlTranscript || updateData.transcriptHtml || current.transcriptHtml
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('UPDATE shared_collections SET data = $1 WHERE collection_name = $2 AND (doc_id = $3 OR data->>\'ticketId\' = $3)', [updated, 'tickets', ticketId]);
-      } else {
-        const idx = (memoryStore.tickets || []).findIndex(t => t.id === ticketId || t.ticketId === ticketId);
-        if (idx >= 0) memoryStore.tickets[idx] = updated;
-        saveLocalStore();
-      }
+      await colSet('tickets', updated.id || ticketId, updated, 'tickets');
       return updated;
     },
 
     async list(guildId, botId = null) {
-      if (dbDriver === 'postgres' && pgPool) {
-        let q = "SELECT data FROM shared_collections WHERE collection_name = 'tickets' AND data->>'guildId' = $1";
-        const params = [guildId];
-        if (botId) {
-          q += " AND (data->>'botId' = $2 OR data->>'botId' IS NULL)";
-          params.push(botId);
-        }
-        q += " ORDER BY (data->>'createdAt')::bigint DESC";
-        const res = await pgPool.query(q, params);
-        return res.rows.map(r => r.data);
-      }
-      return (memoryStore.tickets || [])
-        .filter(t => t.guildId === guildId && (!botId || !t.botId || t.botId === botId))
-        .sort((a, b) => b.createdAt - a.createdAt);
+      const items = await colList(
+        'tickets',
+        t => t && t.guildId === guildId && (!botId || !t.botId || t.botId === botId),
+        'tickets'
+      );
+      return items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     },
 
     async delete(ticketId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'tickets' AND (doc_id = $1 OR data->>'ticketId' = $1)", [ticketId]);
-      } else {
-        if (Array.isArray(memoryStore.tickets)) {
-          memoryStore.tickets = memoryStore.tickets.filter(t => t.id !== ticketId && t.ticketId !== ticketId);
-          saveLocalStore();
-        }
-      }
+      const existing = await this.get(ticketId);
+      await colDelete('tickets', existing?.id || ticketId, 'tickets');
       return true;
     }
   },
@@ -2029,26 +1962,15 @@ const db = {
   // 7b. Ticket Panels (Multi-Category Studio)
   ticketPanels: {
     async list(guildId, botId = null) {
-      if (dbDriver === 'postgres' && pgPool) {
-        let query = "SELECT data FROM shared_collections WHERE collection_name = 'ticketPanels' AND data->>'guildId' = $1";
-        const params = [guildId];
-        if (botId) {
-          query += " AND (data->>'botId' = $2 OR data->>'botId' IS NULL)";
-          params.push(botId);
-        }
-        const res = await pgPool.query(query, params);
-        return res.rows.map(r => r.data);
-      }
-      return Object.values(memoryStore.ticketPanels || {})
-        .filter(p => p.guildId === guildId && (!botId || !p.botId || p.botId === botId));
+      return colList(
+        'ticketPanels',
+        p => p && p.guildId === guildId && (!botId || !p.botId || p.botId === botId),
+        'ticketPanels'
+      );
     },
 
     async get(panelId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'ticketPanels' AND doc_id = $1", [panelId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.ticketPanels?.[panelId] || null;
+      return colGet('ticketPanels', panelId, 'ticketPanels');
     },
 
     async save(panelId, data) {
@@ -2080,27 +2002,12 @@ const db = {
         updatedAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('ticketPanels', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $2, updated_at = NOW()
-        `, [panelId, entry]);
-      } else {
-        if (!memoryStore.ticketPanels) memoryStore.ticketPanels = {};
-        memoryStore.ticketPanels[panelId] = entry;
-        saveLocalStore();
-      }
+      await colSet('ticketPanels', panelId, entry, 'ticketPanels');
       return entry;
     },
 
     async delete(panelId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'ticketPanels' AND doc_id = $1", [panelId]);
-      } else {
-        if (memoryStore.ticketPanels) delete memoryStore.ticketPanels[panelId];
-        saveLocalStore();
-      }
+      await colDelete('ticketPanels', panelId, 'ticketPanels');
       return true;
     }
   },
@@ -2108,19 +2015,12 @@ const db = {
   // 7c. Ticket Categories
   ticketCategories: {
     async list(guildId, botId = null) {
-      if (dbDriver === 'postgres' && pgPool) {
-        let query = "SELECT data FROM shared_collections WHERE collection_name = 'ticketCategories' AND data->>'guildId' = $1";
-        const params = [guildId];
-        if (botId) {
-          query += " AND (data->>'botId' = $2 OR data->>'botId' IS NULL)";
-          params.push(botId);
-        }
-        const res = await pgPool.query(query, params);
-        if (res.rows.length > 0) return res.rows.map(r => r.data);
-      }
-      const list = Object.values(memoryStore.ticketCategories || {})
-        .filter(c => c.guildId === guildId && (!botId || !c.botId || c.botId === botId));
-      
+      const list = await colList(
+        'ticketCategories',
+        c => c && c.guildId === guildId && (!botId || !c.botId || c.botId === botId),
+        'ticketCategories'
+      );
+
       if (list.length === 0) {
         const defaults = [
           {
@@ -2204,11 +2104,7 @@ const db = {
     },
 
     async get(categoryId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'ticketCategories' AND doc_id = $1", [categoryId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.ticketCategories?.[categoryId] || null;
+      return colGet('ticketCategories', categoryId, 'ticketCategories');
     },
 
     async save(categoryId, data) {
@@ -2237,27 +2133,12 @@ const db = {
         updatedAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('ticketCategories', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $2, updated_at = NOW()
-        `, [categoryId, entry]);
-      } else {
-        if (!memoryStore.ticketCategories) memoryStore.ticketCategories = {};
-        memoryStore.ticketCategories[categoryId] = entry;
-        saveLocalStore();
-      }
+      await colSet('ticketCategories', categoryId, entry, 'ticketCategories');
       return entry;
     },
 
     async delete(categoryId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'ticketCategories' AND doc_id = $1", [categoryId]);
-      } else {
-        if (memoryStore.ticketCategories) delete memoryStore.ticketCategories[categoryId];
-        saveLocalStore();
-      }
+      await colDelete('ticketCategories', categoryId, 'ticketCategories');
       return true;
     }
   },
@@ -2581,46 +2462,25 @@ const db = {
   // 8. Custom Commands
   customCommands: {
     async list(guildId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'customCommands' AND data->>'guildId' = $1", [guildId]);
-        return res.rows.map(r => r.data);
-      }
-      return memoryStore.customCommands.filter(c => c.guildId === guildId);
+      return colList('customCommands', c => c && c.guildId === guildId, 'customCommands');
     },
 
     async get(guildId, trigger) {
       const clean = trigger.toLowerCase().trim();
-      const list = await this.list(guildId);
-      return list.find(c => c.trigger.toLowerCase() === clean) || null;
+      return colGet('customCommands', `${guildId}_${clean}`, 'customCommands');
     },
 
     async set(guildId, trigger, response, createdBy = 'Admin') {
       const clean = trigger.toLowerCase().trim();
       const id = `${guildId}_${clean}`;
       const entry = { id, guildId, trigger: clean, response, createdBy, updatedAt: Date.now() };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['customCommands', id, entry]);
-      } else {
-        const idx = memoryStore.customCommands.findIndex(c => c.id === id);
-        if (idx >= 0) memoryStore.customCommands[idx] = entry;
-        else memoryStore.customCommands.push(entry);
-        saveLocalStore();
-      }
+      await colSet('customCommands', id, entry, 'customCommands');
       return entry;
     },
 
     async remove(guildId, trigger) {
       const id = `${guildId}_${trigger.toLowerCase().trim()}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('DELETE FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['customCommands', id]);
-      } else {
-        memoryStore.customCommands = memoryStore.customCommands.filter(c => c.id !== id);
-        saveLocalStore();
-      }
+      await colDelete('customCommands', id, 'customCommands');
       return true;
     }
   },
@@ -2636,34 +2496,19 @@ const db = {
         createdAt: Date.now(),
         ...data
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('INSERT INTO shared_collections (collection_name, doc_id, data) VALUES ($1, $2, $3)', ['suggestions', entry.id, entry]);
-      } else {
-        memoryStore.suggestions.push(entry);
-        saveLocalStore();
-      }
+      await colSet('suggestions', entry.id, entry, 'suggestions');
       return entry;
     },
 
     async get(id) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['suggestions', id]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.suggestions.find(s => s.id === id) || null;
+      return colGet('suggestions', id, 'suggestions');
     },
 
     async update(id, updateData) {
       const current = await this.get(id);
       if (!current) return null;
       const updated = { ...current, ...updateData };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('UPDATE shared_collections SET data = $1 WHERE collection_name = $2 AND doc_id = $3', [updated, 'suggestions', id]);
-      } else {
-        const idx = memoryStore.suggestions.findIndex(s => s.id === id);
-        if (idx >= 0) memoryStore.suggestions[idx] = updated;
-        saveLocalStore();
-      }
+      await colSet('suggestions', id, updated, 'suggestions');
       return updated;
     }
   },
@@ -2678,42 +2523,23 @@ const db = {
         entries: [],
         ...data
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('INSERT INTO shared_collections (collection_name, doc_id, data) VALUES ($1, $2, $3)', ['giveaways', entry.id, entry]);
-      } else {
-        memoryStore.giveaways.push(entry);
-        saveLocalStore();
-      }
+      await colSet('giveaways', entry.id, entry, 'giveaways');
       return entry;
     },
 
     async get(messageId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['giveaways', messageId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.giveaways.find(g => g.id === messageId) || null;
+      return colGet('giveaways', messageId, 'giveaways');
     },
 
     async getActive() {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'giveaways' AND (data->>'ended')::boolean = false");
-        return res.rows.map(r => r.data);
-      }
-      return memoryStore.giveaways.filter(g => !g.ended);
+      return colList('giveaways', g => g && !g.ended, 'giveaways');
     },
 
     async update(messageId, updateData) {
       const current = await this.get(messageId);
       if (!current) return null;
       const updated = { ...current, ...updateData };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('UPDATE shared_collections SET data = $1 WHERE collection_name = $2 AND doc_id = $3', [updated, 'giveaways', messageId]);
-      } else {
-        const idx = memoryStore.giveaways.findIndex(g => g.id === messageId);
-        if (idx >= 0) memoryStore.giveaways[idx] = updated;
-        saveLocalStore();
-      }
+      await colSet('giveaways', messageId, updated, 'giveaways');
       return updated;
     }
   },
@@ -2721,24 +2547,11 @@ const db = {
   // 11. Starboard Registry
   starboard: {
     async get(originalMessageId) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', ['starboard', originalMessageId]);
-        return res.rows.length > 0 ? res.rows[0].data : null;
-      }
-      return memoryStore.starboard[originalMessageId] || null;
+      return colGet('starboard', originalMessageId, 'starboard');
     },
 
     async set(originalMessageId, data) {
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data)
-          VALUES ($1, $2, $3)
-          ON CONFLICT (collection_name, doc_id) DO UPDATE SET data = $3
-        `, ['starboard', originalMessageId, data]);
-      } else {
-        memoryStore.starboard[originalMessageId] = data;
-        saveLocalStore();
-      }
+      await colSet('starboard', originalMessageId, data, 'starboard');
     }
   },
 
@@ -2753,41 +2566,25 @@ const db = {
         metadata,
         timestamp: Date.now()
       };
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('INSERT INTO shared_collections (collection_name, doc_id, data) VALUES ($1, $2, $3)', ['auditLogs', entry.id, entry]);
-      } else {
-        memoryStore.auditLogs.unshift(entry);
-        if (memoryStore.auditLogs.length > 2000) memoryStore.auditLogs.pop();
-        saveLocalStore();
-      }
+      await colSet('auditLogs', entry.id, entry, 'auditLogs');
       return entry;
     },
 
     async getRecent(guildId, limit = 20) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'auditLogs' AND data->>'guildId' = $1 ORDER BY (data->>'timestamp')::bigint DESC LIMIT $2", [guildId, limit]);
-        return res.rows.map(r => r.data);
-      }
-      return memoryStore.auditLogs
-        .filter(l => l.guildId === guildId)
+      const items = await colList('auditLogs', l => l && l.guildId === guildId, 'auditLogs');
+      return items
+        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
         .slice(0, limit);
     },
 
     async countToday(guildId, type = null) {
       const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-      if (dbDriver === 'postgres' && pgPool) {
-        let q = "SELECT COUNT(*) FROM shared_collections WHERE collection_name = 'auditLogs' AND data->>'guildId' = $1 AND (data->>'timestamp')::bigint >= $2";
-        const params = [guildId, oneDayAgo];
-        if (type) {
-          q += " AND data->>'type' = $3";
-          params.push(type);
-        }
-        const res = await pgPool.query(q, params);
-        return parseInt(res.rows[0].count, 10);
-      }
-      return memoryStore.auditLogs.filter(l => {
-        return l.guildId === guildId && l.timestamp >= oneDayAgo && (!type || l.type === type);
-      }).length;
+      const items = await colList(
+        'auditLogs',
+        l => l && l.guildId === guildId && (l.timestamp || 0) >= oneDayAgo && (!type || l.type === type),
+        'auditLogs'
+      );
+      return items.length;
     }
   },
 
@@ -2815,19 +2612,15 @@ const db = {
   // 14. Global Bot Presence Settings
   botSettings: {
     async get() {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'botSettings' AND doc_id = 'global'");
-        if (res.rows.length > 0) return { ...createDefaultBotSettings(), ...res.rows[0].data };
-      } else {
-        if (memoryStore.botSettings) return { ...createDefaultBotSettings(), ...memoryStore.botSettings };
-      }
+      const existing = await colGet('botSettings', 'global', 'botSettings');
+      if (existing) return { ...createDefaultBotSettings(), ...existing };
       const def = createDefaultBotSettings();
       await this.set(def);
       return def;
     },
 
     async set(data) {
-      const current = memoryStore.botSettings || createDefaultBotSettings();
+      const current = (await colGet('botSettings', 'global', 'botSettings')) || createDefaultBotSettings();
       const sanitized = {
         ...current,
         ...data,
@@ -2838,17 +2631,7 @@ const db = {
         updatedAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('botSettings', 'global', $1, NOW())
-          ON CONFLICT (collection_name, doc_id)
-          DO UPDATE SET data = $1, updated_at = NOW()
-        `, [sanitized]);
-      } else {
-        memoryStore.botSettings = sanitized;
-        saveLocalStore();
-      }
+      await colSet('botSettings', 'global', sanitized, 'botSettings');
       return sanitized;
     }
   },
@@ -2857,12 +2640,8 @@ const db = {
   invites: {
     async get(guildId, userId) {
       const key = `${guildId}_${userId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'invites' AND doc_id = $1", [key]);
-        if (res.rows.length > 0) return res.rows[0].data;
-      } else {
-        if (memoryStore.invites[key]) return memoryStore.invites[key];
-      }
+      const existing = await colGet('invites', key, 'invites');
+      if (existing) return existing;
       return {
         guildId,
         userId,
@@ -2888,17 +2667,7 @@ const db = {
         updatedAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('invites', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id)
-          DO UPDATE SET data = $2, updated_at = NOW()
-        `, [key, entry]);
-      } else {
-        memoryStore.invites[key] = entry;
-        saveLocalStore();
-      }
+      await colSet('invites', key, entry, 'invites');
       return entry;
     },
 
@@ -2940,27 +2709,15 @@ const db = {
         return this.save(guildId, userId, resetData);
       }
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'invites' AND data->>'guildId' = $1", [guildId]);
-      } else {
-        for (const k of Object.keys(memoryStore.invites)) {
-          if (k.startsWith(`${guildId}_`)) {
-            delete memoryStore.invites[k];
-          }
-        }
-        saveLocalStore();
+      const items = await colList('invites', item => item && item.guildId === guildId, 'invites');
+      for (const item of items) {
+        await colDelete('invites', `${guildId}_${item.userId}`, 'invites');
       }
       return true;
     },
 
     async getLeaderboard(guildId, limit = 100) {
-      let list = [];
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'invites' AND data->>'guildId' = $1", [guildId]);
-        list = res.rows.map(r => r.data);
-      } else {
-        list = Object.values(memoryStore.invites).filter(item => item && item.guildId === guildId);
-      }
+      const list = await colList('invites', item => item && item.guildId === guildId, 'invites');
 
       return list
         .map(item => {
@@ -2986,14 +2743,7 @@ const db = {
   // 16. Joined Member Attribution (Tracks who invited which member)
   inviteMembers: {
     async get(guildId, memberId) {
-      const key = `${guildId}_${memberId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'inviteMembers' AND doc_id = $1", [key]);
-        if (res.rows.length > 0) return res.rows[0].data;
-      } else {
-        if (memoryStore.inviteMembers[key]) return memoryStore.inviteMembers[key];
-      }
-      return null;
+      return colGet('inviteMembers', `${guildId}_${memberId}`, 'inviteMembers');
     },
 
     async set(guildId, memberId, data) {
@@ -3007,28 +2757,12 @@ const db = {
         joinedAt: data.joinedAt || Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('inviteMembers', $1, $2, NOW())
-          ON CONFLICT (collection_name, doc_id)
-          DO UPDATE SET data = $2, updated_at = NOW()
-        `, [key, entry]);
-      } else {
-        memoryStore.inviteMembers[key] = entry;
-        saveLocalStore();
-      }
+      await colSet('inviteMembers', key, entry, 'inviteMembers');
       return entry;
     },
 
     async remove(guildId, memberId) {
-      const key = `${guildId}_${memberId}`;
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'inviteMembers' AND doc_id = $1", [key]);
-      } else {
-        delete memoryStore.inviteMembers[key];
-        saveLocalStore();
-      }
+      await colDelete('inviteMembers', `${guildId}_${memberId}`, 'inviteMembers');
       return true;
     }
   },
@@ -3036,19 +2770,15 @@ const db = {
   // 17. Discord Verification-Compliant Legal Documents
   legalDocuments: {
     async get() {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'legalDocuments' AND doc_id = 'global'");
-        if (res.rows.length > 0) return res.rows[0].data;
-      } else {
-        if (memoryStore.legalDocuments) return memoryStore.legalDocuments;
-      }
+      const existing = await colGet('legalDocuments', 'global', 'legalDocuments');
+      if (existing) return existing;
       const def = createDefaultLegalDocuments();
       await this.set(def);
       return def;
     },
 
     async set(data) {
-      const current = (dbDriver === 'local' ? memoryStore.legalDocuments : null) || createDefaultLegalDocuments();
+      const current = (await colGet('legalDocuments', 'global', 'legalDocuments')) || createDefaultLegalDocuments();
       const contactEmail = data.contactEmail || current.contactEmail || 'support@yourdomain.com';
       const supportServerInvite = data.supportServerInvite || current.supportServerInvite || 'https://discord.gg/yourserver';
 
@@ -3066,17 +2796,7 @@ const db = {
         updatedAt: new Date().toISOString()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('legalDocuments', 'global', $1, NOW())
-          ON CONFLICT (collection_name, doc_id)
-          DO UPDATE SET data = $1, updated_at = NOW()
-        `, [entry]);
-      } else {
-        memoryStore.legalDocuments = entry;
-        saveLocalStore();
-      }
+      await colSet('legalDocuments', 'global', entry, 'legalDocuments');
       return entry;
     },
 
@@ -3105,97 +2825,47 @@ const db = {
         timestamp: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        // Levels
-        const lRes = await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'userLevels' AND (doc_id LIKE '%' || $1 OR data->>'userId' = $1)", [userId]);
-        result.levelsPurged = lRes.rowCount || 0;
+      const levels = await colList('userLevels', l => l && l.userId === userId, 'userLevels');
+      for (const l of levels) {
+        await colDelete('userLevels', `${l.guildId}_${l.userId}`, 'userLevels');
+        result.levelsPurged++;
+      }
 
-        // Economy
-        const eRes = await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'economy' AND (doc_id LIKE '%' || $1 OR data->>'userId' = $1)", [userId]);
-        result.economyPurged = eRes.rowCount || 0;
+      const ecos = await colList('economy', e => e && e.userId === userId, 'economy');
+      for (const e of ecos) {
+        await colDelete('economy', `${e.guildId}_${e.userId}`, 'economy');
+        result.economyPurged++;
+      }
 
-        // Invites
-        const iRes = await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'invites' AND (doc_id LIKE '%' || $1 OR data->>'userId' = $1)", [userId]);
-        result.invitesPurged = iRes.rowCount || 0;
+      const invs = await colList('invites', i => i && i.userId === userId, 'invites');
+      for (const i of invs) {
+        await colDelete('invites', `${i.guildId}_${i.userId}`, 'invites');
+        result.invitesPurged++;
+      }
 
-        // Member Attribution
-        const maRes = await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'inviteMembers' AND (doc_id LIKE '%' || $1 OR data->>'memberId' = $1)", [userId]);
-        result.memberAttributionPurged = maRes.rowCount || 0;
+      const invMembers = await colList('inviteMembers', m => m && m.memberId === userId, 'inviteMembers');
+      for (const m of invMembers) {
+        await colDelete('inviteMembers', `${m.guildId}_${m.memberId}`, 'inviteMembers');
+        result.memberAttributionPurged++;
+      }
 
-        // Sticky Roles
-        const sRes = await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'stickyRoles' AND (doc_id LIKE '%' || $1)", [userId]);
-        result.stickyRolesPurged = sRes.rowCount || 0;
+      const stickies = await colList('stickyRoles', s => s && !Array.isArray(s) && s.userId === userId, 'stickyRoles');
+      for (const s of stickies) {
+        await colDelete('stickyRoles', s.id || `${s.guildId}_${s.userId}`, 'stickyRoles');
+        result.stickyRolesPurged++;
+      }
 
-        // Infractions
-        const infRes = await pgPool.query("DELETE FROM shared_collections WHERE collection_name = 'infractions' AND data->>'targetId' = $1", [userId]);
-        result.infractionsPurged = infRes.rowCount || 0;
+      const infs = await colList('infractions', i => i && (i.targetId === userId || i.userId === userId), 'infractions');
+      for (const i of infs) {
+        if (i.id) await colDelete('infractions', i.id, 'infractions');
+        result.infractionsPurged++;
+      }
 
-        // Birthdays in guildSettings
-        const gRes = await pgPool.query("SELECT doc_id, data FROM shared_collections WHERE collection_name = 'guildSettings' AND data->'birthdays' ? $1", [userId]);
-        for (const row of gRes.rows) {
-          const gData = row.data;
-          if (gData.birthdays && gData.birthdays[userId]) {
-            delete gData.birthdays[userId];
-            await pgPool.query("UPDATE shared_collections SET data = $1 WHERE collection_name = 'guildSettings' AND doc_id = $2", [gData, row.doc_id]);
-            result.birthdaysPurged++;
-          }
-        }
-      } else {
-        // Local Store
-        // 1. Levels
-        for (const key of Object.keys(memoryStore.userLevels)) {
-          if (key.endsWith(`_${userId}`) || memoryStore.userLevels[key]?.userId === userId) {
-            delete memoryStore.userLevels[key];
-            result.levelsPurged++;
-          }
-        }
-
-        // 2. Economy
-        for (const key of Object.keys(memoryStore.economy)) {
-          if (key.endsWith(`_${userId}`) || memoryStore.economy[key]?.userId === userId) {
-            delete memoryStore.economy[key];
-            result.economyPurged++;
-          }
-        }
-
-        // 3. Invites
-        for (const key of Object.keys(memoryStore.invites)) {
-          if (key.endsWith(`_${userId}`) || memoryStore.invites[key]?.userId === userId) {
-            delete memoryStore.invites[key];
-            result.invitesPurged++;
-          }
-        }
-
-        // 4. Invite Members
-        for (const key of Object.keys(memoryStore.inviteMembers)) {
-          if (key.endsWith(`_${userId}`) || memoryStore.inviteMembers[key]?.memberId === userId) {
-            delete memoryStore.inviteMembers[key];
-            result.memberAttributionPurged++;
-          }
-        }
-
-        // 5. Sticky Roles
-        for (const key of Object.keys(memoryStore.stickyRoles)) {
-          if (key.endsWith(`_${userId}`)) {
-            delete memoryStore.stickyRoles[key];
-            result.stickyRolesPurged++;
-          }
-        }
-
-        // 6. Infractions
-        const beforeInf = memoryStore.infractions.length;
-        memoryStore.infractions = memoryStore.infractions.filter(inf => inf.targetId !== userId);
-        result.infractionsPurged = beforeInf - memoryStore.infractions.length;
-
-        // 7. Birthdays
-        for (const gid of Object.keys(memoryStore.guildSettings)) {
-          if (memoryStore.guildSettings[gid]?.birthdays?.[userId]) {
-            delete memoryStore.guildSettings[gid].birthdays[userId];
-            result.birthdaysPurged++;
-          }
-        }
-
-        saveLocalStore();
+      const guilds = await colList('guildSettings', g => g && g.birthdays && g.birthdays[userId], 'guildSettings');
+      for (const g of guilds) {
+        delete g.birthdays[userId];
+        await colSet('guildSettings', g.guildId, g, 'guildSettings');
+        result.birthdaysPurged++;
       }
 
       logger.info(`Completed user data purge for User ID ${userId}`, 'COMPLIANCE');
@@ -3399,7 +3069,20 @@ const db = {
     },
 
     async delete(botId) {
-      return colDelete('managedBots', botId, 'managedBots');
+      await colDelete('managedBots', botId, 'managedBots');
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          sqliteDb.prepare('DELETE FROM bots WHERE id = ?').run(botId);
+          sqliteDb.prepare('DELETE FROM bot_config WHERE bot_id = ?').run(botId);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          await pgPool.query('DELETE FROM bots WHERE id = $1', [botId]);
+          await pgPool.query('DELETE FROM bot_config WHERE bot_id = $1', [botId]);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          await mysqlPool.query('DELETE FROM bots WHERE id = ?', [botId]);
+          await mysqlPool.query('DELETE FROM bot_config WHERE bot_id = ?', [botId]);
+        }
+      } catch {}
+      return true;
     }
   },
 
@@ -3474,25 +3157,16 @@ const db = {
         createdAt: Date.now()
       };
 
-      if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query(`
-          INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
-          VALUES ('modCases', $1, $2, NOW())
-        `, [`${guildId}_${caseId}`, entry]);
-      } else {
-        memoryStore.modCases.unshift(entry);
-        saveLocalStore();
-      }
+      const docId = `${guildId}_${caseId}`;
+      entry.id = docId;
+      await colSet('modCases', docId, entry, 'modCases');
       return entry;
     },
 
     async list(guildId, limit = 100) {
-      if (dbDriver === 'postgres' && pgPool) {
-        const res = await pgPool.query("SELECT data FROM shared_collections WHERE collection_name = 'modCases' AND data->>'guildId' = $1 ORDER BY (data->>'createdAt')::bigint DESC LIMIT $2", [guildId, limit]);
-        return res.rows.map(r => r.data);
-      }
-      return (memoryStore.modCases || [])
-        .filter(c => c.guildId === guildId)
+      const items = await colList('modCases', c => c && c.guildId === guildId, 'modCases');
+      return items
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         .slice(0, limit);
     }
   },
@@ -3603,11 +3277,37 @@ const db = {
   // 23. Database Backup & Migration Utility
   backup: {
     async exportData() {
+      const data = { ...memoryStore };
+      if (dbDriver !== 'local' && dbDriver !== 'unavailable') {
+        try {
+          let rows = [];
+          if (dbDriver === 'sqlite' && sqliteDb) {
+            rows = sqliteDb.prepare('SELECT collection_name, doc_id, data FROM shared_collections').all();
+          } else if (dbDriver === 'postgres' && pgPool) {
+            const res = await pgPool.query('SELECT collection_name, doc_id, data FROM shared_collections');
+            rows = res.rows || [];
+          } else if (dbDriver === 'mysql' && mysqlPool) {
+            const [res] = await mysqlPool.query('SELECT collection_name, doc_id, data FROM shared_collections');
+            rows = res || [];
+          }
+          const exportedCollections = {};
+          for (const r of rows) {
+            const col = r.collection_name;
+            const val = safeParseJson(r.data, r.data);
+            if (!exportedCollections[col]) exportedCollections[col] = {};
+            exportedCollections[col][r.doc_id] = val;
+          }
+          for (const [col, mapObj] of Object.entries(exportedCollections)) {
+            data[col] = Array.isArray(memoryStore[col]) ? Object.values(mapObj) : mapObj;
+          }
+        } catch {}
+      }
       return {
         version: '2.0.0',
+        driver: dbDriver,
         exportedAt: new Date().toISOString(),
         timestamp: Date.now(),
-        data: { ...memoryStore }
+        data
       };
     },
 
@@ -3617,15 +3317,33 @@ const db = {
       }
       const payload = imported.data && typeof imported.data === 'object' ? imported.data : imported;
 
-      // Preserve critical collections while updating
+      let count = 0;
       for (const [key, value] of Object.entries(payload)) {
-        if (value !== undefined) {
-          memoryStore[key] = value;
+        if (value === undefined || value === null) continue;
+        memoryStore[key] = value;
+        if (dbDriver !== 'local' && dbDriver !== 'unavailable') {
+          if (Array.isArray(value)) {
+            for (const item of value) {
+              const docId = item?.id || item?.ticketId || item?.submissionId || `${key}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+              if (item && typeof item === 'object') {
+                await colSet(key, String(docId), item, key);
+              }
+            }
+          } else if (typeof value === 'object') {
+            if (key === 'botSettings' || key === 'legalDocuments' || key === 'oauthConfig' || key === 'instanceConfig') {
+              await colSet(key, 'global', value, key);
+            } else {
+              for (const [docId, docVal] of Object.entries(value)) {
+                await colSet(key, String(docId), docVal, key);
+              }
+            }
+          }
         }
+        count++;
       }
-      saveLocalStore();
+      if (dbDriver === 'local') saveLocalStore();
       logger.success('Database backup restored successfully', 'DATABASE');
-      return { success: true, count: Object.keys(payload).length };
+      return { success: true, count };
     }
   },
 
@@ -4135,6 +3853,7 @@ const db = {
     },
 
     async list(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
       let rows = [];
       try {
         if (dbDriver === 'sqlite' && sqliteDb) {
@@ -4149,13 +3868,15 @@ const db = {
           rows = (memoryStore.socialAlerts || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
         }
       } catch (err) {
-        logger.warn(`socialAlerts.list fallback (${err.message})`, 'DATABASE');
+        logger.error(`socialAlerts.list failed (${err.message})`, err, 'DATABASE');
+        if (dbDriver !== 'local') throw err;
         rows = (memoryStore.socialAlerts || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
       }
       return rows.map(r => this._normalize(r)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     },
 
     async listAllEnabled() {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
       let rows = [];
       try {
         if (dbDriver === 'sqlite' && sqliteDb) {
@@ -4170,7 +3891,8 @@ const db = {
           rows = (memoryStore.socialAlerts || []).filter(r => r.enabled !== false && r.enabled !== 0);
         }
       } catch (err) {
-        logger.warn(`socialAlerts.listAllEnabled fallback (${err.message})`, 'DATABASE');
+        logger.error(`socialAlerts.listAllEnabled failed (${err.message})`, err, 'DATABASE');
+        if (dbDriver !== 'local') throw err;
         rows = (memoryStore.socialAlerts || []).filter(r => r.enabled !== false && r.enabled !== 0);
       }
       return rows.map(r => this._normalize(r));
@@ -4346,6 +4068,7 @@ const db = {
     },
 
     async list(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
       const gid = String(guildId);
       let rows = [];
       try {
@@ -4361,7 +4084,8 @@ const db = {
           rows = Object.values(memoryStore.logConfigs?.[gid] || {});
         }
       } catch (err) {
-        logger.warn(`logConfigs.list fallback (${err.message})`, 'DATABASE');
+        logger.error(`logConfigs.list failed (${err.message})`, err, 'DATABASE');
+        if (dbDriver !== 'local') throw err;
         rows = Object.values(memoryStore.logConfigs?.[gid] || {});
       }
       return rows.map(r => this._normalize(r));
@@ -4488,6 +4212,7 @@ const db = {
     },
 
     async list(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
       let rows = [];
       try {
         if (dbDriver === 'sqlite' && sqliteDb) {
@@ -4502,7 +4227,8 @@ const db = {
           rows = (memoryStore.autoroles || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
         }
       } catch (err) {
-        logger.warn(`autoroles.list fallback (${err.message})`, 'DATABASE');
+        logger.error(`autoroles.list failed (${err.message})`, err, 'DATABASE');
+        if (dbDriver !== 'local') throw err;
         rows = (memoryStore.autoroles || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
       }
       return rows.map(r => this._normalize(r)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
