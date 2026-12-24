@@ -165,10 +165,10 @@ app.use(session({
   resave: false,
   saveUninitialized: false,
   cookie: {
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     httpOnly: true, // Mitigate XSS cookie theft
     sameSite: 'lax', // Mitigate CSRF
-    secure: 'auto' // Seamlessly adapts to HTTPS proxies and local HTTP without login redirect loops
+    secure: process.env.NODE_ENV === 'production' ? 'auto' : false, // Adapts cleanly over Hostinger HTTPS proxy & local HTTP
+    maxAge: 1000 * 60 * 60 * 24 * 7 // 7 days
   }
 }));
 

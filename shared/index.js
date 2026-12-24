@@ -10,11 +10,13 @@ const setupState = require('./setupState');
 const instanceSettings = require('./instanceSettings');
 const logger = require('./utils/logger');
 const helpers = require('./utils/helpers');
+const password = require('./utils/password');
 
 module.exports = {
   db,
   setupState,
   instanceSettings,
   logger,
-  helpers
+  helpers,
+  password
 };

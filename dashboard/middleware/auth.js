@@ -5,14 +5,8 @@
 
 const logger = require('../../shared/utils/logger');
 const { db, setupState } = require('../../shared');
+const { hashPasswordSync, verifyPassword, validatePasswordInput } = require('../../shared/utils/password');
 const { isBotInGuild } = require('./botClient');
-
-let bcrypt = null;
-try {
-  bcrypt = require('bcryptjs');
-} catch {
-  // Lazy fallback if unavailable
-}
 
 let cachedAdminHash = null;
 let configuredAdminUser = 'admin';
@@ -32,14 +26,6 @@ function resetSetupCompleteCache() {
  * and auto-complete setup in /data/setup.json if explicit ENV admin credentials exist.
  */
 async function initAdminCredentials() {
-  if (!bcrypt) {
-    try {
-      bcrypt = require('bcryptjs');
-    } catch {
-      logger.error('bcryptjs is not installed. Please run "npm install".', null, 'AUTH_INIT');
-    }
-  }
-
   configuredAdminUser = (process.env.ADMIN_USERNAME || 'admin').trim();
 
   const envHash = (process.env.ADMIN_PASSWORD_HASH || '').trim();
@@ -49,9 +35,9 @@ async function initAdminCredentials() {
   if (envHash) {
     cachedAdminHash = envHash;
     logger.success(`Master Admin authentication initialized for user "${configuredAdminUser}" using pre-planted bcrypt hash.`, 'SECURITY');
-  } else if (hasExplicitPlain && bcrypt) {
+  } else if (hasExplicitPlain) {
     logger.warn('ADMIN_PASSWORD_HASH not found. Auto-hashing fallback ADMIN_PASSWORD with bcrypt (SALT_ROUNDS = 12)...', 'SECURITY');
-    cachedAdminHash = bcrypt.hashSync(envPlaintext, 12);
+    cachedAdminHash = hashPasswordSync(envPlaintext);
   }
 
   // ENV Override auto-bootstrap into admin_users & /data/setup.json
@@ -156,60 +142,69 @@ async function setupGuardMiddleware(req, res, next) {
 }
 
 /**
- * Verify Master Admin Credentials
- * Checks database-stored admin records first, then falls back to .env
- * Uses constant-time comparison (bcrypt.compare) and enforces safe input validation (< 72 bytes)
+ * Authenticate Master Admin Credentials with structured diagnostic reason
+ * Never logs plaintext passwords or hashes. Never confuses DB errors with invalid credentials.
+ * Returns: { ok: true, username, source } | { ok: false, reason, error? }
+ */
+async function authenticateAdmin(username, password) {
+  const cleanUsername = typeof username === 'string' ? username.trim() : '';
+  if (!cleanUsername || typeof password !== 'string' || password.length === 0) {
+    return { ok: false, reason: 'EMPTY_CREDENTIALS' };
+  }
+
+  const pwCheck = validatePasswordInput(password);
+  if (!pwCheck.ok) {
+    logger.warn(`Rejected login attempt: Password exceeds 72 bytes (${pwCheck.byteLength} bytes).`, 'SECURITY');
+    return { ok: false, reason: 'PASSWORD_TOO_LONG' };
+  }
+
+  // 1. Check Database Admin Account (exact same DB & admin_users table as /setup and isSetupComplete())
+  let dbRecord = null;
+  let dbErr = null;
+  try {
+    dbRecord = await db.admin.getAdmin(cleanUsername);
+  } catch (err) {
+    dbErr = err;
+    logger.error('Admin lookup failed due to database error', err, 'SECURITY');
+  }
+
+  if (dbRecord && dbRecord.passwordHash) {
+    const matched = await verifyPassword(password, dbRecord.passwordHash);
+    if (matched) {
+      return { ok: true, username: String(dbRecord.username || cleanUsername).toLowerCase(), source: 'db' };
+    }
+    return { ok: false, reason: 'PASSWORD_MISMATCH' };
+  }
+
+  // If the configured DB errored/was unavailable and no record was found, report DB_ERROR (never falsely say wrong password!)
+  if (dbErr) {
+    return { ok: false, reason: 'DB_ERROR', error: dbErr.message || 'Database unavailable' };
+  }
+
+  // 2. Fallback to explicit ENV credentials (if configured)
+  const envUser = (configuredAdminUser || process.env.ADMIN_USERNAME || 'admin').trim();
+  if (cleanUsername.toLowerCase() === envUser.toLowerCase()) {
+    if (!cachedAdminHash) {
+      await initAdminCredentials();
+    }
+    if (cachedAdminHash) {
+      const matched = await verifyPassword(password, cachedAdminHash);
+      if (matched) {
+        return { ok: true, username: envUser.toLowerCase(), source: 'env' };
+      }
+      return { ok: false, reason: 'PASSWORD_MISMATCH' };
+    }
+  }
+
+  return { ok: false, reason: 'USER_NOT_FOUND' };
+}
+
+/**
+ * Boolean wrapper kept for backward compatibility
  */
 async function verifyAdminCredentials(username, password) {
-  if (!username || !password) return false;
-  if (typeof username !== 'string' || typeof password !== 'string') return false;
-
-  // Safe input validation: bcrypt only processes up to 72 bytes.
-  // Block inputs over 72 bytes to prevent bcrypt truncation vulnerabilities.
-  const byteLength = Buffer.byteLength(password, 'utf8');
-  if (byteLength > 72) {
-    logger.warn(`Rejected login attempt: Password exceeds 72 bytes (${byteLength} bytes).`, 'SECURITY');
-    return false;
-  }
-
-  if (!bcrypt) {
-    try {
-      bcrypt = require('bcryptjs');
-    } catch {
-      logger.error('bcryptjs is unavailable.', null, 'SECURITY');
-      return false;
-    }
-  }
-
-  // 1. Check Database Admin Account
-  try {
-    const adminRecord = await db.admin.getAdmin(username);
-    if (adminRecord && adminRecord.passwordHash) {
-      return await bcrypt.compare(password, adminRecord.passwordHash);
-    }
-  } catch (err) {
-    logger.error('Error fetching admin record from database', err, 'SECURITY');
-  }
-
-  // 2. Fallback to Environment Variables check
-  if (username.trim().toLowerCase() !== configuredAdminUser.toLowerCase()) {
-    return false;
-  }
-
-  if (!cachedAdminHash) {
-    initAdminCredentials();
-  }
-
-  if (cachedAdminHash) {
-    try {
-      return await bcrypt.compare(password, cachedAdminHash);
-    } catch (err) {
-      logger.error('Error during bcrypt password verification', err, 'SECURITY');
-      return false;
-    }
-  }
-
-  return false;
+  const result = await authenticateAdmin(username, password);
+  return Boolean(result.ok);
 }
 
 /**
@@ -279,6 +274,7 @@ module.exports = {
   markSetupCompleteInMemory,
   resetSetupCompleteCache,
   setupGuardMiddleware,
+  authenticateAdmin,
   verifyAdminCredentials,
   requireAdminAuth,
   canManageGuild

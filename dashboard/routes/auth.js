@@ -10,7 +10,7 @@ const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const { db, setupState } = require('../../shared');
-const { verifyAdminCredentials, requireAdminAuth, isSetupComplete } = require('../middleware/auth');
+const { authenticateAdmin, requireAdminAuth, isSetupComplete } = require('../middleware/auth');
 const logger = require('../../shared/utils/logger');
 
 const DISCORD_API_ENDPOINT = 'https://discord.com/api/v10';
@@ -56,55 +56,79 @@ router.get('/login', async (req, res) => {
   });
 });
 
-// 2. POST /login — Authenticate against admin_users table
-router.post('/login', loginRateLimiter, async (req, res) => {
-  const oauth = await db.oauthConfig.get().catch(() => ({}));
-  const renderErr = (status, error) => res.status(status).render('login', {
-    error,
-    notice: null,
-    oauthConfigured: Boolean(oauth.isConfigured),
-    discordLoginEnabled: Boolean(oauth.isConfigured && oauth.linkedDiscordId)
-  });
+// 2. POST /login & POST /api/auth/login — Authenticate against admin_users table
+async function handleCredentialLogin(req, res, isJson = false) {
+  const oauth = isJson ? {} : await db.oauthConfig.get().catch(() => ({}));
+  const respondErr = (status, error, reason = null) => {
+    if (isJson) {
+      return res.status(status).json({ success: false, error, ...(reason ? { reason } : {}) });
+    }
+    return res.status(status).render('login', {
+      error,
+      notice: null,
+      oauthConfigured: Boolean(oauth.isConfigured),
+      discordLoginEnabled: Boolean(oauth.isConfigured && oauth.linkedDiscordId)
+    });
+  };
 
-  const username = (req.body.username || '').trim();
-  const password = req.body.password || '';
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
 
   if (!username || !password) {
-    return renderErr(400, 'Both username and password are required.');
+    return respondErr(400, 'Both username and password are required.', 'EMPTY_CREDENTIALS');
   }
 
   if (Buffer.byteLength(password, 'utf8') > 72) {
-    return renderErr(400, 'Password exceeds maximum allowable security limit of 72 bytes.');
+    return respondErr(400, 'Password exceeds maximum allowable security limit of 72 bytes.', 'PASSWORD_TOO_LONG');
   }
 
-  const isValid = await verifyAdminCredentials(username, password);
-  if (!isValid) {
-    logger.warn(`Failed login attempt for username "${username}" from IP ${req.ip}`, 'SECURITY');
-    return renderErr(401, 'Invalid username or password.');
+  const authResult = await authenticateAdmin(username, password);
+  if (!authResult.ok) {
+    logger.warn(
+      `Failed login attempt for username "${username}" (reason=${authResult.reason}${authResult.error ? `: ${authResult.error}` : ''}) from IP ${req.ip}`,
+      'SECURITY'
+    );
+    if (authResult.reason === 'DB_ERROR') {
+      return respondErr(503, 'Database temporarily unavailable, please retry.', 'DB_ERROR');
+    }
+    return respondErr(401, 'Invalid username or password.', authResult.reason);
   }
 
-  await db.admin.updateLastLogin(username);
-  logger.success(`Admin authenticated: "${username}" from IP ${req.ip}`, 'SECURITY');
+  const canonicalUsername = authResult.username || username.toLowerCase();
+  db.admin.updateLastLogin(canonicalUsername).catch(() => {});
+  logger.success(`Admin authenticated: "${canonicalUsername}" (source=${authResult.source}) from IP ${req.ip}`, 'SECURITY');
 
-  const returnTo = req.session.returnTo || '/dashboard';
+  const returnTo = req.session?.returnTo || '/dashboard';
 
   req.session.regenerate((err) => {
     if (err) {
       logger.error('Failed to regenerate session ID', err, 'SECURITY');
-      return renderErr(500, 'Session initialization error. Please try again.');
+      return respondErr(500, 'Session initialization error. Please try again.', 'SESSION_ERROR');
     }
 
     req.session.isAdmin = true;
-    req.session.username = username.toLowerCase();
+    req.session.username = canonicalUsername;
     req.session.user = {
       id: 'master_admin',
-      username: username.toLowerCase(),
+      username: canonicalUsername,
       global_name: username
     };
 
-    return res.redirect(returnTo);
+    req.session.save((saveErr) => {
+      if (saveErr) {
+        logger.error('Failed to persist session after login', saveErr, 'SECURITY');
+        return respondErr(500, 'Could not persist session. Please retry.', 'SESSION_SAVE_ERROR');
+      }
+      if (isJson) {
+        return res.json({ success: true, username: canonicalUsername, redirectUrl: returnTo });
+      }
+      return res.redirect(returnTo);
+    });
   });
-});
+}
+
+router.post('/login', loginRateLimiter, (req, res) => handleCredentialLogin(req, res, false));
+router.post('/api/auth/login', loginRateLimiter, (req, res) => handleCredentialLogin(req, res, true));
 
 // 3. POST & GET /logout
 const handleLogout = (req, res) => {
@@ -315,7 +339,7 @@ router.get('/auth/discord/callback', async (req, res) => {
           global_name: discordUser.global_name || discordUser.username,
           avatar: discordUser.avatar
         };
-        return res.redirect('/dashboard');
+        return req.session.save(() => res.redirect('/dashboard'));
       });
     }
 

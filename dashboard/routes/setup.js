@@ -6,10 +6,10 @@
 const express = require('express');
 const router = express.Router();
 const rateLimit = require('express-rate-limit');
-const bcrypt = require('bcryptjs');
 const { REST, Routes } = require('discord.js');
 const { db, setupState, instanceSettings } = require('../../shared');
 const { encrypt } = require('../../shared/config');
+const { hashPassword } = require('../../shared/utils/password');
 const { isSetupComplete, markSetupCompleteInMemory } = require('../middleware/auth');
 const logger = require('../../shared/utils/logger');
 
@@ -284,8 +284,8 @@ router.post('/api/setup/complete', setupRateLimiter, async (req, res) => {
       }
       activeUsername = username || 'admin';
     } else {
-      // Hash Admin Password & Insert into admin_users
-      const passwordHash = await bcrypt.hash(password, 12);
+      // Hash Admin Password via shared hashing utility & Insert into admin_users
+      const passwordHash = await hashPassword(password);
       await db.admin.createAdmin(username, passwordHash, panelName);
       activeUsername = username;
     }

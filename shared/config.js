@@ -5,12 +5,14 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
 // Resolve /data directory at project root or custom DATA_DIR
 const rootDir = path.resolve(__dirname, '..');
-const dataDir = process.env.DATA_DIR || path.join(rootDir, 'data');
+const hasExplicitDataDir = Boolean(process.env.DATA_DIR && String(process.env.DATA_DIR).trim());
+const dataDir = hasExplicitDataDir ? path.resolve(process.env.DATA_DIR) : path.join(rootDir, 'data');
 const configFilePath = path.join(dataDir, 'config.json');
 const fallbackConfigPath = path.join(rootDir, 'shared', 'data', 'config.json');
 
@@ -19,10 +21,44 @@ if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
+/**
+ * Resolve a persistent state directory OUTSIDE the Git build folder (unless DATA_DIR is explicitly set)
+ * so Hostinger/Git redeploys never wipe SESSION_SECRET or persistent sessions.
+ */
+function getPersistentStateDir() {
+  const candidates = [];
+  if (process.env.OMNIBOTS_STATE_DIR && String(process.env.OMNIBOTS_STATE_DIR).trim()) {
+    candidates.push(path.resolve(process.env.OMNIBOTS_STATE_DIR));
+  }
+  if (hasExplicitDataDir) {
+    candidates.push(dataDir);
+  } else {
+    try {
+      const home = os.homedir();
+      if (home && home !== '/' && home !== rootDir) {
+        candidates.push(path.join(home, '.omnibots'));
+      }
+    } catch {}
+    candidates.push(dataDir);
+  }
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK);
+      return dir;
+    } catch {}
+  }
+  return dataDir;
+}
+
+const persistentStateDir = getPersistentStateDir();
+const persistentSecretsPath = path.join(persistentStateDir, 'secrets.json');
+
 let cachedConfig = null;
 
 /**
- * Initialize or load runtime config from /data/config.json
+ * Initialize or load runtime config from /data/config.json and persistent state directory
  */
 function loadOrCreateConfig() {
   if (cachedConfig) return cachedConfig;
@@ -30,38 +66,63 @@ function loadOrCreateConfig() {
   let loaded = {};
   if (fs.existsSync(configFilePath)) {
     try {
-      const raw = fs.readFileSync(configFilePath, 'utf8');
-      loaded = JSON.parse(raw);
+      loaded = JSON.parse(fs.readFileSync(configFilePath, 'utf8')) || {};
     } catch {
       loaded = {};
     }
   } else if (fs.existsSync(fallbackConfigPath)) {
     try {
-      const raw = fs.readFileSync(fallbackConfigPath, 'utf8');
-      loaded = JSON.parse(raw);
+      loaded = JSON.parse(fs.readFileSync(fallbackConfigPath, 'utf8')) || {};
     } catch {
       loaded = {};
     }
   }
 
-  // Environment variables always take precedence for reproducible deployments
-  if (process.env.SESSION_SECRET) {
-    loaded.SESSION_SECRET = process.env.SESSION_SECRET;
-  }
-  if (process.env.ENCRYPTION_KEY) {
-    loaded.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
+  // Load persistent secrets stored outside the Git build directory if config.json was wiped
+  let extSecrets = {};
+  if (fs.existsSync(persistentSecretsPath)) {
+    try {
+      extSecrets = JSON.parse(fs.readFileSync(persistentSecretsPath, 'utf8')) || {};
+    } catch {
+      extSecrets = {};
+    }
   }
 
-  // Generate cryptographic keys if absent
   let needsSave = false;
+  let needsExtSave = false;
+
+  // Environment variables always take precedence for reproducible deployments
+  if (process.env.SESSION_SECRET && String(process.env.SESSION_SECRET).trim()) {
+    loaded.SESSION_SECRET = String(process.env.SESSION_SECRET).trim();
+  } else if (!loaded.SESSION_SECRET && extSecrets.SESSION_SECRET) {
+    loaded.SESSION_SECRET = extSecrets.SESSION_SECRET;
+    needsSave = true;
+  }
+
+  if (process.env.ENCRYPTION_KEY && String(process.env.ENCRYPTION_KEY).trim()) {
+    loaded.ENCRYPTION_KEY = String(process.env.ENCRYPTION_KEY).trim();
+  } else if (!loaded.ENCRYPTION_KEY && extSecrets.ENCRYPTION_KEY) {
+    loaded.ENCRYPTION_KEY = extSecrets.ENCRYPTION_KEY;
+    needsSave = true;
+  }
+
+  // Generate cryptographic keys once if truly absent everywhere
   if (!loaded.SESSION_SECRET) {
     loaded.SESSION_SECRET = crypto.randomBytes(32).toString('hex');
     needsSave = true;
+    needsExtSave = true;
+  } else if (extSecrets.SESSION_SECRET !== loaded.SESSION_SECRET && !process.env.SESSION_SECRET) {
+    needsExtSave = true;
   }
+
   if (!loaded.ENCRYPTION_KEY) {
     loaded.ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
     needsSave = true;
+    needsExtSave = true;
+  } else if (extSecrets.ENCRYPTION_KEY !== loaded.ENCRYPTION_KEY && !process.env.ENCRYPTION_KEY) {
+    needsExtSave = true;
   }
+
   if (!loaded.PORT) {
     loaded.PORT = parseInt(process.env.PORT, 10) || 3000;
   }
@@ -77,6 +138,20 @@ function loadOrCreateConfig() {
       fs.writeFileSync(path.join(dataDir, 'config.backup.json'), JSON.stringify(loaded, null, 2), 'utf8');
     } catch (err) {
       console.error('[CONFIG] Warning: Could not persist /data/config.json:', err.message);
+    }
+  }
+
+  if (needsExtSave || (!hasExplicitDataDir && !fs.existsSync(persistentSecretsPath))) {
+    try {
+      const secretsPayload = {
+        SESSION_SECRET: loaded.SESSION_SECRET,
+        ENCRYPTION_KEY: loaded.ENCRYPTION_KEY
+      };
+      const tmpPath = `${persistentSecretsPath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(secretsPayload, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, persistentSecretsPath);
+    } catch (err) {
+      console.error('[CONFIG] Warning: Could not persist external secrets.json:', err.message);
     }
   }
 
@@ -190,6 +265,7 @@ module.exports = {
   getPremiumPriceUsd,
   getPremiumConfig,
   dataDir,
+  getPersistentStateDir,
   encrypt,
   decrypt,
   updateConfig

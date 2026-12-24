@@ -397,7 +397,29 @@ function createDefaultGuildSettings(guildId) {
 /**
  * Universal Collection CRUD Helpers (Supports SQLite, MySQL, PostgreSQL, and Local JSON Store)
  */
+let dbUnavailableReason = null;
+
+function createDbUnavailableError(message) {
+  const err = new Error(message || 'Database temporarily unavailable.');
+  err.code = 'DB_UNAVAILABLE';
+  return err;
+}
+
+async function waitForDbInit(timeoutMs = 6000) {
+  if (!initPromise) return;
+  await Promise.race([
+    initPromise.catch(() => {}),
+    new Promise((resolve) => {
+      const t = setTimeout(resolve, timeoutMs);
+      if (t.unref) t.unref();
+    })
+  ]);
+}
+
 async function colGet(collectionName, docId, localMapKey = null) {
+  if (dbDriver === 'unavailable') {
+    throw createDbUnavailableError(dbUnavailableReason);
+  }
   if (dbDriver === 'postgres' && pgPool) {
     const res = await pgPool.query('SELECT data FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', [collectionName, docId]);
     return res.rows.length > 0 ? res.rows[0].data : null;
@@ -422,6 +444,9 @@ async function colGet(collectionName, docId, localMapKey = null) {
 }
 
 async function colSet(collectionName, docId, data, localMapKey = null) {
+  if (dbDriver === 'unavailable') {
+    throw createDbUnavailableError(dbUnavailableReason);
+  }
   if (dbDriver === 'postgres' && pgPool) {
     await pgPool.query(`
       INSERT INTO shared_collections (collection_name, doc_id, data, updated_at)
@@ -479,6 +504,9 @@ async function colList(collectionName, filterFn = null, localMapKey = null) {
 }
 
 async function colDelete(collectionName, docId, localMapKey = null) {
+  if (dbDriver === 'unavailable') {
+    throw createDbUnavailableError(dbUnavailableReason);
+  }
   if (dbDriver === 'postgres' && pgPool) {
     await pgPool.query('DELETE FROM shared_collections WHERE collection_name = $1 AND doc_id = $2', [collectionName, docId]);
   } else if (dbDriver === 'mysql' && mysqlPool) {
@@ -1400,6 +1428,8 @@ async function initDatabase(overrideUrl = null) {
     const setupState = require('./setupState');
     const dbUrl = (overrideUrl || process.env.DATABASE_URL || setupState.getConfiguredDatabaseUrl() || '').trim();
     const explicitDriver = (process.env.DB_DRIVER || '').trim().toLowerCase();
+    const refuseEmptyFallback = Boolean(!overrideUrl && setupState.isSetupCompletedSync());
+    dbUnavailableReason = null;
 
     // Close prior pools if reconfiguring live after /setup
     if (overrideUrl) {
@@ -1417,6 +1447,12 @@ async function initDatabase(overrideUrl = null) {
         logger.success('Connected successfully to MongoDB Database', 'DATABASE');
         return;
       } catch (err) {
+        if (refuseEmptyFallback) {
+          dbDriver = 'unavailable';
+          dbUnavailableReason = err.message || 'MongoDB connection failed.';
+          logger.error('MongoDB connection failed after setup; refusing to fall back to an empty local DB.', err, 'DATABASE');
+          return;
+        }
         logger.error('MongoDB connection failed. Falling back to local store.', err, 'DATABASE');
       }
     } else if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
@@ -1445,6 +1481,12 @@ async function initDatabase(overrideUrl = null) {
         return;
       } catch (err) {
         if (pgPool) { try { await pgPool.end(); } catch {} pgPool = null; }
+        if (refuseEmptyFallback) {
+          dbDriver = 'unavailable';
+          dbUnavailableReason = err.message || 'PostgreSQL connection failed.';
+          logger.error(`PostgreSQL connection failed (${err.message}); refusing to fall back to an empty SQLite file.`, err, 'DATABASE');
+          return;
+        }
         logger.error(`PostgreSQL connection failed (${err.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
       }
     } else if (dbUrl.startsWith('mysql://') || explicitDriver === 'mysql') {
@@ -1476,6 +1518,12 @@ async function initDatabase(overrideUrl = null) {
         return;
       } catch (err) {
         if (mysqlPool) { try { await mysqlPool.end(); } catch {} mysqlPool = null; }
+        if (refuseEmptyFallback) {
+          dbDriver = 'unavailable';
+          dbUnavailableReason = err.message || 'MySQL connection failed.';
+          logger.error(`MySQL connection failed (${err.message}); refusing to fall back to an empty SQLite file.`, err, 'DATABASE');
+          return;
+        }
         logger.error(`MySQL connection failed (${err.message}). Falling back cleanly to local SQLite.`, err, 'DATABASE');
       }
     }
@@ -1519,6 +1567,8 @@ const db = {
   testConnection: testDatabaseConnection,
   inspectConnection: inspectDatabaseConnection,
   getDriver: () => dbDriver,
+  isUnavailable: () => dbDriver === 'unavailable',
+  getLastError: () => dbUnavailableReason,
 
   // 1. Guild Settings
   guilds: {
@@ -3186,22 +3236,27 @@ const db = {
       const cleanUsername = (username || '').trim().toLowerCase();
       if (!cleanUsername) return null;
 
+      await waitForDbInit(6000);
+      if (dbDriver === 'unavailable') {
+        throw createDbUnavailableError(dbUnavailableReason || 'Database temporarily unavailable.');
+      }
+
       if (dbDriver === 'postgres' && pgPool) {
-        const r = await pgPool.query('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE username = $1', [cleanUsername]);
+        const r = await pgPool.query('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE LOWER(username) = LOWER($1) LIMIT 1', [cleanUsername]);
         if (r.rows.length > 0) {
           const row = r.rows[0];
-          return { id: row.id, username: row.username, passwordHash: row.password_hash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
+          return { id: row.id, username: row.username, passwordHash: row.password_hash ?? row.passwordHash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
         }
       } else if (dbDriver === 'mysql' && mysqlPool) {
-        const [rows] = await mysqlPool.query('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE username = ?', [cleanUsername]);
+        const [rows] = await mysqlPool.query('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE LOWER(username) = LOWER(?) LIMIT 1', [cleanUsername]);
         if (rows && rows.length > 0) {
           const row = rows[0];
-          return { id: row.id, username: row.username, passwordHash: row.password_hash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
+          return { id: row.id, username: row.username, passwordHash: row.password_hash ?? row.passwordHash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
         }
       } else if (dbDriver === 'sqlite' && sqliteDb) {
-        const row = sqliteDb.prepare('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE username = ?').get(cleanUsername);
+        const row = sqliteDb.prepare('SELECT id, username, password_hash, panel_name, created_at, last_login FROM admin_users WHERE LOWER(username) = LOWER(?) LIMIT 1').get(cleanUsername);
         if (row) {
-          return { id: row.id, username: row.username, passwordHash: row.password_hash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
+          return { id: row.id, username: row.username, passwordHash: row.password_hash ?? row.passwordHash, panelName: row.panel_name, createdAt: Number(row.created_at), lastLogin: row.last_login ? Number(row.last_login) : null };
         }
       }
 
@@ -3215,8 +3270,8 @@ const db = {
           return { username: envUsername, passwordHash: process.env.ADMIN_PASSWORD_HASH };
         }
         if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD !== 'change_this_master_password_immediately') {
-          const bcrypt = require('bcryptjs');
-          return { username: envUsername, passwordHash: bcrypt.hashSync(process.env.ADMIN_PASSWORD, 12) };
+          const { hashPasswordSync } = require('./utils/password');
+          return { username: envUsername, passwordHash: hashPasswordSync(process.env.ADMIN_PASSWORD) };
         }
       }
 
@@ -3233,11 +3288,11 @@ const db = {
       const now = Date.now();
 
       if (dbDriver === 'postgres' && pgPool) {
-        await pgPool.query('UPDATE admin_users SET username = $1, password_hash = $2, updated_at = $3 WHERE username = $4', [targetClean, passwordHash, now, oldClean]);
+        await pgPool.query('UPDATE admin_users SET username = $1, password_hash = $2, updated_at = $3 WHERE LOWER(username) = LOWER($4)', [targetClean, passwordHash, now, oldClean]);
       } else if (dbDriver === 'mysql' && mysqlPool) {
-        await mysqlPool.query('UPDATE admin_users SET username = ?, password_hash = ?, updated_at = ? WHERE username = ?', [targetClean, passwordHash, now, oldClean]);
+        await mysqlPool.query('UPDATE admin_users SET username = ?, password_hash = ?, updated_at = ? WHERE LOWER(username) = LOWER(?)', [targetClean, passwordHash, now, oldClean]);
       } else if (dbDriver === 'sqlite' && sqliteDb) {
-        sqliteDb.prepare('UPDATE admin_users SET username = ?, password_hash = ?, updated_at = ? WHERE username = ?').run(targetClean, passwordHash, now, oldClean);
+        sqliteDb.prepare('UPDATE admin_users SET username = ?, password_hash = ?, updated_at = ? WHERE LOWER(username) = LOWER(?)').run(targetClean, passwordHash, now, oldClean);
       }
 
       if (targetClean !== oldClean) {
@@ -3253,11 +3308,11 @@ const db = {
       const now = Date.now();
       try {
         if (dbDriver === 'postgres' && pgPool) {
-          await pgPool.query('UPDATE admin_users SET last_login = $1 WHERE username = $2', [now, clean]);
+          await pgPool.query('UPDATE admin_users SET last_login = $1 WHERE LOWER(username) = LOWER($2)', [now, clean]);
         } else if (dbDriver === 'mysql' && mysqlPool) {
-          await mysqlPool.query('UPDATE admin_users SET last_login = ? WHERE username = ?', [now, clean]);
+          await mysqlPool.query('UPDATE admin_users SET last_login = ? WHERE LOWER(username) = LOWER(?)', [now, clean]);
         } else if (dbDriver === 'sqlite' && sqliteDb) {
-          sqliteDb.prepare('UPDATE admin_users SET last_login = ? WHERE username = ?').run(now, clean);
+          sqliteDb.prepare('UPDATE admin_users SET last_login = ? WHERE LOWER(username) = LOWER(?)').run(now, clean);
         }
         const doc = await colGet('adminUsers', clean, 'adminUsers');
         if (doc) await colSet('adminUsers', clean, { ...doc, lastLogin: now }, 'adminUsers');

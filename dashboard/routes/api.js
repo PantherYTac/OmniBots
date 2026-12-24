@@ -4,13 +4,13 @@
 
 const express = require('express');
 const router = express.Router();
-const { requireAdminAuth, canManageGuild, verifyAdminCredentials } = require('../middleware/auth');
+const { requireAdminAuth, canManageGuild, authenticateAdmin } = require('../middleware/auth');
 const fs = require('fs');
 const path = require('path');
 const { REST, Routes } = require('discord.js');
 const { db, setupState, instanceSettings } = require('../../shared');
 const { encrypt, decrypt } = require('../../shared/config');
-const bcrypt = require('bcryptjs');
+const { hashPassword } = require('../../shared/utils/password');
 const {
   publishReactionPanel,
   updateReactionPanelMessage,
@@ -2052,8 +2052,11 @@ router.post('/account/credentials', requireAdminAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Current password is required to save credential changes.' });
     }
 
-    const valid = await verifyAdminCredentials(currentUsername, currentPassword);
-    if (!valid) {
+    const authRes = await authenticateAdmin(currentUsername, currentPassword);
+    if (!authRes.ok) {
+      if (authRes.reason === 'DB_ERROR') {
+        return res.status(503).json({ success: false, error: 'Database temporarily unavailable, please retry.' });
+      }
       return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
     }
 
@@ -2073,7 +2076,7 @@ router.post('/account/credentials', requireAdminAuth, async (req, res) => {
       if (newPassword !== confirmPassword) {
         return res.status(400).json({ success: false, error: 'New password and confirmation do not match.' });
       }
-      newHash = await bcrypt.hash(String(newPassword), 12);
+      newHash = await hashPassword(String(newPassword));
     }
 
     const updated = await db.admin.updateAdmin(currentUsername, {
