@@ -834,7 +834,7 @@ async function buildApplicationPanelPayload(guildId, form, { guildSettings = nul
       fields: Array.isArray(embedCfg.fields)
         ? embedCfg.fields.filter(f => f && f.name && f.value).slice(0, 25).map(f => ({ name: String(f.name), value: String(f.value), inline: Boolean(f.inline) }))
         : [],
-      footer: embedCfg.footerText || `${serverName} • Powered by OmniBots`,
+      footer: embedCfg.footerText || serverName,
       footerIconURL: embedCfg.footerIconUrl || undefined,
       timestamp: embedCfg.timestamp === false || embedCfg.timestamp === 'false' ? false : undefined,
       module: form.category === 'custom' ? 'Custom Applications' : 'Staff Applications',

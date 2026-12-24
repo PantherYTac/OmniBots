@@ -221,7 +221,7 @@ function buildLogEmbed({
     }
   }
 
-  const footerText = footer || (tpl.footerText ? replaceTpl(tpl.footerText) : `${serverName} • Powered by OmniBots • ${eventKey}`);
+  const footerText = footer || (tpl.footerText ? replaceTpl(tpl.footerText) : `${serverName} • ${eventKey}`);
 
   return createRichEmbed({
     guild,
@@ -356,12 +356,12 @@ async function sendTestLogEvent({ guildId, eventKey = 'member_join', channelId =
   const embed = buildLogEmbed({
     eventKey: meta.key,
     title: `Test Log: ${meta.label}`,
-    description: `This is a test audit event triggered from the OmniBots dashboard for \`${meta.key}\`.`,
+    description: `This is a test audit event for \`${meta.key}\`.`,
     fields: [
       { name: 'Event Key', value: `\`${meta.key}\``, inline: true },
       { name: 'Category', value: meta.category, inline: true }
     ],
-    footer: `OmniBots • Test Log (${meta.key})`,
+    footer: `Test Log (${meta.key})`,
     template: guildSettings?.logging?.embedTemplate
   });
 

@@ -64,7 +64,7 @@ function wrapTextLines(text, maxChars = 54, maxLines = 3) {
  * Render Display Card returning { buffer, filename, mimeType, renderer }
  */
 async function generateDisplayCard({
-  title = 'OmniBots Card',
+  title = '',
   description = '',
   serverName = 'Discord Server',
   serverIconUrl = '',

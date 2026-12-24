@@ -26,7 +26,7 @@ module.exports = {
     const instructions = interaction.options.getString('instructions') ||
       'Welcome to the server!\nTo gain access to our channels and verify that you are a human, please click the **Verify (🛡️)** button below.';
 
-    const embed = createRichEmbed({ title: '🛡️ Member Verification Gate', description: instructions, color: '#5865F2', footer: { text: 'Powered by All-in-One Discord Bot Security' }, fields: [{ name: 'Role Granted', value: `${verifiedRole}`, inline: true }], module: "Community" });
+    const embed = createRichEmbed({ title: '🛡️ Member Verification Gate', description: instructions, color: '#5865F2', fields: [{ name: 'Role Granted', value: `${verifiedRole}`, inline: true }], module: "Community" });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()

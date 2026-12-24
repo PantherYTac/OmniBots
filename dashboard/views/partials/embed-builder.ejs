@@ -85,7 +85,7 @@
           type="text" 
           id="<%= typeof prefix !== 'undefined' ? prefix : 'eb' %>_footer" 
           name="<%= typeof inputPrefix !== 'undefined' ? inputPrefix + '[footerText]' : 'footerText' %>" 
-          value="<%= typeof initialFooter !== 'undefined' ? initialFooter : 'OmniBots Official • Powered by community' %>"
+          value="<%= typeof initialFooter !== 'undefined' ? initialFooter : '' %>"
           placeholder="Footer message"
           class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-blurple"
         >
@@ -138,7 +138,7 @@
           >
 
           <div id="<%= typeof prefix !== 'undefined' ? prefix : 'eb' %>_preview_footer" class="text-[11px] text-slate-400 pt-1.5 border-t border-[#2B2D31] flex items-center gap-1.5">
-            <span><%= typeof initialFooter !== 'undefined' ? initialFooter : 'OmniBots Official • Powered by community' %></span>
+            <span><%= typeof initialFooter !== 'undefined' ? initialFooter : '' %></span>
           </div>
         </div>
       </div>

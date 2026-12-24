@@ -95,7 +95,7 @@ async function fetchWithTimeout(url, options = {}) {
     ...options,
     signal,
     headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; OmniBots/1.0; +https://github.com)',
+      'User-Agent': 'Mozilla/5.0 (compatible; FeedMonitor/1.0)',
       ...(options.headers || {})
     }
   });
@@ -613,8 +613,8 @@ function buildSocialAlertPayload(alert, item, options = {}) {
   const embedThumb = ec.thumbnailUrl || (item.avatarUrl && /^https?:\/\//i.test(item.avatarUrl) ? item.avatarUrl : undefined);
   const embedImage = ec.imageUrl || ec.bannerUrl || (item.thumbnailUrl && /^https?:\/\//i.test(item.thumbnailUrl) ? item.thumbnailUrl : undefined);
   const embedFooter = options.isTest
-    ? 'OmniBots Social Alerts (Test)'
-    : (ec.footerText ? interpolate(ec.footerText) : `OmniBots • ${meta.name} Alerts`);
+    ? `${meta.name} Alerts (Test)`
+    : (ec.footerText ? interpolate(ec.footerText) : `${meta.name} Alerts`);
 
   const embed = createRichEmbed({
     color: embedColor,

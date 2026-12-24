@@ -164,7 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
         `).join('');
       }
 
-      if (pvFooterText) pvFooterText.textContent = inputFooter?.value || 'Powered by OmniBots';
+      if (pvFooterText) pvFooterText.textContent = inputFooter?.value || '';
       if (pvFooterIcon) {
         const okFI = isHttpUrl(inputFooterIcon?.value || '');
         pvFooterIcon.classList.toggle('hidden', !okFI);

@@ -2715,7 +2715,7 @@ router.post('/guilds/:guildId/social-alerts/:alertId/test', requireAdminAuth, ca
         avatarUrl: '',
         category: alert.alertTypes === 'live_only' ? 'Live Stream' : 'Latest Update',
         isLive: alert.platform === 'twitch' || alert.platform === 'kick',
-        summary: 'Sample social alert preview dispatched from the OmniBots dashboard.',
+        summary: 'Sample social alert preview dispatched from the server dashboard.',
         publishedAt: new Date().toISOString()
       };
     }

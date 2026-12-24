@@ -220,7 +220,7 @@ function createDefaultGuildSettings(guildId) {
         authorIconUrl: '',
         thumbnailUrl: '',
         imageUrl: '',
-        footerText: 'OmniBots Audit Logs',
+        footerText: 'Audit Logs',
         fields: []
       },
       splitChannels: {
@@ -271,7 +271,7 @@ function createDefaultGuildSettings(guildId) {
         title: 'Welcome to {server.name}',
         description: 'Glad to have you here, {user.tag}. You are member #{member.count}.',
         color: '#6366F1',
-        footer: 'OmniBots Community Onboarding',
+        footer: 'Community Onboarding',
         buttons: []
       },
       dmBlockedCount: 0
@@ -306,7 +306,7 @@ function createDefaultGuildSettings(guildId) {
         title: 'Departed {server.name}',
         description: 'Thanks for spending time with us, {user.tag}.',
         color: '#EF4444',
-        footer: 'OmniBots Server Departure',
+        footer: 'Server Departure',
         buttons: []
       },
       dmBlockedCount: 0
@@ -2363,7 +2363,7 @@ const db = {
         authorIconUrl: '',
         thumbnailUrl: '{user_avatar}',
         imageUrl: panelEmbed.imageUrl || '',
-        footerText: 'OmniBots Applications Review Queue',
+        footerText: 'Applications Review Queue',
         fields: []
       };
 

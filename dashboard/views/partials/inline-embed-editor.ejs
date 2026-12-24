@@ -94,7 +94,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
         <div class="sm:col-span-5">
           <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Footer Text</label>
-          <input type="text" id="<%= iePrefix %>_footerText" name="<%= ieName %>[footerText]" value="<%= ieFooter %>" placeholder="Server • Powered by OmniBots" class="w-full px-2.5 py-1.5 text-xs">
+          <input type="text" id="<%= iePrefix %>_footerText" name="<%= ieName %>[footerText]" value="<%= ieFooter %>" placeholder="Server name or custom footer" class="w-full px-2.5 py-1.5 text-xs">
         </div>
         <div class="sm:col-span-5">
           <label class="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1">Footer Icon URL</label>
@@ -147,7 +147,7 @@
 
         <div id="<%= iePrefix %>_pvFooter" class="text-[10px] text-[#949BA4] flex items-center gap-1.5 pt-1 border-t border-[#3F4147]/60 flex-wrap">
           <img id="<%= iePrefix %>_pvFooterIcon" src="<%= ieFooterIcon %>" class="w-3.5 h-3.5 rounded-full object-cover <%= ieFooterIcon ? '' : 'hidden' %>" alt="">
-          <span id="<%= iePrefix %>_pvFooterText"><%= ieFooter || 'Powered by OmniBots' %></span>
+          <span id="<%= iePrefix %>_pvFooterText"><%= ieFooter || '' %></span>
           <span id="<%= iePrefix %>_pvTs" class="<%= ieTimestamp ? '' : 'hidden' %>">&bull; Today at 12:00 PM</span>
         </div>
       </div>
@@ -317,7 +317,7 @@
         const pvTs = document.getElementById(prefix + '_pvTs');
         const tsCb = document.getElementById(prefix + '_timestamp');
         const fIcon = getVal('footerIconUrl');
-        if (pvFooterText) pvFooterText.textContent = getVal('footerText') || 'Powered by OmniBots';
+        if (pvFooterText) pvFooterText.textContent = getVal('footerText') || '';
         if (pvFooterIcon) {
           const okF = window.ieIsHttpUrl(fIcon);
           pvFooterIcon.classList.toggle('hidden', !okF);

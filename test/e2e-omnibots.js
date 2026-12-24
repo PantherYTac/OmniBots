@@ -2055,14 +2055,19 @@ async function runTests() {
   // 18. Centralized Rich Embed Builder & Branding Config
   console.log('\n[18/18] Testing Centralized createRichEmbed() Slots, Limits, Presets & Overrides...');
   const { createRichEmbed, LIMITS } = require('../bot/utils/embedBuilder');
-  const minEmbed = createRichEmbed({}).toJSON();
-  for (const k of ['color', 'author', 'title', 'url', 'description', 'fields', 'thumbnail', 'image', 'footer', 'timestamp']) {
+  const minEmbed = createRichEmbed({
+    guild: { id: '1', name: 'Test Server', iconURL: () => 'https://cdn.discordapp.com/icons/1/icon.png' }
+  }).toJSON();
+  for (const k of ['color', 'author', 'title', 'url', 'description', 'fields', 'thumbnail', 'footer', 'timestamp']) {
     assert(minEmbed[k] !== undefined && minEmbed[k] !== null, `Minimal embed missing slot: ${k}`);
   }
   assert(minEmbed.author.name && minEmbed.author.icon_url && minEmbed.author.url, 'Embed author incomplete');
-  assert(minEmbed.footer.text && minEmbed.footer.icon_url, 'Embed footer missing text or icon_url');
+  assert.strictEqual(minEmbed.author.name, 'Test Server', 'Default author must be guild name');
+  assert.strictEqual(minEmbed.footer.text, 'Test Server', 'Default footer must be guild name with zero OmniBots branding');
+  assert(minEmbed.footer.icon_url, 'Embed footer missing icon_url');
+  assert.strictEqual(minEmbed.image, undefined, 'Must not inject hardcoded omnibots-banner.png when no banner is configured');
+  assert(!/omnibots|powered by/i.test(JSON.stringify(minEmbed)), 'Default embed must contain zero OmniBots or Powered by strings');
   assert(/^https?:\/\//.test(minEmbed.thumbnail.url), 'Embed thumbnail must be valid http(s) URL');
-  assert(/^https?:\/\//.test(minEmbed.image.url), 'Embed image must be valid http(s) URL');
 
   // Extreme stress clamping + invalid URL rejection + >25 fields + 6000 total budget
   const hugeFields = Array.from({ length: 30 }, (_, i) => ({ name: 'F'.repeat(300) + i, value: 'V'.repeat(1200), inline: true }));
@@ -2082,7 +2087,7 @@ async function runTests() {
   assert(clamped.fields.length <= LIMITS.FIELDS_MAX);
   assert(/^https?:\/\//.test(clamped.url), 'Invalid url must fall back');
   assert(/^https?:\/\//.test(clamped.thumbnail.url), 'Relative thumbnail must fall back');
-  assert(/^https?:\/\//.test(clamped.image.url), 'Empty image must fall back');
+  assert.strictEqual(clamped.image, undefined, 'Empty image without guild/env banner must be omitted');
   let totalChars = clamped.title.length + clamped.author.name.length + clamped.description.length + clamped.footer.text.length;
   for (const f of clamped.fields) totalChars += f.name.length + f.value.length;
   assert(totalChars <= LIMITS.TOTAL_CHARS, `Total embed chars exceeded 6000: ${totalChars}`);
@@ -2125,7 +2130,7 @@ async function runTests() {
     title: 'Slots Parity',
     titleUrl: 'https://bot.aimsetu.com/docs',
     authorUrl: 'https://bot.aimsetu.com/author',
-    description: 'Testing guild banner & Powered by OmniBots footer.',
+    description: 'Testing guild banner & clean server-only footer.',
     fields: [{ name: 'Empty', value: '', inline: true }],
     module: 'Verification'
   }, {
@@ -2137,7 +2142,7 @@ async function runTests() {
     },
     client: {
       user: {
-        username: 'OmniTestBot',
+        username: 'CustomTestBot',
         displayAvatarURL: () => 'https://cdn.discordapp.com/avatars/999/bot.png'
       }
     }
@@ -2145,8 +2150,9 @@ async function runTests() {
   assert.strictEqual(richDefaults.author.url, 'https://bot.aimsetu.com/author');
   assert.strictEqual(richDefaults.url, 'https://bot.aimsetu.com/docs');
   assert.strictEqual(richDefaults.image.url, 'https://cdn.discordapp.com/banners/123/banner.png', 'Default banner must prefer guild.bannerURL()');
-  assert(richDefaults.footer.text.includes('Alpha Server • Powered by'), `Unexpected footer: ${richDefaults.footer.text}`);
-  assert.strictEqual(richDefaults.footer.icon_url, 'https://cdn.discordapp.com/avatars/999/bot.png');
+  assert.strictEqual(richDefaults.footer.text, 'Alpha Server', `Unexpected footer: ${richDefaults.footer.text}`);
+  assert.strictEqual(richDefaults.footer.icon_url, 'https://cdn.discordapp.com/icons/123/icon.png');
+  assert(!/omnibots|powered by/i.test(JSON.stringify(richDefaults)), 'Outgoing embed defaults must not contain OmniBots or Powered by');
   assert.strictEqual(richDefaults.fields[0].value, '—', 'Empty field value must fall back to em-dash');
 
   const noTs = botEmbedMod.createRichEmbed({
@@ -2156,6 +2162,8 @@ async function runTests() {
     url: ''
   }).toJSON();
   assert.strictEqual(noTs.timestamp, undefined, 'timestamp: false must omit timestamp');
+  assert.strictEqual(noTs.footer, undefined, 'No guild + no custom footer must omit footer completely');
+  assert(!/omnibots|powered by/i.test(JSON.stringify(noTs)), 'Outgoing embed without guild must not contain OmniBots or Powered by');
   assert(fs.existsSync(path.join(__dirname, '..', 'dashboard', 'public', 'images', 'default-embed-banner.png')), 'Hosted PNG banner must exist');
   console.log('Centralized createRichEmbed() Slots, Limits, Presets & Overrides: PASSED');
 

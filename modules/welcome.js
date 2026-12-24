@@ -210,7 +210,7 @@ async function buildGreetingPayload({ type = 'welcome', cfg = {}, ctx = {}, isTe
 
   const footerText = eb.footerText
     ? interpolateGreetingVars(eb.footerText, ctx)
-    : `${ctx.serverName} • Powered by OmniBots`;
+    : ctx.serverName;
 
   const tsOpt = eb.timestamp === false || eb.timestamp === 'false' ? false : undefined;
 
@@ -347,7 +347,7 @@ async function sendTestGreeting({ guildId, type = 'welcome', channelId = '', set
     inviterMention: '@Admin',
     inviterTag: 'Admin',
     inviterCount: 12,
-    inviteCode: 'omnibots'
+    inviteCode: 'welcome'
   };
 
   const built = await buildGreetingPayload({ type: isWelcome ? 'welcome' : 'farewell', cfg, ctx, isTest: true });

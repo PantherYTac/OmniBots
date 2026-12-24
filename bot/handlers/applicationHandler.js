@@ -147,7 +147,7 @@ async function startApplication(interaction, formId) {
     const isPremium = await db.premiumStatus.isActive(guild.id);
     if (!isPremium) {
       return interaction.reply({
-        content: 'This position uses a Custom Website Form, which requires **OmniBots Premium**. Ask a server administrator to enable Premium or switch this form to Discord Input / DMs.',
+        content: 'This position uses a Custom Website Form, which requires a **Premium** upgrade. Ask a server administrator to enable it or switch this form to Discord Input / DMs.',
         ephemeral: true
       });
     }

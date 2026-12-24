@@ -203,7 +203,7 @@ async function createTicketChannel(interaction, category, answers = []) {
     const welcomeTitle = (welcomeCfg.title || `🎫 ${category.name}`).replace(/\{user\}/g, user.username);
     const welcomeDesc = (welcomeCfg.description || `Welcome ${user}! Support will be with you shortly.\nPlease describe your inquiry in detail.`).replace(/\{user\}/g, `${user}`);
 
-    const welcomeEmbed = createRichEmbed({ title: welcomeTitle, description: welcomeDesc, color: welcomeCfg.color || '#5865F2', thumbnail: user.displayAvatarURL({ size: 128 }), footer: { text: `Ticket ID: ${ticketId} • OmniBots Support Suite` }, fields: [{ name: '👤 Opener', value: `${user} (\`${user.id}\`)`, inline: true },
+    const welcomeEmbed = createRichEmbed({ title: welcomeTitle, description: welcomeDesc, color: welcomeCfg.color || '#5865F2', thumbnail: user.displayAvatarURL({ size: 128 }), footer: { text: `Ticket ID: ${ticketId} • Support` }, fields: [{ name: '👤 Opener', value: `${user} (\`${user.id}\`)`, inline: true },
         { name: '📂 Department', value: `${category.emoji || '🎫'} ${category.name}`, inline: true },
         { name: '🔖 Status', value: '🟢 Open & Waiting', inline: true }], module: "Support Tickets" });
 

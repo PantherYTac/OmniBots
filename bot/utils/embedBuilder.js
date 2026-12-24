@@ -195,8 +195,8 @@ function createRichEmbed(options = {}, extraContext = null) {
   const guildName = guild?.name ? String(guild.name).trim() : '';
   const guildIcon = getGuildIconUrl(guild);
   const guildBanner = getGuildBannerUrl(guild);
-  const botName = client?.user?.username ? String(client.user.username).trim() : brand.name;
-  const botAvatar = getAvatarUrl(client?.user) || brand.iconUrl;
+  const botName = client?.user?.username ? String(client.user.username).trim() : '';
+  const botAvatar = getAvatarUrl(client?.user) || (guildIcon ? null : undefined);
   const userAvatar = getAvatarUrl(user);
 
   const moduleName = String(opts.module || opts.category || '').trim() || 'General';
@@ -220,34 +220,35 @@ function createRichEmbed(options = {}, extraContext = null) {
     ? null
     : (sanitizeEmbedUrl(explicitUrl, { allowAttachment: false }) || defaultModuleUrl);
 
-  // 3. Author ({ name, iconURL, url })
+  // 3. Author ({ name, iconURL, url }) — defaults to server name or bot's own Discord username
   let authorObj;
+  const defaultAuthorName = guildName || botName || (brand.isAimSetu ? brand.name : moduleName);
   if (opts.author && typeof opts.author === 'object') {
     authorObj = {
-      name: clampText(opts.author.name, LIMITS.AUTHOR_NAME, guildName || botName),
+      name: clampText(opts.author.name, LIMITS.AUTHOR_NAME, defaultAuthorName),
       iconURL: sanitizeEmbedUrl(opts.author.iconURL || opts.author.iconUrl, { allowAttachment: true }) || guildIcon || botAvatar,
       url: sanitizeEmbedUrl(opts.author.url, { allowAttachment: false }) || finalUrl
     };
   } else if (typeof opts.author === 'string' && opts.author.trim()) {
     authorObj = {
-      name: clampText(opts.author, LIMITS.AUTHOR_NAME, guildName || botName),
+      name: clampText(opts.author, LIMITS.AUTHOR_NAME, defaultAuthorName),
       iconURL: sanitizeEmbedUrl(opts.authorIconURL || opts.authorIconUrl, { allowAttachment: true }) || guildIcon || botAvatar,
       url: sanitizeEmbedUrl(opts.authorURL || opts.authorUrl, { allowAttachment: false }) || finalUrl
     };
   } else {
     authorObj = {
-      name: clampText(opts.authorName || guildName || botName, LIMITS.AUTHOR_NAME, brand.name),
+      name: clampText(opts.authorName || defaultAuthorName, LIMITS.AUTHOR_NAME, defaultAuthorName),
       iconURL: sanitizeEmbedUrl(opts.authorIconURL || opts.authorIconUrl, { allowAttachment: true }) || guildIcon || botAvatar,
       url: sanitizeEmbedUrl(opts.authorURL || opts.authorUrl, { allowAttachment: false }) || finalUrl
     };
   }
 
-  // 4. Title & Description
-  const titleText = clampText(opts.title, LIMITS.TITLE, `${brand.name} • ${moduleName}`);
+  // 4. Title & Description (never hardcode platform branding)
+  const titleText = clampText(opts.title, LIMITS.TITLE, guildName ? `${guildName} • ${moduleName}` : moduleName);
   const descText = clampText(
     opts.description,
     LIMITS.DESCRIPTION,
-    guildName ? `Activity recorded in **${guildName}** (${moduleName}).` : `Update from **${brand.name}**.`
+    guildName ? `Activity recorded in **${guildName}** (${moduleName}).` : `${moduleName} update.`
   );
 
   // 5. Thumbnail (explicit -> Premium override -> target user avatar -> guild icon -> bot avatar -> brand fallback)
@@ -315,6 +316,13 @@ function createRichEmbed(options = {}, extraContext = null) {
 
   const rawImage = typeof opts.image === 'object' && opts.image ? opts.image.url : opts.image;
   const rawBanner = typeof opts.banner === 'object' && opts.banner ? opts.banner.url : opts.banner;
+  const explicitEnvBanner = sanitizeEmbedUrl(
+    process.env.BRAND_BANNER_URL || process.env.EMBED_BANNER_URL || '',
+    { allowAttachment: false }
+  );
+  const publicDashBanner = baseUrl && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|bot\.aimsetu\.com)(:|\/|$)/i.test(baseUrl)
+    ? `${baseUrl.replace(/\/+$/, '')}/images/default-embed-banner.png`
+    : null;
   const imageUrl = bannerExplicitlySuppressed
     ? null
     : (
@@ -324,32 +332,32 @@ function createRichEmbed(options = {}, extraContext = null) {
         sanitizeEmbedUrl(opts.bannerUrl, { allowAttachment: true }) ||
         sanitizeEmbedUrl(guildOverrides.banner, { allowAttachment: true }) ||
         guildBanner ||
-        sanitizeEmbedUrl(brand.bannerUrl, { allowAttachment: false })
+        explicitEnvBanner ||
+        publicDashBanner ||
+        null
       );
 
-  // 8. Footer ({ text, iconURL }) — defaults to "<Server Name> • Powered by OmniBots" with bot avatar
-  const defaultFooterText = guildName
-    ? `${guildName} • Powered by ${brand.name}`
-    : `Powered by ${brand.name} • ${moduleName}`;
+  // 8. Footer ({ text, iconURL }) — defaults to Server Name (or omitted when no guild context)
+  const defaultFooterText = guildName || '';
 
-  let footerText;
-  let footerIcon;
+  let footerText = '';
+  let footerIcon = null;
   if (opts.footer && typeof opts.footer === 'object') {
-    footerText = clampText(opts.footer.text, LIMITS.FOOTER_TEXT, defaultFooterText);
+    footerText = opts.footer.text ? clampText(opts.footer.text, LIMITS.FOOTER_TEXT, defaultFooterText) : defaultFooterText;
     footerIcon = sanitizeEmbedUrl(opts.footer.iconURL || opts.footer.iconUrl, { allowAttachment: true });
-  } else if (typeof opts.footer === 'string' && opts.footer.trim()) {
-    footerText = clampText(opts.footer, LIMITS.FOOTER_TEXT, defaultFooterText);
-    footerIcon = null;
+  } else if (typeof opts.footer === 'string') {
+    footerText = opts.footer.trim() ? clampText(opts.footer, LIMITS.FOOTER_TEXT, defaultFooterText) : defaultFooterText;
   } else {
-    footerText = clampText(opts.footerText || guildOverrides.footerText || defaultFooterText, LIMITS.FOOTER_TEXT, brand.footerText);
-    footerIcon = null;
+    const candidate = opts.footerText || guildOverrides.footerText || defaultFooterText;
+    footerText = candidate ? clampText(candidate, LIMITS.FOOTER_TEXT, '') : '';
   }
   const finalFooterIcon =
     footerIcon ||
     sanitizeEmbedUrl(opts.footerIcon || opts.footerIconURL || opts.footerIconUrl, { allowAttachment: true }) ||
     sanitizeEmbedUrl(guildOverrides.footerIcon, { allowAttachment: true }) ||
+    guildIcon ||
     botAvatar ||
-    brand.footerIconUrl;
+    undefined;
 
   // Enforce Discord 6,000 total character budget
   const budgeted = enforceTotalBudget({
@@ -369,11 +377,14 @@ function createRichEmbed(options = {}, extraContext = null) {
       ...(authorObj.url ? { url: authorObj.url } : {})
     })
     .setTitle(titleText)
-    .setDescription(budgeted.description || '—')
-    .setFooter({
+    .setDescription(budgeted.description || '—');
+
+  if (footerText) {
+    embed.setFooter({
       text: footerText,
       ...(finalFooterIcon ? { iconURL: finalFooterIcon } : {})
     });
+  }
 
   if (finalUrl) embed.setURL(finalUrl);
   if (opts.timestamp !== false) {
