@@ -2,7 +2,8 @@
  * Economy Minigame: /rps
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const CHOICES = ['rock', 'paper', 'scissors'];
@@ -58,18 +59,11 @@ module.exports = {
     const isWin = result === 'win';
     const isTie = result === 'tie';
 
-    const embed = new EmbedBuilder()
-      .setTitle('✂️ Rock Paper Scissors')
-      .setColor(isWin ? '#57F287' : (isTie ? '#FEE75C' : '#ED4245'))
-      .setDescription(
-        `**You:** ${EMOJIS[playerMove]} ${playerMove.toUpperCase()}\n` +
+    const embed = createRichEmbed({ title: '✂️ Rock Paper Scissors', color: isWin ? '#57F287' : (isTie ? '#FEE75C' : '#ED4245'), description: `**You:** ${EMOJIS[playerMove]} ${playerMove.toUpperCase()}\n` +
         `**Bot:** ${EMOJIS[botMove]} ${botMove.toUpperCase()}\n\n` +
         (isWin
           ? `🎉 **You won ${symbol} ${bet.toLocaleString()}!**`
-          : (isTie ? `🤝 **It's a draw! No coins lost.**` : `💀 **You lost ${symbol} ${bet.toLocaleString()}!**`))
-      )
-      .addFields({ name: 'Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` })
-      .setTimestamp();
+          : (isTie ? `🤝 **It's a draw! No coins lost.**` : `💀 **You lost ${symbol} ${bet.toLocaleString()}!**`)), fields: [{ name: 'Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

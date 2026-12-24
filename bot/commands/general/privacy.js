@@ -3,7 +3,8 @@
  * Displays bot privacy policy summary and direct link button to the hosted legal page
  */
 
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -14,14 +15,7 @@ module.exports = {
     const baseUrl = process.env.DASHBOARD_URL || (process.env.CALLBACK_URL || '').replace(/\/auth\/discord\/callback\/?$/, '') || 'http://localhost:3000';
     const privacyUrl = `${baseUrl}/privacy`;
 
-    const embed = new EmbedBuilder()
-      .setTitle('🛡️ Privacy Policy & Data Guarantees')
-      .setColor('#5865F2')
-      .setDescription(
-        'We take data protection and Discord Developer Policy compliance seriously. Here is a summary of how your information is handled:'
-      )
-      .addFields(
-        {
+    const embed = createRichEmbed({ title: '🛡️ Privacy Policy & Data Guarantees', color: '#5865F2', description: 'We take data protection and Discord Developer Policy compliance seriously. Here is a summary of how your information is handled:', footer: { text: 'Click the button below to view the full verification-ready policy.' }, fields: [{
           name: '🔒 Zero Data Selling',
           value: 'We **never** sell, license, or monetize your Discord data or messages with data brokers, advertisers, or third parties.',
           inline: false
@@ -40,10 +34,7 @@ module.exports = {
           name: '🗑️ User Deletion Rights',
           value: 'You have the right to erase all your stored data anytime by running the `/delete-my-data` slash command.',
           inline: false
-        }
-      )
-      .setFooter({ text: 'Click the button below to view the full verification-ready policy.' })
-      .setTimestamp();
+        }], module: "General" });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()

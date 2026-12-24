@@ -2,7 +2,8 @@
  * General Command: /poll
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -29,12 +30,7 @@ module.exports = {
       desc += `${emojis[idx]} **${opt}**\n\n`;
     });
 
-    const embed = new EmbedBuilder()
-      .setTitle(`📊 Poll: ${question}`)
-      .setDescription(desc)
-      .setColor('#5865F2')
-      .setFooter({ text: `Created by ${interaction.user.tag}` })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: `📊 Poll: ${question}`, description: desc, color: '#5865F2', footer: { text: `Created by ${interaction.user.tag}` }, module: "General" });
 
     const reply = await interaction.reply({ embeds: [embed], fetchReply: true });
 

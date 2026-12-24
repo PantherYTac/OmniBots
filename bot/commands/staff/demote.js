@@ -3,7 +3,8 @@
  * Moves a member one tier lower in guild_staff_hierarchy safely.
  */
 
-const { SlashCommandBuilder, EmbedBuilder, PermissionsBitField } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { changeStaffHierarchyRank } = require('../../utils/staffManager');
 
 module.exports = {
@@ -56,11 +57,7 @@ module.exports = {
 
     return ctx.reply({
       embeds: [
-        new EmbedBuilder()
-          .setTitle('Staff Member Demoted')
-          .setColor('#F59E0B')
-          .setDescription(`<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`)
-          .setTimestamp()
+        createRichEmbed({ title: 'Staff Member Demoted', color: '#F59E0B', description: `<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`, module: "Staff" })
       ]
     });
   }

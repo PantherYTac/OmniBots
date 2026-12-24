@@ -3,7 +3,8 @@
  * Remove a member from the current ticket channel permissions
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -41,9 +42,7 @@ module.exports = {
 
     await ctx.channel.permissionOverwrites.delete(targetUser.id).catch(() => {});
 
-    const embed = new EmbedBuilder()
-      .setColor('#ED4245')
-      .setDescription(`➖ ${targetUser} has been removed from this ticket by ${ctx.user}.`);
+    const embed = createRichEmbed({ color: '#ED4245', description: `➖ ${targetUser} has been removed from this ticket by ${ctx.user}.`, module: "Support Tickets" });
 
     return ctx.reply({ embeds: [embed] });
   }

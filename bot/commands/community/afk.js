@@ -3,7 +3,8 @@
  * Sets member AFK status and responds when they are mentioned
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 
 // Global in-memory AFK store: Map<`${guildId}_${userId}`, { reason, timestamp }>
 const afkStore = new Map();
@@ -25,12 +26,7 @@ module.exports = {
       timestamp: Date.now()
     });
 
-    const embed = new EmbedBuilder()
-      .setTitle('💤 AFK Status Set')
-      .setColor('#5865F2')
-      .setDescription(`${ctx.user} is now marked as **AFK**: ${reason}`)
-      .setFooter({ text: 'Sending any message in this server will remove your AFK status' })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '💤 AFK Status Set', color: '#5865F2', description: `${ctx.user} is now marked as **AFK**: ${reason}`, footer: { text: 'Sending any message in this server will remove your AFK status' }, module: "Community" });
 
     return ctx.reply({ embeds: [embed] });
   }

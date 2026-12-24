@@ -3,14 +3,8 @@
  * Apply for an open staff or community position
  */
 
-const {
-  SlashCommandBuilder,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  StringSelectMenuBuilder
-} = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { startApplication } = require('../../handlers/applicationHandler');
 
@@ -86,11 +80,7 @@ module.exports = {
     }
 
     // Multiple forms open: show selection menu
-    const embed = new EmbedBuilder()
-      .setTitle('🛡️ Available Server Application Positions')
-      .setColor('#5865F2')
-      .setDescription('Please select which staff or community position you would like to apply for:')
-      .setFooter({ text: 'Select an option to begin' });
+    const embed = createRichEmbed({ title: '🛡️ Available Server Application Positions', color: '#5865F2', description: 'Please select which staff or community position you would like to apply for:', footer: { text: 'Select an option to begin' }, module: "Applications" });
 
     const select = new StringSelectMenuBuilder()
       .setCustomId('app_select_position')

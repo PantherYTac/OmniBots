@@ -3,7 +3,8 @@
  * Autoroles, Sticky Roles restoration, Welcome messages, Audit logging
  */
 
-const { EmbedBuilder, AttachmentBuilder } = require('discord.js');
+const { AttachmentBuilder } = require('discord.js');
+const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { trackMemberJoin } = require('../utils/inviteTracker');
@@ -82,15 +83,10 @@ module.exports = {
           const authorText = inviteConf.joinEmbed?.author || 'New Member Arrived!';
           const accentColor = inviteConf.joinAccentColor || inviteConf.joinEmbed?.color || '#5865F2';
 
-          const embed = new EmbedBuilder()
-            .setAuthor({
+          const embed = createRichEmbed({ author: {
               name: authorText,
               iconURL: member.guild.iconURL() || undefined
-            })
-            .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-            .setDescription(desc)
-            .setColor(accentColor)
-            .setTimestamp();
+            }, thumbnail: member.user.displayAvatarURL({ size: 256 }), description: desc, color: accentColor, module: "Welcome" });
 
           const files = [];
           if (inviteConf.joinCardEnabled !== false) {

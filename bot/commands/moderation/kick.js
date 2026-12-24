@@ -2,7 +2,8 @@
  * Moderation Command: /kick
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
@@ -63,15 +64,9 @@ module.exports = {
       auditMeta: { userId: targetUser.id, moderatorId: interaction.user.id, reason }
     }).catch(() => {});
 
-    const embed = new EmbedBuilder()
-      .setTitle('🚪 Member Kicked')
-      .setColor('#FEE75C')
-      .addFields(
-        { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+    const embed = createRichEmbed({ title: '🚪 Member Kicked', color: '#FEE75C', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
         { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-        { name: 'Reason', value: reason, inline: false }
-      )
-      .setTimestamp();
+        { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
     return interaction.reply({ embeds: [embed] });
   }

@@ -2,7 +2,8 @@
  * Economy Command: /work
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const WORK_JOBS = [
@@ -50,12 +51,7 @@ module.exports = {
 
     await db.economy.save(guildId, userId, eco);
 
-    const embed = new EmbedBuilder()
-      .setTitle('💼 Work Completed!')
-      .setColor('#57F287')
-      .setDescription(`You ${job} and earned **${symbol} ${earnings.toLocaleString()}**!`)
-      .addFields({ name: 'Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '💼 Work Completed!', color: '#57F287', description: `You ${job} and earned **${symbol} ${earnings.toLocaleString()}**!`, fields: [{ name: 'Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

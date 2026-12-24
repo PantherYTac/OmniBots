@@ -157,21 +157,41 @@
           <button type="button" id="create-first-panel-btn" class="px-4 py-2 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold">Design Your First Panel</button>
         </div>
       <% } else { %>
+        <%
+          const tChannelMap = new Map((channels || []).map(c => [c.id, c.name]));
+          const tRoleMap = new Map((roles || []).map(r => [r.id, r.name]));
+        %>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <% ticketPanels.forEach(panel => { %>
+            <%
+              const panelChName = panel.channelId ? (tChannelMap.get(panel.channelId) || panel.channelId) : '';
+              const panelRoleName = panel.supportRoleId ? (tRoleMap.get(panel.supportRoleId) || panel.supportRoleId) : '';
+              const panelLogName = panel.logChannelId ? (tChannelMap.get(panel.logChannelId) || panel.logChannelId) : '';
+            %>
             <div class="p-5 rounded-2xl bg-[#09090B] border border-[#27272A] space-y-4 flex flex-col justify-between">
               <div class="space-y-3">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-white font-bold text-sm"><%= panel.panelEmbed?.title || 'Support Desk' %></h3>
-                  <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-blurple/10 text-blurple border border-blurple/20">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: <%= panel.panelEmbed?.color || '#5865F2' %>;"></span>
+                    <h3 class="text-white font-bold text-sm truncate"><%= panel.panelEmbed?.title || 'Support Desk' %></h3>
+                  </div>
+                  <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-blurple/10 text-blurple border border-blurple/20 flex-shrink-0">
                     <%= panel.selectorStyle || 'buttons' %>
                   </span>
                 </div>
                 <p class="text-xs text-slate-400"><%= panel.panelEmbed?.description || 'Select a department below to open a ticket.' %></p>
+                <div class="text-[11px] text-slate-400 space-y-1">
+                  <% if (panelRoleName) { %>
+                    <div>Support Role: <span class="text-slate-200 font-mono">@<%= panelRoleName %></span></div>
+                  <% } %>
+                  <% if (panelLogName) { %>
+                    <div>Log Channel: <span class="text-slate-200 font-mono">#<%= panelLogName %></span></div>
+                  <% } %>
+                </div>
                 <% if (panel.messageId) { %>
                   <div class="text-[11px] text-emerald-400 flex items-center gap-1.5 font-medium">
                     <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
-                    <span>Live in channel <#<%= panel.channelId %>></span>
+                    <span>Live in #<%= panelChName %></span>
                   </div>
                 <% } else { %>
                   <div class="text-[11px] text-amber-400 flex items-center gap-1.5 font-medium">
@@ -184,10 +204,14 @@
               <div class="flex items-center justify-between pt-3 border-t border-[#27272A] gap-2">
                 <button type="button" class="publish-panel-btn px-3 py-1.5 rounded-lg bg-blurple hover:bg-blurple-hover text-white text-xs font-bold transition flex items-center gap-1.5" data-id="<%= panel.id %>">
                   <i data-lucide="send" class="w-3.5 h-3.5"></i>
-                  <span>Publish to Discord</span>
+                  <span><%= panel.messageId ? 'Re-send Panel' : 'Publish to Discord' %></span>
                 </button>
                 <div class="flex items-center gap-2">
-                  <button type="button" class="del-panel-btn p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition" data-id="<%= panel.id %>">
+                  <button type="button" class="edit-panel-btn px-3 py-1.5 rounded-lg bg-[#111113] hover:bg-[#18181B] text-slate-200 text-xs font-semibold border border-[#27272A] transition flex items-center gap-1.5" data-panel='<%- JSON.stringify(panel).replace(/\x27/g, "&apos;") %>'>
+                    <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                    <span>Edit</span>
+                  </button>
+                  <button type="button" class="del-panel-btn p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition" data-id="<%= panel.id %>" title="Delete panel">
                     <i data-lucide="trash-2" class="w-4 h-4"></i>
                   </button>
                 </div>
@@ -358,7 +382,7 @@
 <div id="panel-modal" class="fixed inset-0 bg-black/80  z-50 flex items-center justify-center p-4 hidden">
   <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
     <div class="flex items-center justify-between border-b border-[#27272A] pb-4">
-      <h3 class="text-lg font-bold text-white flex items-center gap-2">
+      <h3 class="text-lg font-bold text-white flex items-center gap-2" id="panel-modal-title">
         <i data-lucide="layout" class="w-5 h-5 text-cyan-accent"></i>
         <span>Design Support Ticket Panel</span>
       </h3>
@@ -366,6 +390,7 @@
     </div>
 
     <form id="panel-form" class="space-y-4">
+      <input type="hidden" id="panel-id" name="id" value="">
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Panel Title</label>
         <input type="text" id="panel-title" name="title" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm" value="Server Support Desk" required>
@@ -391,12 +416,49 @@ Click a department below to open a private ticket with our support staff.</texta
         </div>
       </div>
 
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Thumbnail URL (Optional)</label>
+          <input type="url" id="panel-thumbnail" name="thumbnailUrl" placeholder="https://..." class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Banner Image URL (Optional)</label>
+          <input type="url" id="panel-banner" name="bannerUrl" placeholder="https://..." class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Footer Text</label>
+        <input type="text" id="panel-footer" name="footer" value="Tickets are handled privately with staff" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Support Staff Role Override</label>
+          <select id="panel-support-role" name="supportRoleId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+            <option value="">Use server default role</option>
+            <% roles.forEach(r => { %>
+              <option value="<%= r.id %>">@<%= r.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Log Channel Override</label>
+          <select id="panel-log-channel" name="logChannelId" class="w-full bg-[#09090B] border border-[#27272A] rounded-xl px-4 py-2.5 text-white text-sm">
+            <option value="">Use server default log channel</option>
+            <% channels.forEach(ch => { %>
+              <option value="<%= ch.id %>"># <%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+      </div>
+
       <div>
         <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Categories to Include</label>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-2 bg-[#09090B] rounded-xl border border-[#27272A]">
           <% ticketCategories.forEach(cat => { %>
             <label class="flex items-center gap-2 text-xs text-slate-300 p-1.5 hover:bg-[#111113] rounded-lg cursor-pointer">
-              <input type="checkbox" name="categoryIds" value="<%= cat.id %>" checked class="rounded border-slate-700 text-blurple focus:ring-0">
+              <input type="checkbox" name="categoryIds" value="<%= cat.id %>" checked class="panel-cat-checkbox rounded border-slate-700 text-blurple focus:ring-0">
               <span><%= cat.name %></span>
             </label>
           <% }); %>
@@ -405,7 +467,7 @@ Click a department below to open a private ticket with our support staff.</texta
 
       <div class="flex items-center justify-end gap-3 pt-4 border-t border-[#27272A]">
         <button type="button" id="cancel-panel-btn" class="px-4 py-2 rounded-xl bg-[#111113] hover:bg-[#18181B] text-white text-xs font-semibold">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold ">Save Panel</button>
+        <button type="submit" id="save-panel-submit-btn" class="px-5 py-2.5 rounded-xl bg-blurple hover:bg-blurple-hover text-white text-xs font-bold">Save Panel</button>
       </div>
     </form>
   </div>
@@ -582,32 +644,78 @@ document.addEventListener('DOMContentLoaded', () => {
   const closePanelModal = document.getElementById('close-panel-modal');
   const cancelPanelBtn = document.getElementById('cancel-panel-btn');
 
-  function showPanelModal() { panelModal.classList.remove('hidden'); }
-  if (openNewPanelBtn) openNewPanelBtn.addEventListener('click', showPanelModal);
-  if (createFirstPanelBtn) createFirstPanelBtn.addEventListener('click', showPanelModal);
+  function showPanelModal(panel = null) {
+    document.getElementById('panel-id').value = panel ? (panel.id || '') : '';
+    document.getElementById('panel-title').value = panel ? (panel.panelEmbed?.title || 'Server Support Desk') : 'Server Support Desk';
+    document.getElementById('panel-desc').value = panel ? (panel.panelEmbed?.description || '') : 'Need assistance, have questions, or need to report an incident?\nClick a department below to open a private ticket with our support staff.';
+    document.getElementById('panel-selector').value = panel ? (panel.selectorStyle || 'buttons') : 'buttons';
+    document.getElementById('panel-color').value = panel ? (panel.panelEmbed?.color || '#5865F2') : '#5865F2';
+    document.getElementById('panel-thumbnail').value = panel ? (panel.panelEmbed?.thumbnailUrl || '') : '';
+    document.getElementById('panel-banner').value = panel ? (panel.panelEmbed?.bannerUrl || '') : '';
+    document.getElementById('panel-footer').value = panel ? (panel.panelEmbed?.footer || 'Tickets are handled privately with staff') : 'Tickets are handled privately with staff';
+    document.getElementById('panel-support-role').value = panel ? (panel.supportRoleId || '') : '';
+    document.getElementById('panel-log-channel').value = panel ? (panel.logChannelId || '') : '';
+
+    const assigned = panel && Array.isArray(panel.categoryIds) ? panel.categoryIds : null;
+    document.querySelectorAll('.panel-cat-checkbox').forEach(cb => {
+      cb.checked = assigned ? assigned.includes(cb.value) : true;
+    });
+
+    document.getElementById('panel-modal-title').innerHTML = `<i data-lucide="${panel ? 'edit-3' : 'layout'}" class="w-5 h-5 text-cyan-accent"></i><span>${panel ? 'Edit Support Ticket Panel' : 'Design Support Ticket Panel'}</span>`;
+    document.getElementById('save-panel-submit-btn').textContent = panel ? 'Save & Update Live Panel' : 'Save Panel';
+    if (window.lucide) window.lucide.createIcons();
+    panelModal.classList.remove('hidden');
+  }
+  if (openNewPanelBtn) openNewPanelBtn.addEventListener('click', () => showPanelModal(null));
+  if (createFirstPanelBtn) createFirstPanelBtn.addEventListener('click', () => showPanelModal(null));
   if (closePanelModal) closePanelModal.addEventListener('click', () => panelModal.classList.add('hidden'));
   if (cancelPanelBtn) cancelPanelBtn.addEventListener('click', () => panelModal.classList.add('hidden'));
 
+  document.querySelectorAll('.edit-panel-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      try {
+        showPanelModal(JSON.parse(btn.getAttribute('data-panel')));
+      } catch (err) {
+        alert('Error loading panel data: ' + err.message);
+      }
+    });
+  });
+
   document.getElementById('panel-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const existingId = document.getElementById('panel-id').value.trim();
     const checked = Array.from(document.querySelectorAll('input[name="categoryIds"]:checked')).map(c => c.value);
     const payload = {
+      id: existingId || undefined,
       title: document.getElementById('panel-title').value,
       description: document.getElementById('panel-desc').value,
       selectorStyle: document.getElementById('panel-selector').value,
       color: document.getElementById('panel-color').value,
+      thumbnailUrl: document.getElementById('panel-thumbnail').value.trim(),
+      bannerUrl: document.getElementById('panel-banner').value.trim(),
+      footer: document.getElementById('panel-footer').value.trim(),
+      supportRoleId: document.getElementById('panel-support-role').value,
+      logChannelId: document.getElementById('panel-log-channel').value,
       categoryIds: checked
     };
 
     try {
-      const res = await fetch(`/api/guilds/${guildId}/tickets/panels`, {
-        method: 'POST',
+      const url = existingId
+        ? `/api/guilds/${guildId}/tickets/panels/${encodeURIComponent(existingId)}`
+        : `/api/guilds/${guildId}/tickets/panels`;
+      const res = await fetch(url, {
+        method: existingId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (data.success) window.location.reload();
-      else alert(data.error || 'Failed to save panel');
+      if (data.success) {
+        if (window.showToast) showToast(data.warning || data.message || 'Ticket panel saved!', data.warning ? 'info' : 'success');
+        setTimeout(() => window.location.reload(), data.warning ? 1600 : 400);
+      } else {
+        if (window.showToast) showToast(data.error || 'Failed to save panel', 'error');
+        else alert(data.error || 'Failed to save panel');
+      }
     } catch {
       alert('Network error saving panel');
     }

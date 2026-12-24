@@ -3,16 +3,8 @@
  * Deploys an interactive multi-category ticket panel (buttons or dropdown)
  */
 
-const {
-  SlashCommandBuilder,
-  PermissionsBitField,
-  ChannelType,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  StringSelectMenuBuilder
-} = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -69,12 +61,7 @@ module.exports = {
       return ctx.reply({ content: '❌ No ticket categories found. Please configure categories in the dashboard first.', ephemeral: true });
     }
 
-    const embed = new EmbedBuilder()
-      .setTitle(title || '🎫 Server Support Desk')
-      .setDescription(description || 'Need help, want to report a rule-breaker, or have a question about the server?\nClick a department button below to open a private support ticket with our staff team!')
-      .setColor(color)
-      .setFooter({ text: 'A private channel will be created exclusively for you and staff' })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: title || '🎫 Server Support Desk', description: description || 'Need help, want to report a rule-breaker, or have a question about the server?\nClick a department button below to open a private support ticket with our staff team!', color: color, footer: { text: 'A private channel will be created exclusively for you and staff' }, module: "Support Tickets" });
 
     const components = [];
 

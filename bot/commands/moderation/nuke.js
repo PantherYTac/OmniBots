@@ -3,7 +3,8 @@
  * Clones the current channel, purges all messages, and deletes the original
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 
 module.exports = {
   module: 'moderation',
@@ -35,12 +36,7 @@ module.exports = {
       await channel.delete(`Nuked by ${ctx.user.tag}`);
       await newChannel.setPosition(position);
 
-      const embed = new EmbedBuilder()
-        .setTitle('💥 Channel Nuked')
-        .setColor('#5865F2')
-        .setDescription(`This channel has been nuked and purged clean by ${ctx.user}.`)
-        .setImage('https://media.giphy.com/media/oe33xf3B50fsc/giphy.gif')
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '💥 Channel Nuked', color: '#5865F2', description: `This channel has been nuked and purged clean by ${ctx.user}.`, image: 'https://media.giphy.com/media/oe33xf3B50fsc/giphy.gif', module: "Moderation" });
 
       return newChannel.send({ embeds: [embed] });
     } catch (err) {

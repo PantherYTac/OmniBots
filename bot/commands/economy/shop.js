@@ -2,7 +2,8 @@
  * Economy Command: /shop and /buy
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -40,12 +41,7 @@ module.exports = {
         return `**${idx + 1}. ${item.name}** (\`ID: ${item.id}\`)\nPrice: ${symbol} **${item.price.toLocaleString()}** ${roleText}\n*${item.description || 'No description'}*`;
       }).join('\n\n');
 
-      const embed = new EmbedBuilder()
-        .setTitle(`🛒 ${interaction.guild.name} Server Shop`)
-        .setColor('#5865F2')
-        .setDescription(desc)
-        .setFooter({ text: 'Use /shop buy item_id to purchase' })
-        .setTimestamp();
+      const embed = createRichEmbed({ title: `🛒 ${interaction.guild.name} Server Shop`, color: '#5865F2', description: desc, footer: { text: 'Use /shop buy item_id to purchase' }, module: "Economy" });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -76,12 +72,7 @@ module.exports = {
         }
       }
 
-      const embed = new EmbedBuilder()
-        .setTitle('🎉 Purchase Completed!')
-        .setColor('#57F287')
-        .setDescription(`You successfully purchased **${item.name}** for ${symbol} **${item.price.toLocaleString()}**${roleMsg}`)
-        .addFields({ name: 'Remaining Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` })
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🎉 Purchase Completed!', color: '#57F287', description: `You successfully purchased **${item.name}** for ${symbol} **${item.price.toLocaleString()}**${roleMsg}`, fields: [{ name: 'Remaining Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` }], module: "Economy" });
 
       return interaction.reply({ embeds: [embed] });
     }

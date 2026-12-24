@@ -3,7 +3,8 @@
  * Rename the current ticket channel
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -34,9 +35,7 @@ module.exports = {
     const oldName = ctx.channel.name;
     await ctx.channel.setName(cleanName);
 
-    const embed = new EmbedBuilder()
-      .setColor('#38BDF8')
-      .setDescription(`✏️ Channel renamed from **#${oldName}** to **#${cleanName}** by ${ctx.user}.`);
+    const embed = createRichEmbed({ color: '#38BDF8', description: `✏️ Channel renamed from **#${oldName}** to **#${cleanName}** by ${ctx.user}.`, module: "Support Tickets" });
 
     return ctx.reply({ embeds: [embed] });
   }

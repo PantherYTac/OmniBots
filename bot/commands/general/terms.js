@@ -3,7 +3,8 @@
  * Displays bot terms of service summary and direct link button to the hosted legal page
  */
 
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -14,14 +15,7 @@ module.exports = {
     const baseUrl = process.env.DASHBOARD_URL || (process.env.CALLBACK_URL || '').replace(/\/auth\/discord\/callback\/?$/, '') || 'http://localhost:3000';
     const termsUrl = `${baseUrl}/terms`;
 
-    const embed = new EmbedBuilder()
-      .setTitle('📜 Terms of Service & Usage Guidelines')
-      .setColor('#5865F2')
-      .setDescription(
-        'By inviting the bot or executing commands, you agree to these Terms and Discord Community Guidelines.'
-      )
-      .addFields(
-        {
+    const embed = createRichEmbed({ title: '📜 Terms of Service & Usage Guidelines', color: '#5865F2', description: 'By inviting the bot or executing commands, you agree to these Terms and Discord Community Guidelines.', footer: { text: 'Click the button below to view the full verification-ready terms.' }, fields: [{
           name: '🎂 Age Requirement',
           value: 'You must be at least **13 years old** (or the minimum legal age in your country) to use the bot and Discord.',
           inline: false
@@ -40,10 +34,7 @@ module.exports = {
           name: '⚖️ Service Availability',
           value: 'The bot is provided on an "as-is" basis. Server administrators and bot operators may modify or reset features when necessary.',
           inline: false
-        }
-      )
-      .setFooter({ text: 'Click the button below to view the full verification-ready terms.' })
-      .setTimestamp();
+        }], module: "General" });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()

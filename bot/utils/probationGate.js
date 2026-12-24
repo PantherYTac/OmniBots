@@ -5,7 +5,8 @@
  * - Auto-quarantines rapid multi-channel spam without noisy CAPTCHAs.
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('./embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 
@@ -99,17 +100,10 @@ async function notifyProbationQueue(guild, cfg, queueEntry, extraNote = '') {
       multi_channel_spam: 'Rapid Multi-Channel Spam Quarantined'
     };
 
-    const embed = new EmbedBuilder()
-      .setTitle(`Silent Probation: ${triggerLabelMap[queueEntry.triggerType] || 'Held Attempt'}`)
-      .setColor(queueEntry.triggerType === 'multi_channel_spam' ? '#EF4444' : '#F59E0B')
-      .addFields(
-        { name: 'Member', value: `<@${queueEntry.userId}> (\`${queueEntry.userTag}\`)`, inline: true },
+    const embed = createRichEmbed({ title: `Silent Probation: ${triggerLabelMap[queueEntry.triggerType] || 'Held Attempt'}`, color: queueEntry.triggerType === 'multi_channel_spam' ? '#EF4444' : '#F59E0B', footer: { text: `Queue ID: ${queueEntry.id}` }, fields: [{ name: 'Member', value: `<@${queueEntry.userId}> (\`${queueEntry.userTag}\`)`, inline: true },
         { name: 'Channel', value: `<#${queueEntry.channelId}>`, inline: true },
         { name: 'Trigger', value: triggerLabelMap[queueEntry.triggerType] || queueEntry.triggerType, inline: true },
-        { name: 'Held Message', value: (queueEntry.content || '[No text]').slice(0, 900), inline: false }
-      )
-      .setFooter({ text: `Queue ID: ${queueEntry.id}` })
-      .setTimestamp();
+        { name: 'Held Message', value: (queueEntry.content || '[No text]').slice(0, 900), inline: false }], module: "Probation" });
 
     if (extraNote) {
       embed.addFields({ name: 'Action Taken', value: extraNote, inline: false });

@@ -173,43 +173,35 @@ function buildLogEmbed({
     ? color
     : (/^#[0-9A-Fa-f]{6}$/.test(tpl.color || '') ? tpl.color : meta.color);
 
-  const embed = new EmbedBuilder()
-    .setTitle((tpl.title && tpl.title !== '{event_title}' ? replaceTpl(tpl.title) : (title || meta.label)).slice(0, 256))
-    .setColor(finalColor)
-    .setTimestamp();
+  const { createRichEmbed } = require('../bot/utils/embedBuilder');
 
+  const finalTitle = tpl.title && tpl.title !== '{event_title}' ? replaceTpl(tpl.title) : (title || meta.label);
   const finalDesc = tpl.description && tpl.description !== '{description}'
     ? replaceTpl(tpl.description)
     : description;
-  if (finalDesc) {
-    embed.setDescription(String(finalDesc).slice(0, 4096));
-  }
 
-  if (author && author.name) {
-    embed.setAuthor({
-      name: String(author.name).slice(0, 256),
-      ...(isSafeHttpUrl(author.iconURL) ? { iconURL: author.iconURL } : {})
-    });
-  } else if (tpl.authorName) {
-    embed.setAuthor({
-      name: replaceTpl(tpl.authorName).slice(0, 256),
-      ...(isSafeHttpUrl(tpl.authorIconUrl) ? { iconURL: tpl.authorIconUrl } : {})
-    });
-  }
+  const resolvedAuthor = (author && author.name)
+    ? {
+        name: String(author.name),
+        ...(isSafeHttpUrl(author.iconURL) ? { iconURL: author.iconURL } : {})
+      }
+    : (tpl.authorName
+        ? {
+            name: replaceTpl(tpl.authorName),
+            ...(isSafeHttpUrl(tpl.authorIconUrl) ? { iconURL: tpl.authorIconUrl } : {})
+          }
+        : undefined);
 
-  const finalThumb = isSafeHttpUrl(thumbnail) ? thumbnail : (isSafeHttpUrl(tpl.thumbnailUrl) ? tpl.thumbnailUrl : '');
-  if (finalThumb) embed.setThumbnail(finalThumb);
-
-  const finalImage = isSafeHttpUrl(image) ? image : (isSafeHttpUrl(tpl.imageUrl) ? tpl.imageUrl : '');
-  if (finalImage) embed.setImage(finalImage);
+  const finalThumb = isSafeHttpUrl(thumbnail) ? thumbnail : (isSafeHttpUrl(tpl.thumbnailUrl) ? tpl.thumbnailUrl : undefined);
+  const finalImage = isSafeHttpUrl(image) ? image : (isSafeHttpUrl(tpl.imageUrl) ? tpl.imageUrl : undefined);
 
   const allFields = [];
   if (Array.isArray(fields)) {
     for (const f of fields) {
       if (f && f.name && f.value !== undefined) {
         allFields.push({
-          name: String(f.name).slice(0, 256),
-          value: String(f.value || '-').slice(0, 1024),
+          name: String(f.name),
+          value: String(f.value || '-'),
           inline: Boolean(f.inline)
         });
       }
@@ -219,26 +211,30 @@ function buildLogEmbed({
     for (const tf of tpl.fields) {
       if (tf && tf.name && tf.value) {
         allFields.push({
-          name: replaceTpl(tf.name).slice(0, 256),
-          value: replaceTpl(tf.value).slice(0, 1024),
+          name: replaceTpl(tf.name),
+          value: replaceTpl(tf.value),
           inline: Boolean(tf.inline)
         });
       }
     }
   }
-  if (allFields.length > 0) {
-    embed.addFields(allFields.slice(0, 25));
-  }
 
   const footerText = footer || (tpl.footerText ? replaceTpl(tpl.footerText) : `OmniBots • ${meta.category || 'Audit Logs'}`);
-  if (footerText) {
-    embed.setFooter({
-      text: String(footerText).slice(0, 2048),
-      ...(isSafeHttpUrl(tpl.footerIconUrl) ? { iconURL: tpl.footerIconUrl } : {})
-    });
-  }
 
-  return embed;
+  return createRichEmbed({
+    guild,
+    color: finalColor,
+    author: resolvedAuthor,
+    title: finalTitle,
+    description: finalDesc,
+    thumbnail: finalThumb,
+    image: finalImage,
+    fields: allFields,
+    footerText,
+    footerIconURL: isSafeHttpUrl(tpl.footerIconUrl) ? tpl.footerIconUrl : undefined,
+    module: meta.category || 'Audit Logs',
+    action: eventKey
+  });
 }
 
 /**

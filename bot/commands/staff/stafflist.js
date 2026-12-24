@@ -3,7 +3,8 @@
  * Displays the structured staff roster ordered cleanly from highest rank (#1) to lowest.
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { getGuildStaffRoster } = require('../../utils/staffManager');
 
 module.exports = {
@@ -20,10 +21,7 @@ module.exports = {
     }
 
     const { config, rosterTiers, baseStaffMembers } = await getGuildStaffRoster(ctx.guild);
-    const embed = new EmbedBuilder()
-      .setTitle(`${ctx.guild.name} — Staff Roster`)
-      .setColor('#6366F1')
-      .setTimestamp();
+    const embed = createRichEmbed({ title: `${ctx.guild.name} — Staff Roster`, color: '#6366F1', module: "Staff" });
 
     let totalStaff = 0;
     for (const tier of rosterTiers) {
@@ -61,7 +59,11 @@ module.exports = {
       });
     }
 
-    embed.setFooter({ text: `Total Mapped Staff: ${totalStaff} • Ranked Highest (#1) to Lowest` });
+    const existingFooter = embed.toJSON().footer || {};
+    embed.setFooter({
+      text: `Total Mapped Staff: ${totalStaff} • Ranked Highest (#1) to Lowest`,
+      ...(existingFooter.icon_url ? { iconURL: existingFooter.icon_url } : {})
+    });
     return ctx.reply({ embeds: [embed] });
   }
 };

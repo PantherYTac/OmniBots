@@ -3,7 +3,8 @@
  * Admin command to reset a member's XP and Level to 0
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -29,11 +30,7 @@ module.exports = {
 
     await db.levels.save(ctx.guild.id, targetUser.id, current);
 
-    const embed = new EmbedBuilder()
-      .setTitle('🔄 XP Reset')
-      .setColor('#ED4245')
-      .setDescription(`XP and Level progress for **${targetUser.tag}** have been reset to zero by ${ctx.user}.`)
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '🔄 XP Reset', color: '#ED4245', description: `XP and Level progress for **${targetUser.tag}** have been reset to zero by ${ctx.user}.`, module: "Leveling" });
 
     return ctx.reply({ embeds: [embed] });
   }

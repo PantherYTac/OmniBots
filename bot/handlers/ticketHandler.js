@@ -3,18 +3,8 @@
  * Scoped per (botId, guildId) across all active bots
  */
 
-const {
-  ChannelType,
-  PermissionsBitField,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ModalBuilder,
-  TextInputBuilder,
-  TextInputStyle,
-  AttachmentBuilder
-} = require('discord.js');
+const { ChannelType, PermissionsBitField, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder } = require('discord.js');
+const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { generateHtmlTranscript } = require('../utils/transcriptGenerator');
@@ -213,28 +203,14 @@ async function createTicketChannel(interaction, category, answers = []) {
     const welcomeTitle = (welcomeCfg.title || `🎫 ${category.name}`).replace(/\{user\}/g, user.username);
     const welcomeDesc = (welcomeCfg.description || `Welcome ${user}! Support will be with you shortly.\nPlease describe your inquiry in detail.`).replace(/\{user\}/g, `${user}`);
 
-    const welcomeEmbed = new EmbedBuilder()
-      .setTitle(welcomeTitle)
-      .setDescription(welcomeDesc)
-      .setColor(welcomeCfg.color || '#5865F2')
-      .addFields(
-        { name: '👤 Opener', value: `${user} (\`${user.id}\`)`, inline: true },
+    const welcomeEmbed = createRichEmbed({ title: welcomeTitle, description: welcomeDesc, color: welcomeCfg.color || '#5865F2', thumbnail: user.displayAvatarURL({ size: 128 }), footer: { text: `Ticket ID: ${ticketId} • OmniBots Support Suite` }, fields: [{ name: '👤 Opener', value: `${user} (\`${user.id}\`)`, inline: true },
         { name: '📂 Department', value: `${category.emoji || '🎫'} ${category.name}`, inline: true },
-        { name: '🔖 Status', value: '🟢 Open & Waiting', inline: true }
-      )
-      .setThumbnail(user.displayAvatarURL({ size: 128 }))
-      .setFooter({ text: `Ticket ID: ${ticketId} • OmniBots Support Suite` })
-      .setTimestamp();
+        { name: '🔖 Status', value: '🟢 Open & Waiting', inline: true }], module: "Support Tickets" });
 
     // If modal answers provided, format them in an embed
     let answersEmbed = null;
     if (answers.length > 0) {
-      answersEmbed = new EmbedBuilder()
-        .setTitle('📋 Pre-Ticket Questionnaire Answers')
-        .setColor('#38BDF8')
-        .setDescription(
-          answers.map(a => `**${a.prompt}:**\n> ${a.answer || '*(No answer provided)*'}`).join('\n\n')
-        );
+      answersEmbed = createRichEmbed({ title: '📋 Pre-Ticket Questionnaire Answers', color: '#38BDF8', description: answers.map(a => `**${a.prompt}:**\n> ${a.answer || '*(No answer provided)*'}`).join('\n\n'), module: "Support Tickets" });
     }
 
     // Persistent Action Controls
@@ -284,9 +260,7 @@ async function handleTicketButtonAction(interaction) {
       await db.tickets.update(ticketId, { claimedBy: null, claimedByTag: null });
       return interaction.reply({
         embeds: [
-          new EmbedBuilder()
-            .setColor('#8B949E')
-            .setDescription(`ℹ️ ${user} has **unclaimed** this ticket. It is now open for any staff member.`)
+          createRichEmbed({ color: '#8B949E', description: `ℹ️ ${user} has **unclaimed** this ticket. It is now open for any staff member.`, module: "Support Tickets" })
         ]
       });
     } else {
@@ -294,9 +268,7 @@ async function handleTicketButtonAction(interaction) {
       await db.tickets.update(ticketId, { claimedBy: user.id, claimedByTag: user.tag });
       return interaction.reply({
         embeds: [
-          new EmbedBuilder()
-            .setColor('#57F287')
-            .setDescription(`🙋‍♂️ **Ticket Claimed!** ${user} is now managing this support ticket.`)
+          createRichEmbed({ color: '#57F287', description: `🙋‍♂️ **Ticket Claimed!** ${user} is now managing this support ticket.`, module: "Support Tickets" })
         ]
       });
     }
@@ -314,9 +286,7 @@ async function handleTicketButtonAction(interaction) {
       await db.tickets.update(ticketId, { locked: false });
       return interaction.reply({
         embeds: [
-          new EmbedBuilder()
-            .setColor('#57F287')
-            .setDescription(`🔓 **Ticket Unlocked:** The ticket opener (<@${targetUserId}>) can now send messages again.`)
+          createRichEmbed({ color: '#57F287', description: `🔓 **Ticket Unlocked:** The ticket opener (<@${targetUserId}>) can now send messages again.`, module: "Support Tickets" })
         ]
       });
     } else {
@@ -325,9 +295,7 @@ async function handleTicketButtonAction(interaction) {
       await db.tickets.update(ticketId, { locked: true });
       return interaction.reply({
         embeds: [
-          new EmbedBuilder()
-            .setColor('#ED4245')
-            .setDescription(`🔒 **Ticket Locked:** The ticket opener (<@${targetUserId}>) has been temporarily muted from sending messages.`)
+          createRichEmbed({ color: '#ED4245', description: `🔒 **Ticket Locked:** The ticket opener (<@${targetUserId}>) has been temporarily muted from sending messages.`, module: "Support Tickets" })
         ]
       });
     }
@@ -438,16 +406,10 @@ async function closeTicketFinal(interaction, ticketId, reason = 'No reason provi
     if (logChanId) {
       const logChan = guild.channels.cache.get(logChanId);
       if (logChan && logChan.isTextBased()) {
-        const logEmbed = new EmbedBuilder()
-          .setTitle(`📁 Ticket Closed: #${channel.name}`)
-          .setColor('#5865F2')
-          .addFields(
-            { name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
+        const logEmbed = createRichEmbed({ title: `📁 Ticket Closed: #${channel.name}`, color: '#5865F2', fields: [{ name: 'Ticket ID', value: `\`${ticketId}\``, inline: true },
             { name: 'Opener', value: `<@${ticket.openerId || ticket.userId}>`, inline: true },
             { name: 'Closed By', value: `${user} (\`${user.tag}\`)`, inline: true },
-            { name: 'Reason', value: reason }
-          )
-          .setTimestamp();
+            { name: 'Reason', value: reason }], module: "Support Tickets" });
 
         const attachment = new AttachmentBuilder(transcriptBuffer, { name: `transcript-${ticketId}.html` });
         await logChan.send({ embeds: [logEmbed], files: [attachment] }).catch(() => {});
@@ -460,12 +422,7 @@ async function closeTicketFinal(interaction, ticketId, reason = 'No reason provi
       try {
         const openerUser = await guild.client.users.fetch(openerId).catch(() => null);
         if (openerUser) {
-          const dmEmbed = new EmbedBuilder()
-            .setTitle(`📬 Your Ticket in ${guild.name} has been Closed`)
-            .setColor('#5865F2')
-            .setDescription(`Your ticket **#${channel.name}** has been closed.\n\n**Reason:** ${reason}\n**Closed By:** ${user.tag}`)
-            .setFooter({ text: 'A copy of your HTML chat transcript is attached below.' })
-            .setTimestamp();
+          const dmEmbed = createRichEmbed({ title: `📬 Your Ticket in ${guild.name} has been Closed`, color: '#5865F2', description: `Your ticket **#${channel.name}** has been closed.\n\n**Reason:** ${reason}\n**Closed By:** ${user.tag}`, footer: { text: 'A copy of your HTML chat transcript is attached below.' }, module: "Support Tickets" });
 
           const dmAttachment = new AttachmentBuilder(transcriptBuffer, { name: `transcript-${ticketId}.html` });
           await openerUser.send({ embeds: [dmEmbed], files: [dmAttachment] }).catch(() => {});
@@ -480,9 +437,7 @@ async function closeTicketFinal(interaction, ticketId, reason = 'No reason provi
       await channel.setName(`closed-${ticket.openerTag || 'ticket'}`).catch(() => {});
       await channel.send({
         embeds: [
-          new EmbedBuilder()
-            .setColor('#8B949E')
-            .setDescription(`📁 This ticket is now **Archived & Closed** by ${user}.\n**Reason:** ${reason}`)
+          createRichEmbed({ color: '#8B949E', description: `📁 This ticket is now **Archived & Closed** by ${user}.\n**Reason:** ${reason}`, module: "Support Tickets" })
         ]
       });
     } else {

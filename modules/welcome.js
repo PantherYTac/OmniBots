@@ -176,51 +176,47 @@ async function buildGreetingPayload({ type = 'welcome', cfg = {}, ctx = {}, isTe
     };
   }
 
-  // Rich Embed Mode (Inline Rich Embed Editor config)
+  // Rich Embed Mode (Inline Rich Embed Editor config routed through centralized embedBuilder)
+  const { createRichEmbed } = require('../bot/utils/embedBuilder');
   const eb = cfg.embed || {};
   const color = /^#[0-9A-Fa-f]{6}$/.test(eb.color || '') ? eb.color : (isWelcome ? '#6366F1' : '#EF4444');
   const title = interpolateGreetingVars(eb.title || (isWelcome ? 'Welcome to {server}' : 'Member Departed — {server}'), ctx);
   const desc = interpolateGreetingVars(eb.description || textContent, ctx);
 
-  const embed = new EmbedBuilder()
-    .setColor(color)
-    .setTitle((isTest ? `[Test] ${title}` : title).slice(0, 256))
-    .setDescription(desc.slice(0, 4096))
-    .setTimestamp();
-
-  const authorName = eb.authorName ? interpolateGreetingVars(eb.authorName, ctx) : '';
+  const authorName = eb.authorName ? interpolateGreetingVars(eb.authorName, ctx) : ctx.serverName;
   const authorIcon = eb.authorIconUrl ? interpolateGreetingVars(eb.authorIconUrl, ctx) : ctx.serverIconUrl;
-  if (authorName) {
-    embed.setAuthor({
-      name: authorName.slice(0, 256),
-      ...(isSafeHttpUrl(authorIcon) ? { iconURL: authorIcon } : {})
-    });
-  }
-
   const rawThumb = eb.thumbnailUrl !== undefined ? eb.thumbnailUrl : '{user_avatar}';
   const thumbUrl = interpolateGreetingVars(rawThumb, ctx);
-  if (isSafeHttpUrl(thumbUrl)) embed.setThumbnail(thumbUrl);
-
   const imgUrl = eb.imageUrl ? interpolateGreetingVars(eb.imageUrl, ctx) : '';
-  if (isSafeHttpUrl(imgUrl)) embed.setImage(imgUrl);
-
-  if (Array.isArray(eb.fields) && eb.fields.length > 0) {
-    const builtFields = eb.fields
-      .filter(f => f && f.name && f.value)
-      .map(f => ({
-        name: interpolateGreetingVars(f.name, ctx).slice(0, 256),
-        value: interpolateGreetingVars(f.value, ctx).slice(0, 1024),
-        inline: Boolean(f.inline)
-      }));
-    if (builtFields.length > 0) embed.addFields(builtFields.slice(0, 25));
-  }
+  const builtFields = Array.isArray(eb.fields)
+    ? eb.fields
+        .filter(f => f && f.name && f.value)
+        .map(f => ({
+          name: interpolateGreetingVars(f.name, ctx),
+          value: interpolateGreetingVars(f.value, ctx),
+          inline: Boolean(f.inline)
+        }))
+    : [];
 
   const footerText = eb.footerText
     ? interpolateGreetingVars(eb.footerText, ctx)
     : (isWelcome ? `Member #${ctx.memberCount}` : `Remaining Members: ${ctx.memberCount}`);
-  embed.setFooter({
-    text: footerText.slice(0, 2048),
-    ...(isSafeHttpUrl(eb.footerIconUrl) ? { iconURL: eb.footerIconUrl } : {})
+
+  const embed = createRichEmbed({
+    color,
+    authorName,
+    authorIconURL: isSafeHttpUrl(authorIcon) ? authorIcon : undefined,
+    title: isTest ? `[Test] ${title}` : title,
+    description: desc,
+    thumbnail: isSafeHttpUrl(thumbUrl) ? thumbUrl : undefined,
+    image: isSafeHttpUrl(imgUrl) ? imgUrl : undefined,
+    fields: builtFields,
+    footerText,
+    footerIconURL: isSafeHttpUrl(eb.footerIconUrl) ? eb.footerIconUrl : undefined,
+    user: { id: ctx.userId, username: ctx.username, tag: ctx.userTag, avatarUrl: ctx.userAvatar },
+    guild: { name: ctx.serverName, iconUrl: ctx.serverIconUrl },
+    module: isWelcome ? 'Welcome' : 'Farewell',
+    status: isWelcome ? 'Joined' : 'Departed'
   });
 
   return {

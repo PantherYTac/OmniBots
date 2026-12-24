@@ -3,7 +3,8 @@
  * Claim weekly coin reward (7 day cooldown)
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const WEEKLY_AMOUNT = 2500;
@@ -35,16 +36,8 @@ module.exports = {
     userEco.lastWeekly = now;
     await db.economy.save(ctx.guild.id, ctx.user.id, userEco);
 
-    const embed = new EmbedBuilder()
-      .setTitle('💰 Weekly Allowance Claimed!')
-      .setColor('#57F287')
-      .setDescription(`You claimed your weekly reward of **${WEEKLY_AMOUNT.toLocaleString()} coins**!`)
-      .addFields(
-        { name: 'New Wallet Balance', value: `🪙 ${userEco.wallet.toLocaleString()}`, inline: true },
-        { name: 'Bank Balance', value: `🏦 ${(userEco.bank || 0).toLocaleString()}`, inline: true }
-      )
-      .setFooter({ text: 'Claim again in 7 days' })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '💰 Weekly Allowance Claimed!', color: '#57F287', description: `You claimed your weekly reward of **${WEEKLY_AMOUNT.toLocaleString()} coins**!`, footer: { text: 'Claim again in 7 days' }, fields: [{ name: 'New Wallet Balance', value: `🪙 ${userEco.wallet.toLocaleString()}`, inline: true },
+        { name: 'Bank Balance', value: `🏦 ${(userEco.bank || 0).toLocaleString()}`, inline: true }], module: "Economy" });
 
     return ctx.reply({ embeds: [embed] });
   }

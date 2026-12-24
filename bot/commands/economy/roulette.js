@@ -3,7 +3,8 @@
  * Casino roulette gambling mini-game (Red, Black, Green, or exact number)
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -55,32 +56,18 @@ module.exports = {
       eco.wallet += (winnings - bet);
       await db.economy.save(ctx.guild.id, ctx.user.id, eco);
 
-      const embed = new EmbedBuilder()
-        .setTitle('🎰 Roulette Winner!')
-        .setColor(rollColor === 'green' ? '#57F287' : (rollColor === 'red' ? '#ED4245' : '#2C2F33'))
-        .setDescription(`The roulette wheel spun and landed on **${colorEmoji} ${roll} (${rollColor.toUpperCase()})**!`)
-        .addFields(
-          { name: 'Your Bet', value: `${bet.toLocaleString()} on ${space.toUpperCase()}`, inline: true },
+      const embed = createRichEmbed({ title: '🎰 Roulette Winner!', color: rollColor === 'green' ? '#57F287' : (rollColor === 'red' ? '#ED4245' : '#2C2F33'), description: `The roulette wheel spun and landed on **${colorEmoji} ${roll} (${rollColor.toUpperCase()})**!`, fields: [{ name: 'Your Bet', value: `${bet.toLocaleString()} on ${space.toUpperCase()}`, inline: true },
           { name: 'Payout', value: `+${winnings.toLocaleString()} coins (${multiplier}x)`, inline: true },
-          { name: 'New Wallet', value: `🪙 ${eco.wallet.toLocaleString()}`, inline: true }
-        )
-        .setTimestamp();
+          { name: 'New Wallet', value: `🪙 ${eco.wallet.toLocaleString()}`, inline: true }], module: "Economy" });
 
       return ctx.reply({ embeds: [embed] });
     } else {
       eco.wallet -= bet;
       await db.economy.save(ctx.guild.id, ctx.user.id, eco);
 
-      const embed = new EmbedBuilder()
-        .setTitle('🎰 Roulette Result')
-        .setColor('#ED4245')
-        .setDescription(`The roulette wheel spun and landed on **${colorEmoji} ${roll} (${rollColor.toUpperCase()})**!`)
-        .addFields(
-          { name: 'Your Bet', value: `${bet.toLocaleString()} on ${space.toUpperCase()}`, inline: true },
+      const embed = createRichEmbed({ title: '🎰 Roulette Result', color: '#ED4245', description: `The roulette wheel spun and landed on **${colorEmoji} ${roll} (${rollColor.toUpperCase()})**!`, fields: [{ name: 'Your Bet', value: `${bet.toLocaleString()} on ${space.toUpperCase()}`, inline: true },
           { name: 'Result', value: `-${bet.toLocaleString()} coins`, inline: true },
-          { name: 'New Wallet', value: `🪙 ${eco.wallet.toLocaleString()}`, inline: true }
-        )
-        .setTimestamp();
+          { name: 'New Wallet', value: `🪙 ${eco.wallet.toLocaleString()}`, inline: true }], module: "Economy" });
 
       return ctx.reply({ embeds: [embed] });
     }

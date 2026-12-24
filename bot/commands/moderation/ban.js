@@ -2,7 +2,8 @@
  * Moderation Commands: /ban and /unban
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -69,15 +70,9 @@ module.exports = {
         reason
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('⛔ Member Banned')
-        .setColor('#ED4245')
-        .addFields(
-          { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      const embed = createRichEmbed({ title: '⛔ Member Banned', color: '#ED4245', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        )
-        .setTimestamp();
+          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -97,15 +92,9 @@ module.exports = {
           reason
         });
 
-        const embed = new EmbedBuilder()
-          .setTitle('✅ User Unbanned')
-          .setColor('#57F287')
-          .addFields(
-            { name: 'User ID', value: userId, inline: true },
+        const embed = createRichEmbed({ title: '✅ User Unbanned', color: '#57F287', fields: [{ name: 'User ID', value: userId, inline: true },
             { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-            { name: 'Reason', value: reason, inline: false }
-          )
-          .setTimestamp();
+            { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
         return interaction.reply({ embeds: [embed] });
       } catch (err) {

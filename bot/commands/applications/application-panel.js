@@ -3,15 +3,8 @@
  * Deploy an interactive staff application panel to a channel
  */
 
-const {
-  SlashCommandBuilder,
-  PermissionsBitField,
-  ChannelType,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle
-} = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -55,12 +48,7 @@ module.exports = {
     }
 
     const embedCfg = form.panelEmbed || {};
-    const embed = new EmbedBuilder()
-      .setTitle(embedCfg.title || `🛡️ ${form.name}`)
-      .setDescription(embedCfg.description || form.description || 'Click the button below to submit your application.')
-      .setColor(embedCfg.color || '#5865F2')
-      .setFooter({ text: 'Applications are reviewed privately by server leadership' })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: embedCfg.title || `🛡️ ${form.name}`, description: embedCfg.description || form.description || 'Click the button below to submit your application.', color: embedCfg.color || '#5865F2', footer: { text: 'Applications are reviewed privately by server leadership' }, module: "Applications" });
 
     if (embedCfg.bannerUrl) embed.setImage(embedCfg.bannerUrl);
 

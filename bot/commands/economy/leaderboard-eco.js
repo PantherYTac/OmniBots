@@ -2,7 +2,8 @@
  * Economy Command: /leaderboard-eco
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -32,11 +33,7 @@ module.exports = {
       return `${medal} **${name}** — ${symbol} **${total.toLocaleString()}** *(Wallet: ${entry.wallet || 0} | Bank: ${entry.bank || 0})*`;
     }));
 
-    const embed = new EmbedBuilder()
-      .setTitle(`💎 ${interaction.guild.name} Wealth Leaderboard`)
-      .setColor('#FEE75C')
-      .setDescription(rows.join('\n\n'))
-      .setTimestamp();
+    const embed = createRichEmbed({ title: `💎 ${interaction.guild.name} Wealth Leaderboard`, color: '#FEE75C', description: rows.join('\n\n'), module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

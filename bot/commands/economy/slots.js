@@ -2,7 +2,8 @@
  * Economy Minigame: /slots
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const ICONS = ['🍒', '🍋', '🍇', '💎', '7️⃣'];
@@ -50,16 +51,11 @@ module.exports = {
     await db.economy.save(guildId, userId, eco);
 
     const won = multiplier > 0;
-    const embed = new EmbedBuilder()
-      .setTitle('🎰 Slot Machine')
-      .setColor(won ? '#57F287' : '#ED4245')
-      .setDescription(`[ ${s1} | ${s2} | ${s3} ]\n\n` +
+    const embed = createRichEmbed({ title: '🎰 Slot Machine', color: won ? '#57F287' : '#ED4245', description: `[ ${s1} | ${s2} | ${s3} ]\n\n` +
         (won
           ? `🎉 **WINNER!** You won **${symbol} ${winnings.toLocaleString()}** (${multiplier}x multiplier)!`
           : `💀 **No match!** You lost **${symbol} ${bet.toLocaleString()}**.`
-        ))
-      .addFields({ name: 'Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` })
-      .setTimestamp();
+        ), fields: [{ name: 'Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}` }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

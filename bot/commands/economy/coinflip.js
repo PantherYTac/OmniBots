@@ -2,7 +2,8 @@
  * Economy Minigame: /coinflip
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -42,16 +43,9 @@ module.exports = {
 
     await db.economy.save(guildId, userId, eco);
 
-    const embed = new EmbedBuilder()
-      .setTitle(`🪙 Coinflip: The coin landed on ${outcome.toUpperCase()}!`)
-      .setColor(won ? '#57F287' : '#ED4245')
-      .setDescription(won ? `🎉 **You won ${symbol} ${bet.toLocaleString()}!**` : `💀 **You lost ${symbol} ${bet.toLocaleString()}!**`)
-      .addFields(
-        { name: 'Your Pick', value: choice.toUpperCase(), inline: true },
+    const embed = createRichEmbed({ title: `🪙 Coinflip: The coin landed on ${outcome.toUpperCase()}!`, color: won ? '#57F287' : '#ED4245', description: won ? `🎉 **You won ${symbol} ${bet.toLocaleString()}!**` : `💀 **You lost ${symbol} ${bet.toLocaleString()}!**`, fields: [{ name: 'Your Pick', value: choice.toUpperCase(), inline: true },
         { name: 'Result', value: outcome.toUpperCase(), inline: true },
-        { name: 'New Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}`, inline: true }
-      )
-      .setTimestamp();
+        { name: 'New Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}`, inline: true }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

@@ -2,7 +2,8 @@
  * Community Command: /set-birthday
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const MONTH_NAMES = [
@@ -41,11 +42,7 @@ module.exports = {
 
     const monthStr = MONTH_NAMES[month - 1];
 
-    const embed = new EmbedBuilder()
-      .setTitle('🎂 Birthday Registered!')
-      .setColor('#5865F2')
-      .setDescription(`Your birthday is saved as **${monthStr} ${day}**.\nThe server will announce and celebrate with you on your special day!`)
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '🎂 Birthday Registered!', color: '#5865F2', description: `Your birthday is saved as **${monthStr} ${day}**.\nThe server will announce and celebrate with you on your special day!`, module: "Community" });
 
     return interaction.reply({ embeds: [embed], ephemeral: true });
   }

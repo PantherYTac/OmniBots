@@ -53,9 +53,15 @@
                   <td class="py-2.5 px-4 font-mono text-[#FAFAFA]"><%= cmd.trigger %></td>
                   <td class="py-2.5 px-4 text-[#A1A1AA]"><%= cmd.response %></td>
                   <td class="py-2.5 px-4 text-right">
-                    <button onclick="deleteCommand('<%= cmd.trigger %>')" class="btn-secondary p-1.5 hover:text-[#EF4444]" title="Delete">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
+                    <div class="inline-flex items-center gap-1.5">
+                      <button type="button" class="edit-cmd-btn btn-secondary text-[11px] px-2.5 py-1 inline-flex items-center gap-1" data-cmd='<%- JSON.stringify({ trigger: cmd.trigger, response: cmd.response }).replace(/\x27/g, "&apos;") %>' title="Edit">
+                        <i data-lucide="edit-3" class="w-3 h-3"></i>
+                        <span>Edit</span>
+                      </button>
+                      <button type="button" onclick="deleteCommand('<%= cmd.trigger %>')" class="btn-secondary p-1.5 hover:text-[#EF4444]" title="Delete">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               <% }); %>
@@ -67,7 +73,71 @@
   </div>
 </main>
 
+<!-- Edit Custom Command Modal -->
+<div id="edit-cmd-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-lg p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="edit-3" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span>Edit Custom Command</span>
+      </h3>
+      <button type="button" id="close-edit-cmd-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <form id="edit-cmd-form" class="space-y-4">
+      <input type="hidden" id="edit-cmd-original">
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Keyword Trigger</label>
+        <input type="text" id="edit-cmd-trigger" required class="w-full px-3 py-2 text-xs font-mono">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Response Text</label>
+        <textarea id="edit-cmd-response" rows="3" required class="w-full p-3 text-xs"></textarea>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+        <button type="button" id="cancel-edit-cmd-btn" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-4 py-1.5">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
+  const editCmdModal = document.getElementById('edit-cmd-modal');
+  document.querySelectorAll('.edit-cmd-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cmd = JSON.parse(btn.getAttribute('data-cmd'));
+      document.getElementById('edit-cmd-original').value = cmd.trigger;
+      document.getElementById('edit-cmd-trigger').value = cmd.trigger;
+      document.getElementById('edit-cmd-response').value = cmd.response;
+      editCmdModal.classList.remove('hidden');
+    });
+  });
+  document.getElementById('close-edit-cmd-modal')?.addEventListener('click', () => editCmdModal.classList.add('hidden'));
+  document.getElementById('cancel-edit-cmd-btn')?.addEventListener('click', () => editCmdModal.classList.add('hidden'));
+
+  document.getElementById('edit-cmd-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const orig = document.getElementById('edit-cmd-original').value;
+    const trigger = document.getElementById('edit-cmd-trigger').value.trim();
+    const response = document.getElementById('edit-cmd-response').value.trim();
+    try {
+      const res = await fetch(`/api/guilds/<%= guild.id %>/custom-commands/${encodeURIComponent(orig)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger, response })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast('Command updated.');
+        setTimeout(() => location.reload(), 450);
+      } else {
+        showToast(data.error || 'Failed to update command', 'error');
+      }
+    } catch { showToast('Network error', 'error'); }
+  });
+
   document.getElementById('create-cmd-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const trigger = document.getElementById('cmd_trigger').value.trim();

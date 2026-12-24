@@ -2,7 +2,8 @@
  * Moderation Commands: /lock and /unlock
  */
 
-const { SlashCommandBuilder, PermissionsBitField, ChannelType, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField, ChannelType } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -36,11 +37,7 @@ module.exports = {
         AddReactions: false
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('🔒 Channel Locked')
-        .setColor('#ED4245')
-        .setDescription(`This channel has been locked down by staff.\n**Reason:** ${reason}`)
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🔒 Channel Locked', color: '#ED4245', description: `This channel has been locked down by staff.\n**Reason:** ${reason}`, module: "Moderation" });
 
       await targetChannel.send({ embeds: [embed] }).catch(() => {});
       return interaction.reply({ content: `🔒 Successfully locked ${targetChannel}.`, ephemeral: true });
@@ -52,11 +49,7 @@ module.exports = {
         AddReactions: null
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('🔓 Channel Unlocked')
-        .setColor('#57F287')
-        .setDescription('The lockdown has been lifted. Normal chat activity may resume.')
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🔓 Channel Unlocked', color: '#57F287', description: 'The lockdown has been lifted. Normal chat activity may resume.', module: "Moderation" });
 
       await targetChannel.send({ embeds: [embed] }).catch(() => {});
       return interaction.reply({ content: `🔓 Successfully unlocked ${targetChannel}.`, ephemeral: true });

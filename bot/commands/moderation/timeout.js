@@ -2,7 +2,8 @@
  * Moderation Commands: /timeout and /untimeout
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { parseDuration, formatDuration } = require('../../../shared/utils/helpers');
 
@@ -67,16 +68,10 @@ module.exports = {
         reason
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('🔇 Member Timed Out')
-        .setColor('#FFA500')
-        .addFields(
-          { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      const embed = createRichEmbed({ title: '🔇 Member Timed Out', color: '#FFA500', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Duration', value: formatDuration(durationMs), inline: true },
           { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        )
-        .setTimestamp();
+          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -94,15 +89,9 @@ module.exports = {
         reason
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('🔊 Timeout Removed')
-        .setColor('#57F287')
-        .addFields(
-          { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      const embed = createRichEmbed({ title: '🔊 Timeout Removed', color: '#57F287', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        )
-        .setTimestamp();
+          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
       return interaction.reply({ embeds: [embed] });
     }

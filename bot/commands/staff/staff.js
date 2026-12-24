@@ -4,14 +4,8 @@
  * and Promote / Demote / Warn actions with audit logging.
  */
 
-const {
-  SlashCommandBuilder,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  PermissionsBitField
-} = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { parseDuration } = require('../../../shared/utils/helpers');
 const {
@@ -89,10 +83,7 @@ module.exports = {
     // 1. /staff roster
     if (!group && sub === 'roster') {
       const { config, rosterTiers, baseStaffMembers } = await getGuildStaffRoster(ctx.guild);
-      const embed = new EmbedBuilder()
-        .setTitle(`${ctx.guild.name} — Staff Roster`)
-        .setColor('#6366F1')
-        .setTimestamp();
+      const embed = createRichEmbed({ title: `${ctx.guild.name} — Staff Roster`, color: '#6366F1', module: "Staff" });
 
       let totalStaff = 0;
       for (const tier of rosterTiers) {
@@ -129,7 +120,11 @@ module.exports = {
         });
       }
 
-      embed.setFooter({ text: `Total Mapped Staff: ${totalStaff}` });
+      const existingFooter = embed.toJSON().footer || {};
+      embed.setFooter({
+        text: `Total Mapped Staff: ${totalStaff}`,
+        ...(existingFooter.icon_url ? { iconURL: existingFooter.icon_url } : {})
+      });
       return ctx.reply({ embeds: [embed] });
     }
 
@@ -208,12 +203,7 @@ module.exports = {
 
       return ctx.reply({
         embeds: [
-          new EmbedBuilder()
-            .setTitle('Leave Request Submitted')
-            .setColor('#6366F1')
-            .setDescription(`Your **${durationStr}** Leave of Absence request (\`${leave.id}\`) is pending manager review.`)
-            .addFields({ name: 'Reason', value: reason })
-            .setTimestamp()
+          createRichEmbed({ title: 'Leave Request Submitted', color: '#6366F1', description: `Your **${durationStr}** Leave of Absence request (\`${leave.id}\`) is pending manager review.`, fields: [{ name: 'Reason', value: reason }], module: "Staff" })
         ],
         ephemeral: true
       });
@@ -323,11 +313,7 @@ module.exports = {
 
       return ctx.reply({
         embeds: [
-          new EmbedBuilder()
-            .setTitle(sub === 'promote' ? 'Staff Promotion Recorded' : 'Staff Demotion Recorded')
-            .setColor(sub === 'promote' ? '#10B981' : '#F59E0B')
-            .setDescription(`<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`)
-            .setTimestamp()
+          createRichEmbed({ title: sub === 'promote' ? 'Staff Promotion Recorded' : 'Staff Demotion Recorded', color: sub === 'promote' ? '#10B981' : '#F59E0B', description: `<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`, module: "Staff" })
         ]
       });
     }
@@ -354,11 +340,7 @@ module.exports = {
       // Notify staff member silently ignoring 50007
       await targetMember.send({
         embeds: [
-          new EmbedBuilder()
-            .setTitle(`Staff Warning — ${ctx.guild.name}`)
-            .setColor('#EF4444')
-            .setDescription(`You have received an official staff warning.\n\n**Reason:** ${reason}\n**Issued By:** ${ctx.user.tag}`)
-            .setTimestamp()
+          createRichEmbed({ title: `Staff Warning — ${ctx.guild.name}`, color: '#EF4444', description: `You have received an official staff warning.\n\n**Reason:** ${reason}\n**Issued By:** ${ctx.user.tag}`, module: "Staff" })
         ]
       }).catch(() => {});
 
@@ -374,11 +356,7 @@ module.exports = {
 
       return ctx.reply({
         embeds: [
-          new EmbedBuilder()
-            .setTitle('Staff Warning Logged')
-            .setColor('#EF4444')
-            .setDescription(`Warned <@${targetMember.id}> for: **${reason}**`)
-            .setTimestamp()
+          createRichEmbed({ title: 'Staff Warning Logged', color: '#EF4444', description: `Warned <@${targetMember.id}> for: **${reason}**`, module: "Staff" })
         ]
       });
     }

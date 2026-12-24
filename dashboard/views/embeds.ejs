@@ -91,8 +91,197 @@
         </div>
       </div>
     </div>
+
+    <!-- Saved & Sent Custom Embeds -->
+    <%
+      const savedEmbeds = Array.isArray(settings?.customEmbeds) ? settings.customEmbeds : [];
+      const emChMap = new Map((channels || []).map(c => [c.id, c.name]));
+    %>
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Sent Custom Embeds</h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Edit any previously sent embed message and update it live in Discord, or re-send if deleted.</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= savedEmbeds.length %> Total</span>
+      </div>
+
+      <% if (savedEmbeds.length === 0) { %>
+        <div class="p-8 text-center text-xs text-[var(--text-muted)]">No sent embeds recorded yet. Send an embed above to manage and edit it here.</div>
+      <% } else { %>
+        <div class="divide-y divide-[var(--border-subtle)]">
+          <% savedEmbeds.forEach(em => { %>
+            <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[var(--bg-elevated)]/40">
+              <div class="space-y-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: <%= em.color || '#6366F1' %>;"></span>
+                  <span class="text-sm font-medium text-[var(--text-primary)] truncate"><%= em.title %></span>
+                  <span class="text-[11px] font-mono text-[var(--text-muted)]">#<%= emChMap.get(em.channelId) || em.channelId %></span>
+                </div>
+                <p class="text-xs text-[var(--text-secondary)] truncate max-w-xl"><%= em.description %></p>
+              </div>
+              <div class="flex items-center gap-2 flex-shrink-0">
+                <button type="button" class="edit-em-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-embed='<%- JSON.stringify(em).replace(/\x27/g, "&apos;") %>'>
+                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  <span>Edit</span>
+                </button>
+                <button type="button" class="resend-em-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-id="<%= em.id %>" title="Re-send fresh message to Discord">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>Re-send</span>
+                </button>
+                <button type="button" class="del-em-btn btn-secondary p-1.5 hover:text-[#EF4444]" data-id="<%= em.id %>" title="Delete">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          <% }); %>
+        </div>
+      <% } %>
+    </section>
   </div>
 </main>
 
+<!-- Edit Custom Embed Modal -->
+<div id="edit-em-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="edit-3" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span>Edit Custom Embed</span>
+      </h3>
+      <button type="button" id="close-edit-em-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="edit-em-form" class="space-y-4">
+      <input type="hidden" id="edit-em-id">
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Channel</label>
+        <select id="edit-em-channel" class="w-full px-3 py-2 text-xs">
+          <% channels.forEach(ch => { %>
+            <option value="<%= ch.id %>"># <%= ch.name %></option>
+          <% }); %>
+        </select>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div class="sm:col-span-3">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Title</label>
+          <input type="text" id="edit-em-title" required class="w-full px-3 py-2 text-xs">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Color</label>
+          <input type="color" id="edit-em-color" class="w-full h-8 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Description</label>
+        <textarea id="edit-em-desc" rows="4" required class="w-full p-3 text-xs font-mono"></textarea>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Thumbnail URL</label>
+          <input type="url" id="edit-em-thumb" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Banner Image URL</label>
+          <input type="url" id="edit-em-image" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Footer Text</label>
+        <input type="text" id="edit-em-footer" class="w-full px-3 py-2 text-xs">
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+        <button type="button" id="cancel-edit-em-btn" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-4 py-1.5">Save &amp; Update Live Message</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  const editEmModal = document.getElementById('edit-em-modal');
+  document.querySelectorAll('.edit-em-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const em = JSON.parse(btn.getAttribute('data-embed'));
+      document.getElementById('edit-em-id').value = em.id;
+      document.getElementById('edit-em-channel').value = em.channelId || '';
+      document.getElementById('edit-em-title').value = em.title || '';
+      document.getElementById('edit-em-color').value = /^#[0-9A-Fa-f]{6}$/.test(em.color || '') ? em.color : '#6366F1';
+      document.getElementById('edit-em-desc').value = em.description || '';
+      document.getElementById('edit-em-thumb').value = em.thumbnailUrl || '';
+      document.getElementById('edit-em-image').value = em.imageUrl || '';
+      document.getElementById('edit-em-footer').value = em.footerText || '';
+      editEmModal.classList.remove('hidden');
+    });
+  });
+  document.getElementById('close-edit-em-modal')?.addEventListener('click', () => editEmModal.classList.add('hidden'));
+  document.getElementById('cancel-edit-em-btn')?.addEventListener('click', () => editEmModal.classList.add('hidden'));
+
+  document.getElementById('edit-em-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('edit-em-id').value;
+    try {
+      const res = await fetch(`/api/guilds/<%= guild.id %>/custom-embeds/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelId: document.getElementById('edit-em-channel').value,
+          title: document.getElementById('edit-em-title').value.trim(),
+          color: document.getElementById('edit-em-color').value,
+          description: document.getElementById('edit-em-desc').value.trim(),
+          thumbnailUrl: document.getElementById('edit-em-thumb').value.trim(),
+          imageUrl: document.getElementById('edit-em-image').value.trim(),
+          footerText: document.getElementById('edit-em-footer').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(data.warning || data.message || 'Custom embed updated!', data.warning ? 'info' : 'success');
+        setTimeout(() => location.reload(), data.warning ? 1600 : 450);
+      } else {
+        showToast(data.error || 'Failed updating custom embed.', 'error');
+      }
+    } catch { showToast('Network error updating embed.', 'error'); }
+  });
+
+  document.querySelectorAll('.resend-em-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-id');
+      try {
+        const res = await fetch(`/api/guilds/<%= guild.id %>/custom-embeds/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resend: true })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          showToast('Custom embed re-sent to Discord!');
+          setTimeout(() => location.reload(), 450);
+        } else {
+          showToast(data.error || 'Failed re-sending embed.', 'error');
+        }
+      } catch { showToast('Network error re-sending embed.', 'error'); }
+    });
+  });
+
+  document.querySelectorAll('.del-em-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this saved embed record?')) return;
+      const id = btn.getAttribute('data-id');
+      try {
+        const res = await fetch(`/api/guilds/<%= guild.id %>/custom-embeds/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          showToast('Custom embed deleted.');
+          setTimeout(() => location.reload(), 350);
+        } else {
+          showToast(data.error || 'Failed deleting embed.', 'error');
+        }
+      } catch { showToast('Network error deleting embed.', 'error'); }
+    });
+  });
+</script>
 <script src="/js/live-preview.js"></script>
 <%- include('partials/footer', { showSidebar: true }) %>

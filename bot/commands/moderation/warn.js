@@ -2,7 +2,8 @@
  * Moderation Commands: /warn, /warnings, /clearwarnings with Auto-Escalation
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { parseDuration } = require('../../../shared/utils/helpers');
 const { dispatchLogEvent } = require('../../../modules/eventLogger');
@@ -82,17 +83,10 @@ module.exports = {
         }
       }
 
-      const embed = new EmbedBuilder()
-        .setTitle('⚠️ Warning Issued')
-        .setColor('#FEE75C')
-        .addFields(
-          { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      const embed = createRichEmbed({ title: '⚠️ Warning Issued', color: '#FEE75C', description: escalationText || null, fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
           { name: 'Total Warnings', value: `${totalWarns}`, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        )
-        .setDescription(escalationText || null)
-        .setTimestamp();
+          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
       await dispatchLogEvent({
         guild: interaction.guild,
@@ -125,12 +119,7 @@ module.exports = {
         return `**${idx + 1}. [${inf.type.toUpperCase()}]** — ${inf.reason}\n*By <@${inf.moderatorId}> on ${date}*`;
       }).join('\n\n');
 
-      const embed = new EmbedBuilder()
-        .setTitle(`📋 Infraction History: ${targetUser.tag}`)
-        .setColor('#5865F2')
-        .setDescription(listDesc)
-        .setFooter({ text: `Showing ${Math.min(10, infractions.length)} of ${infractions.length} total infractions` })
-        .setTimestamp();
+      const embed = createRichEmbed({ title: `📋 Infraction History: ${targetUser.tag}`, color: '#5865F2', description: listDesc, footer: { text: `Showing ${Math.min(10, infractions.length)} of ${infractions.length} total infractions` }, module: "Moderation" });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -138,11 +127,7 @@ module.exports = {
     if (sub === 'clear') {
       await db.infractions.clear(interaction.guild.id, targetUser.id);
 
-      const embed = new EmbedBuilder()
-        .setTitle('🧹 Warnings Cleared')
-        .setColor('#57F287')
-        .setDescription(`All warnings and infraction history for **${targetUser.tag}** have been cleared by ${interaction.user}.`)
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🧹 Warnings Cleared', color: '#57F287', description: `All warnings and infraction history for **${targetUser.tag}** have been cleared by ${interaction.user}.`, module: "Moderation" });
 
       return interaction.reply({ embeds: [embed] });
     }

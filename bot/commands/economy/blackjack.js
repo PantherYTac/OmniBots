@@ -2,7 +2,8 @@
  * Economy Minigame: /blackjack
  */
 
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const SUITS = ['♠️', '♥️', '♦️', '♣️'];
@@ -68,11 +69,7 @@ module.exports = {
       eco.wallet += winnings;
       await db.economy.save(guildId, userId, eco);
 
-      const embed = new EmbedBuilder()
-        .setTitle('🃏 Blackjack — Natural 21!')
-        .setColor('#57F287')
-        .setDescription(`Your Hand: ${playerHand.map(c => c.text).join(' ')} (Score: **21**)\nDealer: ${dealerHand.map(c => c.text).join(' ')} (Score: **${dealerScore}**)\n\n🎉 **Blackjack! You won ${symbol} ${winnings.toLocaleString()}!**`)
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🃏 Blackjack — Natural 21!', color: '#57F287', description: `Your Hand: ${playerHand.map(c => c.text).join(' ')} (Score: **21**)\nDealer: ${dealerHand.map(c => c.text).join(' ')} (Score: **${dealerScore}**)\n\n🎉 **Blackjack! You won ${symbol} ${winnings.toLocaleString()}!**`, module: "Economy" });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -82,15 +79,9 @@ module.exports = {
       new ButtonBuilder().setCustomId('bj_stand').setLabel('Stand').setStyle(ButtonStyle.Secondary)
     );
 
-    const embed = new EmbedBuilder()
-      .setTitle('🃏 Blackjack Table')
-      .setColor('#5865F2')
-      .addFields(
-        { name: 'Your Hand', value: `${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)`, inline: false },
+    const embed = createRichEmbed({ title: '🃏 Blackjack Table', color: '#5865F2', footer: { text: 'Click Hit to draw another card, or Stand to hold.' }, fields: [{ name: 'Your Hand', value: `${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)`, inline: false },
         { name: 'Dealer Hand', value: `${dealerHand[0].text} 🂠`, inline: false },
-        { name: 'Wager', value: `${symbol} ${bet.toLocaleString()}`, inline: true }
-      )
-      .setFooter({ text: 'Click Hit to draw another card, or Stand to hold.' });
+        { name: 'Wager', value: `${symbol} ${bet.toLocaleString()}`, inline: true }], module: "Economy" });
 
     const response = await interaction.reply({ embeds: [embed], components: [row], fetchReply: true });
 
@@ -109,22 +100,13 @@ module.exports = {
           eco.wallet -= bet;
           await db.economy.save(guildId, userId, eco);
 
-          const bustEmbed = new EmbedBuilder()
-            .setTitle('💥 Bust! You went over 21')
-            .setColor('#ED4245')
-            .setDescription(`Your Hand: ${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)\n\n💀 **You lost ${symbol} ${bet.toLocaleString()}.**`)
-            .setTimestamp();
+          const bustEmbed = createRichEmbed({ title: '💥 Bust! You went over 21', color: '#ED4245', description: `Your Hand: ${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)\n\n💀 **You lost ${symbol} ${bet.toLocaleString()}.**`, module: "Economy" });
 
           return i.update({ embeds: [bustEmbed], components: [] });
         }
 
-        const hitEmbed = new EmbedBuilder()
-          .setTitle('🃏 Blackjack Table')
-          .setColor('#5865F2')
-          .addFields(
-            { name: 'Your Hand', value: `${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)`, inline: false },
-            { name: 'Dealer Hand', value: `${dealerHand[0].text} 🂠`, inline: false }
-          );
+        const hitEmbed = createRichEmbed({ title: '🃏 Blackjack Table', color: '#5865F2', fields: [{ name: 'Your Hand', value: `${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)`, inline: false },
+            { name: 'Dealer Hand', value: `${dealerHand[0].text} 🂠`, inline: false }], module: "Economy" });
 
         return i.update({ embeds: [hitEmbed], components: [row] });
       }
@@ -157,11 +139,7 @@ module.exports = {
           ? `🎉 **You beat the dealer and won ${symbol} ${bet.toLocaleString()}!**`
           : (tie ? `🤝 **Push (Tie)! Your bet of ${symbol} ${bet.toLocaleString()} was returned.**` : `💀 **Dealer wins. You lost ${symbol} ${bet.toLocaleString()}.**`);
 
-        const finishEmbed = new EmbedBuilder()
-          .setTitle('🃏 Blackjack Final Result')
-          .setColor(resultColor)
-          .setDescription(`**Your Hand:** ${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)\n**Dealer Hand:** ${dealerHand.map(c => c.text).join(' ')} (Score: **${dealerScore}**)\n\n${outcomeMsg}`)
-          .setTimestamp();
+        const finishEmbed = createRichEmbed({ title: '🃏 Blackjack Final Result', color: resultColor, description: `**Your Hand:** ${playerHand.map(c => c.text).join(' ')} (Score: **${playerScore}**)\n**Dealer Hand:** ${dealerHand.map(c => c.text).join(' ')} (Score: **${dealerScore}**)\n\n${outcomeMsg}`, module: "Economy" });
 
         return i.update({ embeds: [finishEmbed], components: [] });
       }

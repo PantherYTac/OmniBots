@@ -3,7 +3,8 @@
  * Add a member to the current ticket channel permissions
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -44,9 +45,7 @@ module.exports = {
       EmbedLinks: true
     });
 
-    const embed = new EmbedBuilder()
-      .setColor('#57F287')
-      .setDescription(`➕ ${targetUser} has been added to this ticket by ${ctx.user}.`);
+    const embed = createRichEmbed({ color: '#57F287', description: `➕ ${targetUser} has been added to this ticket by ${ctx.user}.`, module: "Support Tickets" });
 
     return ctx.reply({ embeds: [embed] });
   }

@@ -3,7 +3,8 @@
  * Bans and immediately unbans a member to purge their messages without a permanent ban
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -67,17 +68,10 @@ module.exports = {
         reason
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('🧹 Member Softbanned')
-        .setColor('#FFA500')
-        .addFields(
-          { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      const embed = createRichEmbed({ title: '🧹 Member Softbanned', color: '#FFA500', footer: { text: 'Softban complete • Member may rejoin immediately' }, fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Moderator', value: ctx.user.tag, inline: true },
           { name: 'Purged Messages', value: `${deleteDays} days`, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        )
-        .setFooter({ text: 'Softban complete • Member may rejoin immediately' })
-        .setTimestamp();
+          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
       return ctx.reply({ embeds: [embed] });
     } catch (err) {

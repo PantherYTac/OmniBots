@@ -3,7 +3,8 @@
  * Configure and view starboard status
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -32,15 +33,9 @@ module.exports = {
 
     if (sub === 'status') {
       const channelMention = starCfg.channelId ? `<#${starCfg.channelId}>` : 'Not Configured';
-      const embed = new EmbedBuilder()
-        .setTitle('⭐ Starboard Configuration')
-        .setColor('#FEE75C')
-        .addFields(
-          { name: 'Status', value: starCfg.enabled ? '🟢 Enabled' : '🔴 Disabled', inline: true },
+      const embed = createRichEmbed({ title: '⭐ Starboard Configuration', color: '#FEE75C', fields: [{ name: 'Status', value: starCfg.enabled ? '🟢 Enabled' : '🔴 Disabled', inline: true },
           { name: 'Channel', value: channelMention, inline: true },
-          { name: 'Threshold', value: `${starCfg.threshold || 3} ⭐ reactions`, inline: true }
-        )
-        .setTimestamp();
+          { name: 'Threshold', value: `${starCfg.threshold || 3} ⭐ reactions`, inline: true }], module: "Community" });
 
       return ctx.reply({ embeds: [embed] });
     }
@@ -61,15 +56,8 @@ module.exports = {
 
       await db.guilds.update(ctx.guild.id, { starboard: updated });
 
-      const embed = new EmbedBuilder()
-        .setTitle('⭐ Starboard Configured')
-        .setColor('#57F287')
-        .setDescription(`Starboard has been enabled and linked to ${channel}.`)
-        .addFields(
-          { name: 'Channel', value: `<#${channel.id}>`, inline: true },
-          { name: 'Threshold', value: `${threshold} ⭐ stars`, inline: true }
-        )
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '⭐ Starboard Configured', color: '#57F287', description: `Starboard has been enabled and linked to ${channel}.`, fields: [{ name: 'Channel', value: `<#${channel.id}>`, inline: true },
+          { name: 'Threshold', value: `${threshold} ⭐ stars`, inline: true }], module: "Community" });
 
       return ctx.reply({ embeds: [embed] });
     }

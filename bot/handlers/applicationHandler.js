@@ -17,6 +17,7 @@ const {
   StringSelectMenuBuilder,
   AttachmentBuilder
 } = require('discord.js');
+const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { dispatchLogEvent } = require('../../modules/eventLogger');
@@ -154,14 +155,8 @@ async function startApplication(interaction, formId) {
     const baseUrl = (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/+$/, '');
     const formUrl = `${baseUrl}/apply/${guild.id}/${form.id}`;
 
-    const embed = new EmbedBuilder()
-      .setTitle(form.web_theme_config?.headline || form.name)
-      .setColor(form.web_theme_config?.accentColor || '#6366F1')
-      .setDescription(
-        `Complete your application for **${form.name}** using our branded web portal.\n\n` +
-        'Sign in with Discord on the page to verify your identity automatically.'
-      )
-      .setFooter({ text: `${guild.name} • Web Application` });
+    const embed = createRichEmbed({ title: form.web_theme_config?.headline || form.name, color: form.web_theme_config?.accentColor || '#6366F1', description: `Complete your application for **${form.name}** using our branded web portal.\n\n` +
+        'Sign in with Discord on the page to verify your identity automatically.', footer: { text: `${guild.name} • Web Application` }, module: "Applications" });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -304,11 +299,7 @@ async function startDmInterview(interaction, form) {
     dmChannel = await user.createDM();
     await dmChannel.send({
       embeds: [
-        new EmbedBuilder()
-          .setTitle(`📋 Application: ${form.name}`)
-          .setColor('#5865F2')
-          .setDescription(`Welcome ${user}!\nYou are now beginning your application for **${form.name}** in **${interaction.guild.name}**.\n\nPlease answer each question carefully. You have 5 minutes per question.\nClick **Cancel Application** at any time to abort.`)
-          .setFooter({ text: `Total Questions: ${form.questions.length}` })
+        createRichEmbed({ title: `📋 Application: ${form.name}`, color: '#5865F2', description: `Welcome ${user}!\nYou are now beginning your application for **${form.name}** in **${interaction.guild.name}**.\n\nPlease answer each question carefully. You have 5 minutes per question.\nClick **Cancel Application** at any time to abort.`, footer: { text: `Total Questions: ${form.questions.length}` }, module: "Applications" })
       ]
     });
   } catch (err) {
@@ -358,10 +349,7 @@ async function sendNextInterviewQuestion(session) {
 
     return dmChannel.send({
       embeds: [
-        new EmbedBuilder()
-          .setTitle('🎉 Application Submitted!')
-          .setColor('#57F287')
-          .setDescription(`Thank you for completing the application for **${form.name}**!\nOur staff team has received your submission and will review it soon.`)
+        createRichEmbed({ title: '🎉 Application Submitted!', color: '#57F287', description: `Thank you for completing the application for **${form.name}**!\nOur staff team has received your submission and will review it soon.`, module: "Applications" })
       ]
     });
   }
@@ -370,11 +358,7 @@ async function sendNextInterviewQuestion(session) {
   const qNum = currentQuestionIndex + 1;
   const total = form.questions.length;
 
-  const embed = new EmbedBuilder()
-    .setTitle(`Question ${qNum} of ${total}`)
-    .setDescription(`**${q.prompt}**`)
-    .setColor('#38BDF8')
-    .setFooter({ text: q.type === 'choice' ? 'Select an option below' : 'Type your answer in this DM chat' });
+  const embed = createRichEmbed({ title: `Question ${qNum} of ${total}`, description: `**${q.prompt}**`, color: '#38BDF8', footer: { text: q.type === 'choice' ? 'Select an option below' : 'Type your answer in this DM chat' }, module: "Applications" });
 
   const components = [];
 
@@ -542,32 +526,18 @@ async function submitApplication(guild, member, form, answers, source = 'discord
       payload.content = `${pingPrefix}New **${form.name}** submission from <@${user.id}>`.trim();
       payload.files = [new AttachmentBuilder(card.buffer, { name: card.filename })];
     } else {
-      const reviewEmbed = new EmbedBuilder()
-        .setTitle((subEmbedCfg.title || `New Application: ${form.name}`).replace(/\{position\}/g, form.name).slice(0, 256))
-        .setColor(accentColor)
-        .setThumbnail(avatarUrl)
-        .setDescription(
-          `**Applicant:** <@${user.id}> (\`${tagText}\`)\n` +
+      const reviewEmbed = createRichEmbed({ title: (subEmbedCfg.title || `New Application: ${form.name}`).replace(/\{position\}/g, form.name).slice(0, 256), color: accentColor, thumbnail: avatarUrl, description: `**Applicant:** <@${user.id}> (\`${tagText}\`)\n` +
           `**User ID:** \`${user.id}\`\n` +
           (accountCreated ? `**Account Created:** <t:${accountCreated}:R>\n` : '') +
           (joinedServer ? `**Joined Server:** <t:${joinedServer}:R>\n` : '') +
           `**Submission Channel:** ${sourceLabel}\n` +
           `**Category:** ${(form.category === 'custom') ? 'Custom Application' : 'Staff Application'}\n` +
-          `**Position:** ${form.name}`
-        )
-        .addFields(
-          answers.map((a, idx) => ({
+          `**Position:** ${form.name}`, footer: { text: subEmbedCfg.footerText || `Submission ID: ${submissionId}` }, fields: [answers.map((a, idx) => ({
             name: `${idx + 1}. ${a.prompt}`,
             value: a.answer ? `> ${String(a.answer).substring(0, 1000)}` : '*(No answer)*',
             inline: false
-          }))
-        )
-        .addFields(
-          { name: 'Status', value: '**Pending Review**', inline: true },
-          { name: 'Tally', value: '0 Upvotes | 0 Downvotes', inline: true }
-        )
-        .setFooter({ text: subEmbedCfg.footerText || `Submission ID: ${submissionId}` })
-        .setTimestamp();
+          })), { name: 'Status', value: '**Pending Review**', inline: true },
+          { name: 'Tally', value: '0 Upvotes | 0 Downvotes', inline: true }], module: "Applications" });
       if (bottomImg && /^https?:\/\//i.test(bottomImg)) {
         reviewEmbed.setImage(bottomImg);
       }
@@ -786,11 +756,7 @@ async function handleStaffReviewAction(interaction) {
       await thread.send({
         content: `<@${submission.applicantId}> ${reviewer}`,
         embeds: [
-          new EmbedBuilder()
-            .setTitle(`🎙️ Staff Interview: ${form?.name || 'Position'}`)
-            .setColor('#38BDF8')
-            .setDescription(`Welcome <@${submission.applicantId}> to your private staff interview!\nReviewer ${reviewer} has initiated this thread to discuss your application.`)
-            .setTimestamp()
+          createRichEmbed({ title: `🎙️ Staff Interview: ${form?.name || 'Position'}`, color: '#38BDF8', description: `Welcome <@${submission.applicantId}> to your private staff interview!\nReviewer ${reviewer} has initiated this thread to discuss your application.`, module: "Applications" })
         ]
       });
 
@@ -855,11 +821,7 @@ async function handleStaffDecisionModal(interaction) {
     if (applicantMember) {
       try {
         const dmCfg = form?.acceptDmEmbed || {};
-        const dmEmbed = new EmbedBuilder()
-          .setTitle(dmCfg.title || '🎉 Application Accepted!')
-          .setColor(dmCfg.color || '#57F287')
-          .setDescription(`${dmCfg.description || 'Your staff application has been accepted!'}\n\n**Note from Staff:**\n> ${note}`)
-          .setTimestamp();
+        const dmEmbed = createRichEmbed({ title: dmCfg.title || '🎉 Application Accepted!', color: dmCfg.color || '#57F287', description: `${dmCfg.description || 'Your staff application has been accepted!'}\n\n**Note from Staff:**\n> ${note}`, module: "Applications" });
         await applicantMember.send({ embeds: [dmEmbed] }).catch(() => {});
       } catch {}
     }
@@ -904,11 +866,7 @@ async function handleStaffDecisionModal(interaction) {
     if (applicantMember) {
       try {
         const dmCfg = form?.denyDmEmbed || {};
-        const dmEmbed = new EmbedBuilder()
-          .setTitle(dmCfg.title || 'Application Update')
-          .setColor(dmCfg.color || '#ED4245')
-          .setDescription(`${dmCfg.description || 'Thank you for applying. Unfortunately your application was not accepted at this time.'}\n\n**Reason:**\n> ${reason}`)
-          .setTimestamp();
+        const dmEmbed = createRichEmbed({ title: dmCfg.title || 'Application Update', color: dmCfg.color || '#ED4245', description: `${dmCfg.description || 'Thank you for applying. Unfortunately your application was not accepted at this time.'}\n\n**Reason:**\n> ${reason}`, module: "Applications" });
         await applicantMember.send({ embeds: [dmEmbed] }).catch(() => {});
       } catch {}
     }

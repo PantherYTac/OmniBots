@@ -107,6 +107,94 @@
       </div>
     </form>
 
+    <!-- Premium Per-Guild Embed Branding Overrides -->
+    <%
+      const eb = settings.embedBranding || {};
+      const guildPrem = typeof isPremium !== 'undefined' && Boolean(isPremium);
+    %>
+    <section class="surface-card p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Per-Guild Embed Branding Overrides</h2>
+            <span class="badge-pro font-mono text-[10px]">Premium</span>
+          </div>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Override default accent color, banner, thumbnail, footer text, and footer icon across every embed sent in this server.</p>
+        </div>
+        <% if (!guildPrem) { %>
+          <a href="/premium" class="btn-secondary text-xs px-3 py-1.5 flex-shrink-0">
+            <i data-lucide="crown" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+            <span>Unlock in Premium</span>
+          </a>
+        <% } %>
+      </div>
+
+      <form id="branding-overrides-form" class="space-y-4 <%= !guildPrem ? 'opacity-60 pointer-events-none' : '' %>">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Accent Color (Hex)</label>
+            <div class="flex items-center gap-2">
+              <input type="color" id="eb-color-picker" value="<%= eb.color || '#6366F1' %>" class="w-9 h-8 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer" <%= !guildPrem ? 'disabled' : '' %>>
+              <input type="text" id="eb-color" value="<%= eb.color || '' %>" placeholder="#6366F1 (leave blank for default)" class="w-full px-3 py-2 text-xs font-mono" <%= !guildPrem ? 'disabled' : '' %>>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Footer Text</label>
+            <input type="text" id="eb-footer-text" value="<%= eb.footerText || '' %>" placeholder="Powered by <%= guild.name %>" class="w-full px-3 py-2 text-xs" <%= !guildPrem ? 'disabled' : '' %>>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Default Banner Image URL</label>
+            <input type="url" id="eb-banner" value="<%= eb.banner || '' %>" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono" <%= !guildPrem ? 'disabled' : '' %>>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Default Thumbnail URL</label>
+            <input type="url" id="eb-thumbnail" value="<%= eb.thumbnail || '' %>" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono" <%= !guildPrem ? 'disabled' : '' %>>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Footer Icon URL</label>
+            <input type="url" id="eb-footer-icon" value="<%= eb.footerIcon || '' %>" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono" <%= !guildPrem ? 'disabled' : '' %>>
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button type="submit" class="btn-primary text-xs px-4 py-2" <%= !guildPrem ? 'disabled' : '' %>>
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span>Save Branding Overrides</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <script>
+      document.getElementById('eb-color-picker')?.addEventListener('input', (e) => {
+        const txt = document.getElementById('eb-color');
+        if (txt) txt.value = e.target.value.toUpperCase();
+      });
+      document.getElementById('branding-overrides-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await fetch('/api/guilds/<%= guild.id %>/branding-overrides', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              color: document.getElementById('eb-color').value.trim(),
+              banner: document.getElementById('eb-banner').value.trim(),
+              thumbnail: document.getElementById('eb-thumbnail').value.trim(),
+              footerText: document.getElementById('eb-footer-text').value.trim(),
+              footerIcon: document.getElementById('eb-footer-icon').value.trim()
+            })
+          });
+          const data = await res.json();
+          if (res.ok && data.success) {
+            if (window.showToast) showToast('Embed branding overrides saved!', 'success');
+          } else {
+            if (window.showToast) showToast(data.error || 'Failed to save branding overrides.', 'error');
+          }
+        } catch {
+          if (window.showToast) showToast('Network error saving branding overrides.', 'error');
+        }
+      });
+    </script>
+
     <!-- OmniBots Premium Feature Comparison Cards -->
     <section class="surface-card p-5 space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">

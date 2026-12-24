@@ -582,29 +582,7 @@ function buildSocialAlertPayload(alert, item, options = {}) {
 
   const content = formatPingAndMessage(alert, item);
 
-  const embed = new EmbedBuilder()
-    .setColor(embedColor)
-    .setAuthor({
-      name: brandAuthor,
-      ...(item.avatarUrl ? { iconURL: item.avatarUrl } : {}),
-      ...(item.url ? { url: item.url } : {})
-    })
-    .setTitle((item.title || 'New Notification').slice(0, 256))
-    .setTimestamp(item.publishedAt ? new Date(item.publishedAt) : new Date());
-
-  if (item.url && /^https?:\/\//i.test(item.url)) {
-    embed.setURL(item.url);
-  }
-  if (item.summary) {
-    embed.setDescription(item.summary.slice(0, 500));
-  }
-  if (item.avatarUrl && /^https?:\/\//i.test(item.avatarUrl)) {
-    embed.setThumbnail(item.avatarUrl);
-  }
-  if (item.thumbnailUrl && /^https?:\/\//i.test(item.thumbnailUrl)) {
-    embed.setImage(item.thumbnailUrl);
-  }
-
+  const { createRichEmbed } = require('../bot/utils/embedBuilder');
   const fields = [
     { name: 'Platform', value: meta.name, inline: true },
     { name: 'Category', value: item.category || (item.isLive ? 'Live Stream' : 'New Post'), inline: true }
@@ -612,8 +590,26 @@ function buildSocialAlertPayload(alert, item, options = {}) {
   if (options.isTest) {
     fields.push({ name: 'Delivery Mode', value: 'Test Notification', inline: true });
   }
-  embed.addFields(fields);
-  embed.setFooter({ text: options.isTest ? 'OmniBots Social Alerts (Test)' : `OmniBots • ${meta.name} Alerts` });
+
+  const embed = createRichEmbed({
+    color: embedColor,
+    author: {
+      name: brandAuthor,
+      ...(item.avatarUrl ? { iconURL: item.avatarUrl } : {}),
+      ...(item.url ? { url: item.url } : {})
+    },
+    title: item.title || 'New Notification',
+    url: item.url && /^https?:\/\//i.test(item.url) ? item.url : undefined,
+    description: item.summary ? item.summary.slice(0, 500) : `New update posted by **${creator}** on **${meta.name}**.`,
+    thumbnail: item.avatarUrl && /^https?:\/\//i.test(item.avatarUrl) ? item.avatarUrl : undefined,
+    image: item.thumbnailUrl && /^https?:\/\//i.test(item.thumbnailUrl) ? item.thumbnailUrl : undefined,
+    fields,
+    footerText: options.isTest ? 'OmniBots Social Alerts (Test)' : `OmniBots • ${meta.name} Alerts`,
+    timestamp: item.publishedAt ? new Date(item.publishedAt) : new Date(),
+    module: 'Social Alerts',
+    status: item.isLive ? 'Live' : 'Published',
+    isPremium
+  });
 
   const components = [];
   if (item.url && /^https?:\/\//i.test(item.url)) {

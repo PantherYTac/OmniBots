@@ -3,7 +3,7 @@
  * Sticky Roles saving, farewell messages, audit logging
  */
 
-const { EmbedBuilder } = require('discord.js');
+const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { trackMemberLeave } = require('../utils/inviteTracker');
@@ -57,10 +57,7 @@ module.exports = {
             .replace(/\{inviter\.tag\}/g, inviterTag)
             .replace(/\{inviter\.invites\}/g, inviterCount);
 
-          const embed = new EmbedBuilder()
-            .setDescription(desc)
-            .setColor(inviteConf.leaveEmbed?.color || '#EF4444')
-            .setTimestamp();
+          const embed = createRichEmbed({ description: desc, color: inviteConf.leaveEmbed?.color || '#EF4444', module: "Farewell" });
 
           await leaveChan.send({ embeds: [embed] }).catch(() => {});
         }

@@ -3,6 +3,7 @@
  */
 
 const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -40,18 +41,9 @@ module.exports = {
 
       const sugId = `sug_${Date.now().toString().substring(7)}`;
 
-      const embed = new EmbedBuilder()
-        .setTitle(`💡 Suggestion #${sugId}`)
-        .setDescription(idea)
-        .setColor('#5865F2')
-        .setAuthor({ name: interaction.user.tag, iconURL: interaction.user.displayAvatarURL() })
-        .addFields(
-          { name: '👍 Upvotes', value: '0', inline: true },
+      const embed = createRichEmbed({ title: `💡 Suggestion #${sugId}`, description: idea, color: '#5865F2', author: { name: interaction.user.tag, iconURL: interaction.user.displayAvatarURL() }, footer: { text: `ID: ${sugId}` }, fields: [{ name: '👍 Upvotes', value: '0', inline: true },
           { name: '👎 Downvotes', value: '0', inline: true },
-          { name: 'Status', value: '🟡 Pending Review', inline: true }
-        )
-        .setFooter({ text: `ID: ${sugId}` })
-        .setTimestamp();
+          { name: 'Status', value: '🟡 Pending Review', inline: true }], module: "Community" });
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`sug_vote:${sugId}:up`).setLabel('0').setEmoji('👍').setStyle(ButtonStyle.Success),

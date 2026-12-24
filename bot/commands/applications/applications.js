@@ -3,11 +3,8 @@
  * List and review pending staff submissions
  */
 
-const {
-  SlashCommandBuilder,
-  PermissionsBitField,
-  EmbedBuilder
-} = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -59,12 +56,7 @@ module.exports = {
         `> Status: ${icon} **${sub.status.toUpperCase()}** • Votes: 👍 ${up} / 👎 ${down} • Date: ${date}`;
     }).join('\n\n');
 
-    const embed = new EmbedBuilder()
-      .setTitle(`📋 Server Application Submissions ${status ? `(${status.toUpperCase()})` : ''}`)
-      .setColor('#5865F2')
-      .setDescription(desc)
-      .setFooter({ text: `Showing ${Math.min(10, submissions.length)} of ${submissions.length} total • Use Web Dashboard for full reviews` })
-      .setTimestamp();
+    const embed = createRichEmbed({ title: `📋 Server Application Submissions ${status ? `(${status.toUpperCase()})` : ''}`, color: '#5865F2', description: desc, footer: { text: `Showing ${Math.min(10, submissions.length)} of ${submissions.length} total • Use Web Dashboard for full reviews` }, module: "Applications" });
 
     return ctx.reply({ embeds: [embed] });
   }

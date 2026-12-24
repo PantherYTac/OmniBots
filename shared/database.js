@@ -1959,19 +1959,28 @@ const db = {
 
     async save(panelId, data) {
       const existing = (await this.get(panelId)) || {};
+      const defaultEmbed = {
+        title: 'Server Support Desk',
+        description: 'Need assistance, have questions, or need to report an incident?\nSelect a department below to open a private ticket with our support staff.',
+        color: '#5865F2',
+        bannerUrl: '',
+        thumbnailUrl: '',
+        footer: 'Tickets are private and handled securely'
+      };
+      const mergedEmbed = data.panelEmbed
+        ? { ...defaultEmbed, ...(existing.panelEmbed || {}), ...data.panelEmbed }
+        : { ...defaultEmbed, ...(existing.panelEmbed || {}) };
+
       const entry = {
         id: panelId,
         botId: data.botId || existing.botId || 'primary',
         guildId: data.guildId || existing.guildId,
-        channelId: data.channelId || existing.channelId || '',
-        messageId: data.messageId || existing.messageId || null,
+        channelId: data.channelId !== undefined ? data.channelId : (existing.channelId || ''),
+        messageId: data.messageId !== undefined ? data.messageId : (existing.messageId || null),
         selectorStyle: data.selectorStyle || existing.selectorStyle || 'buttons',
-        panelEmbed: data.panelEmbed || existing.panelEmbed || {
-          title: '🎫 Server Support Desk',
-          description: 'Need assistance, have questions, or need to report an incident?\nSelect a department below to open a private ticket with our support staff.',
-          color: '#5865F2',
-          footer: 'Tickets are private and handled securely'
-        },
+        supportRoleId: data.supportRoleId !== undefined ? data.supportRoleId : (existing.supportRoleId || ''),
+        logChannelId: data.logChannelId !== undefined ? data.logChannelId : (existing.logChannelId || ''),
+        panelEmbed: mergedEmbed,
         categoryIds: Array.isArray(data.categoryIds) ? data.categoryIds : (existing.categoryIds || []),
         createdAt: existing.createdAt || Date.now(),
         updatedAt: Date.now()

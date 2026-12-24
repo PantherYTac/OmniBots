@@ -3,6 +3,7 @@
  */
 
 const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { parseDuration, formatDuration } = require('../../../shared/utils/helpers');
 
@@ -43,17 +44,11 @@ module.exports = {
 
       const endsAt = Date.now() + ms;
 
-      const embed = new EmbedBuilder()
-        .setTitle(`🎉 GIVEAWAY: ${prize}`)
-        .setColor('#5865F2')
-        .setDescription(`Click the **Join Giveaway (🎉)** button below to enter!\n\n` +
+      const embed = createRichEmbed({ title: `🎉 GIVEAWAY: ${prize}`, color: '#5865F2', description: `Click the **Join Giveaway (🎉)** button below to enter!\n\n` +
           `• **Winners:** ${winnersCount}\n` +
           `• **Ends:** <t:${Math.floor(endsAt / 1000)}:R> (<t:${Math.floor(endsAt / 1000)}:f>)\n` +
           `• **Hosted By:** ${interaction.user}\n` +
-          (roleReq ? `• **Requirement:** Must have <@&${roleReq.id}>\n` : '')
-        )
-        .setFooter({ text: 'Entries: 0' })
-        .setTimestamp(endsAt);
+          (roleReq ? `• **Requirement:** Must have <@&${roleReq.id}>\n` : ''), footer: { text: 'Entries: 0' }, timestamp: endsAt, module: "Community" });
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -134,12 +129,15 @@ async function endGiveaway(client, messageId) {
 
   const winnerMentions = winners.length > 0 ? winners.map(id => `<@${id}>`).join(', ') : 'No valid entries';
 
-  const endedEmbed = EmbedBuilder.from(msg.embeds[0])
-    .setColor(winners.length > 0 ? '#57F287' : '#ED4245')
-    .setTitle(`🎉 GIVEAWAY ENDED: ${giveaway.prize}`)
-    .setDescription(`**Winner(s):** ${winnerMentions}\n**Hosted By:** <@${giveaway.hostId}>\n**Total Entries:** ${entries.length}`)
-    .setFooter({ text: 'Ended' })
-    .setTimestamp();
+  const endedEmbed = createRichEmbed({
+    guild: channel.guild || null,
+    color: winners.length > 0 ? '#10B981' : '#EF4444',
+    title: `GIVEAWAY ENDED: ${giveaway.prize}`,
+    description: `**Winner(s):** ${winnerMentions}\n**Hosted By:** <@${giveaway.hostId}>\n**Total Entries:** ${entries.length}`,
+    footerText: 'Ended',
+    module: 'Giveaways',
+    status: 'Ended'
+  });
 
   await msg.edit({ embeds: [endedEmbed], components: [] });
 

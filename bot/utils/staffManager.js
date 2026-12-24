@@ -4,7 +4,8 @@
  * Shift Clock-In/Out, and Promote/Demote/Warn auditing.
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('./embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 
@@ -33,11 +34,7 @@ async function postStaffLogEmbed(guild, staffConfig, { title, description, color
     const chan = guild.channels.cache.get(staffConfig.logChannelId);
     if (!chan || !chan.isTextBased()) return null;
 
-    const embed = new EmbedBuilder()
-      .setTitle(title)
-      .setDescription(description)
-      .setColor(color)
-      .setTimestamp();
+    const embed = createRichEmbed({ title: title, description: description, color: color, module: "Staff" });
 
     if (fields.length > 0) embed.addFields(fields);
 

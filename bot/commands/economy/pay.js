@@ -2,7 +2,8 @@
  * Economy Command: /pay
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -46,15 +47,8 @@ module.exports = {
     await db.economy.save(guildId, senderId, senderEco);
     await db.economy.save(guildId, recipient.id, recipientEco);
 
-    const embed = new EmbedBuilder()
-      .setTitle('💸 Transfer Successful')
-      .setColor('#57F287')
-      .setDescription(`Transferred **${symbol} ${amount.toLocaleString()}** from ${interaction.user} to ${recipient}!`)
-      .addFields(
-        { name: 'Your New Balance', value: `${symbol} ${senderEco.wallet.toLocaleString()}`, inline: true },
-        { name: `${recipient.username}'s Balance`, value: `${symbol} ${recipientEco.wallet.toLocaleString()}`, inline: true }
-      )
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '💸 Transfer Successful', color: '#57F287', description: `Transferred **${symbol} ${amount.toLocaleString()}** from ${interaction.user} to ${recipient}!`, fields: [{ name: 'Your New Balance', value: `${symbol} ${senderEco.wallet.toLocaleString()}`, inline: true },
+        { name: `${recipient.username}'s Balance`, value: `${symbol} ${recipientEco.wallet.toLocaleString()}`, inline: true }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

@@ -116,9 +116,10 @@ async function isSetupComplete() {
 async function setupGuardMiddleware(req, res, next) {
   const p = req.path || '/';
 
-  // Always allow lightweight healthcheck and static assets
+  // Always allow lightweight healthchecks and static assets
   if (
     p === '/health' ||
+    p === '/ping' ||
     p === '/favicon.svg' ||
     p === '/favicon.ico' ||
     p.startsWith('/css/') ||

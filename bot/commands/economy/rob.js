@@ -3,7 +3,8 @@
  * Attempt to pickpocket another member with success chance and penalty risk
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const ROB_COOLDOWN = 30 * 60 * 1000; // 30 minutes
@@ -66,15 +67,8 @@ module.exports = {
       await db.economy.save(ctx.guild.id, targetUser.id, victimEco);
       await db.economy.save(ctx.guild.id, ctx.user.id, robberEco);
 
-      const embed = new EmbedBuilder()
-        .setTitle('🥷 Heist Successful!')
-        .setColor('#57F287')
-        .setDescription(`You successfully pickpocketed **${stolenAmount.toLocaleString()} coins** from **${targetUser.tag}**!`)
-        .addFields(
-          { name: 'Your New Wallet', value: `🪙 ${robberEco.wallet.toLocaleString()}`, inline: true },
-          { name: 'Victim Remaining', value: `🪙 ${victimEco.wallet.toLocaleString()}`, inline: true }
-        )
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🥷 Heist Successful!', color: '#57F287', description: `You successfully pickpocketed **${stolenAmount.toLocaleString()} coins** from **${targetUser.tag}**!`, fields: [{ name: 'Your New Wallet', value: `🪙 ${robberEco.wallet.toLocaleString()}`, inline: true },
+          { name: 'Victim Remaining', value: `🪙 ${victimEco.wallet.toLocaleString()}`, inline: true }], module: "Economy" });
 
       return ctx.reply({ embeds: [embed] });
     } else {
@@ -83,12 +77,7 @@ module.exports = {
       robberEco.wallet -= fine;
       await db.economy.save(ctx.guild.id, ctx.user.id, robberEco);
 
-      const embed = new EmbedBuilder()
-        .setTitle('🚨 Busted by the Police!')
-        .setColor('#ED4245')
-        .setDescription(`You were caught trying to rob **${targetUser.tag}** and were fined **${fine.toLocaleString()} coins**!`)
-        .addFields({ name: 'Remaining Wallet', value: `🪙 ${robberEco.wallet.toLocaleString()}` })
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🚨 Busted by the Police!', color: '#ED4245', description: `You were caught trying to rob **${targetUser.tag}** and were fined **${fine.toLocaleString()} coins**!`, fields: [{ name: 'Remaining Wallet', value: `🪙 ${robberEco.wallet.toLocaleString()}` }], module: "Economy" });
 
       return ctx.reply({ embeds: [embed] });
     }

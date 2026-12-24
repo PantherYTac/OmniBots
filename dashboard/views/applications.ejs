@@ -143,7 +143,7 @@
               <div class="flex items-center gap-1.5">
                 <button type="button" class="edit-form-btn btn-secondary text-xs py-1.5 px-3" data-form='<%- JSON.stringify(form).replace(/\x27/g, "&apos;") %>'>
                   <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
-                  <span>Configure</span>
+                  <span>Edit</span>
                 </button>
                 <button type="button" class="del-form-btn btn-danger p-1.5" data-id="<%= form.id %>" title="Delete position">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -829,13 +829,20 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     try {
-      const res = await fetch(`/api/guilds/${guildId}/applications/forms`, {
-        method: 'POST',
+      const existingFormId = document.getElementById('form-id').value.trim();
+      const url = existingFormId
+        ? `/api/guilds/${guildId}/applications/forms/${encodeURIComponent(existingFormId)}`
+        : `/api/guilds/${guildId}/applications/forms`;
+      const res = await fetch(url, {
+        method: existingFormId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (data.success) window.location.reload();
+      if (data.success) {
+        if (window.showToast) showToast(data.warning || data.message || 'Application form saved!', data.warning ? 'info' : 'success');
+        setTimeout(() => window.location.reload(), data.warning ? 1600 : 350);
+      }
       else if (window.showToast) showToast(data.error || 'Failed to save form.', 'error');
     } catch {
       if (window.showToast) showToast('Network error saving form.', 'error');

@@ -2,7 +2,8 @@
  * Economy Command: /shop-add (Admin)
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -35,17 +36,11 @@ module.exports = {
     const settings = await db.guilds.get(interaction.guild.id);
     const symbol = settings.economy?.currencySymbol || '🪙';
 
-    const embed = new EmbedBuilder()
-      .setTitle('✅ Item Added to Shop')
-      .setColor('#57F287')
-      .addFields(
-        { name: 'Item Name', value: name, inline: true },
+    const embed = createRichEmbed({ title: '✅ Item Added to Shop', color: '#57F287', fields: [{ name: 'Item Name', value: name, inline: true },
         { name: 'ID', value: `\`${newItem.id}\``, inline: true },
         { name: 'Price', value: `${symbol} ${price.toLocaleString()}`, inline: true },
         { name: 'Role Reward', value: role ? `${role}` : '*None*', inline: true },
-        { name: 'Description', value: description || '*None*', inline: false }
-      )
-      .setTimestamp();
+        { name: 'Description', value: description || '*None*', inline: false }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

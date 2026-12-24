@@ -232,10 +232,12 @@ router.get('/:guildId', requireAdminAuth, canManageGuild, async (req, res) => {
 router.get('/:guildId/general', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
   const settings = await db.guilds.get(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
   res.render('general', {
     user: req.session.user,
     guild: req.guild,
-    settings
+    settings,
+    isPremium
   });
 });
 
@@ -274,11 +276,13 @@ router.get('/:guildId/reaction-roles', requireAdminAuth, canManageGuild, async (
 // 5. Embed & Announcement Designer
 router.get('/:guildId/embeds', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
   const channels = await getGuildChannels(guildId);
 
   res.render('embeds', {
     user: req.session.user,
     guild: req.guild,
+    settings,
     channels
   });
 });

@@ -4,7 +4,8 @@
  * Silently traps Discord API Error 50007 (closed DMs) and increments dm_blocked_count.
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('./embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 
@@ -52,17 +53,17 @@ function buildGreetingDmPayload(cfg, member) {
     if (!Number.isNaN(parsed)) colorInt = parsed;
   }
 
-  const embed = new EmbedBuilder()
-    .setColor(colorInt)
-    .setTimestamp();
-
-  if (title) embed.setTitle(title.slice(0, 256));
-  if (description) embed.setDescription(description.slice(0, 4096));
-  if (footerText) embed.setFooter({ text: footerText.slice(0, 2048) });
-  if (member?.guild?.iconURL) {
-    const icon = member.guild.iconURL({ size: 128 });
-    if (icon) embed.setThumbnail(icon);
-  }
+  const icon = member?.guild?.iconURL ? member.guild.iconURL({ size: 128 }) : null;
+  const embed = createRichEmbed({
+    guild: member?.guild || null,
+    user: member || null,
+    color: colorInt,
+    title: title || undefined,
+    description: description || undefined,
+    thumbnail: icon || undefined,
+    footerText: footerText || undefined,
+    module: 'Direct Messages'
+  });
 
   const payload = { embeds: [embed] };
 

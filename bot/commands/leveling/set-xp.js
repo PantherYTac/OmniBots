@@ -3,7 +3,8 @@
  * Admin command to set a member's XP or level
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { getLevel } = require('../../../shared/utils/helpers');
 
@@ -34,16 +35,9 @@ module.exports = {
 
     await db.levels.save(ctx.guild.id, targetUser.id, current);
 
-    const embed = new EmbedBuilder()
-      .setTitle('⭐ XP Updated')
-      .setColor('#5865F2')
-      .setDescription(`Successfully updated XP for **${targetUser.tag}**.`)
-      .addFields(
-        { name: 'Total XP', value: amount.toLocaleString(), inline: true },
+    const embed = createRichEmbed({ title: '⭐ XP Updated', color: '#5865F2', description: `Successfully updated XP for **${targetUser.tag}**.`, fields: [{ name: 'Total XP', value: amount.toLocaleString(), inline: true },
         { name: 'Calculated Level', value: `Level ${newLevel}`, inline: true },
-        { name: 'Updated By', value: ctx.user.tag, inline: true }
-      )
-      .setTimestamp();
+        { name: 'Updated By', value: ctx.user.tag, inline: true }], module: "Leveling" });
 
     return ctx.reply({ embeds: [embed] });
   }

@@ -2,7 +2,8 @@
  * General Command: /remindme
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { parseDuration, formatDuration } = require('../../../shared/utils/helpers');
 
 module.exports = {
@@ -34,21 +35,12 @@ module.exports = {
 
     const targetDate = new Date(Date.now() + ms);
 
-    const embed = new EmbedBuilder()
-      .setTitle('⏰ Reminder Set!')
-      .setColor('#5865F2')
-      .setDescription(`I will remind you about:\n**"${reminder}"**\n\n**When:** <t:${Math.floor(targetDate.getTime() / 1000)}:R>`)
-      .setTimestamp();
+    const embed = createRichEmbed({ title: '⏰ Reminder Set!', color: '#5865F2', description: `I will remind you about:\n**"${reminder}"**\n\n**When:** <t:${Math.floor(targetDate.getTime() / 1000)}:R>`, module: "General" });
 
     await interaction.reply({ embeds: [embed] });
 
     setTimeout(async () => {
-      const dmEmbed = new EmbedBuilder()
-        .setTitle('🔔 Reminder Notification')
-        .setColor('#5865F2')
-        .setDescription(`Hello! You asked me to remind you:\n\n**"${reminder}"**`)
-        .setFooter({ text: `Set in ${interaction.guild.name}` })
-        .setTimestamp();
+      const dmEmbed = createRichEmbed({ title: '🔔 Reminder Notification', color: '#5865F2', description: `Hello! You asked me to remind you:\n\n**"${reminder}"**`, footer: { text: `Set in ${interaction.guild.name}` }, module: "General" });
 
       const user = await interaction.client.users.fetch(interaction.user.id).catch(() => null);
       if (user) {

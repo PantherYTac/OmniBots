@@ -38,7 +38,22 @@ const app = express();
 // Trust reverse proxy for Hostinger, Nginx, Cloudflare, LiteSpeed & all SSL proxies
 app.set('trust proxy', 1);
 
-// Immediate Lightweight Healthcheck (Zero Middleware / Zero Session / Zero Database / Zero Discord API call)
+// Immediate Lightweight Healthchecks (Zero Middleware / Zero Session / Zero Database / Zero Discord API call)
+app.head('/ping', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(200).end();
+});
+
+app.get('/ping', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(200).json({
+    status: 'ok',
+    service: 'omnibots',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
+});
+
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',

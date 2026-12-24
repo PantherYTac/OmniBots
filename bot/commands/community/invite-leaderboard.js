@@ -3,14 +3,8 @@
  * Displays the top inviters in the server with interactive pagination buttons
  */
 
-const {
-  SlashCommandBuilder,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ComponentType
-} = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 const PAGE_SIZE = 10;
@@ -19,14 +13,10 @@ function generateEmbed(leaderboard, page, totalPages, guildName, guildIcon) {
   const start = page * PAGE_SIZE;
   const currentChunk = leaderboard.slice(start, start + PAGE_SIZE);
 
-  const embed = new EmbedBuilder()
-    .setTitle(`🏆 Invite Leaderboard • ${guildName}`)
-    .setColor('#FEE75C')
-    .setFooter({
+  const embed = createRichEmbed({ title: `🏆 Invite Leaderboard • ${guildName}`, color: '#FEE75C', footer: {
       text: `Page ${page + 1} of ${totalPages || 1} • Formula: Regular + Bonus - Leaves`,
       iconURL: guildIcon
-    })
-    .setTimestamp();
+    }, module: "Community" });
 
   if (currentChunk.length === 0) {
     embed.setDescription('No invites recorded yet! Create an invite link and share it to rank #1!');

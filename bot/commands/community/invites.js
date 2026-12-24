@@ -3,7 +3,8 @@
  * Displays detailed invite stats: Regular, Bonus, Leaves, Fake, and Net Total
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -30,30 +31,19 @@ module.exports = {
     const total = invData.total || (regular + fake);
     const net = (regular + bonus) - (subtractLeaves ? leaves : 0);
 
-    const embed = new EmbedBuilder()
-      .setTitle(`📨 Invite Statistics • ${targetUser.username}`)
-      .setColor('#5865F2')
-      .setThumbnail(targetUser.displayAvatarURL({ size: 256 }))
-      .setDescription(
-        targetUser.id === interaction.user.id
+    const embed = createRichEmbed({ title: `📨 Invite Statistics • ${targetUser.username}`, color: '#5865F2', thumbnail: targetUser.displayAvatarURL({ size: 256 }), description: targetUser.id === interaction.user.id
           ? `Here is your current invite performance in **${interaction.guild.name}**:`
-          : `Here is the current invite performance for <@${targetUser.id}> in **${interaction.guild.name}**:`
-      )
-      .addFields(
-        { name: '✨ Net Invites', value: `\`${net}\``, inline: true },
-        { name: '✅ Regular', value: `\`${regular}\``, inline: true },
-        { name: '🎁 Bonus', value: `\`${bonus}\``, inline: true },
-        { name: '🚪 Leaves', value: `\`${leaves}\``, inline: true },
-        { name: '⚠️ Fake (< 7d)', value: `\`${fake}\``, inline: true },
-        { name: '📊 Total Joins', value: `\`${total}\``, inline: true }
-      )
-      .setFooter({
+          : `Here is the current invite performance for <@${targetUser.id}> in **${interaction.guild.name}**:`, footer: {
         text: subtractLeaves
           ? 'Formula: Regular + Bonus - Leaves'
           : 'Formula: Regular + Bonus',
         iconURL: interaction.guild.iconURL()
-      })
-      .setTimestamp();
+      }, fields: [{ name: '✨ Net Invites', value: `\`${net}\``, inline: true },
+        { name: '✅ Regular', value: `\`${regular}\``, inline: true },
+        { name: '🎁 Bonus', value: `\`${bonus}\``, inline: true },
+        { name: '🚪 Leaves', value: `\`${leaves}\``, inline: true },
+        { name: '⚠️ Fake (< 7d)', value: `\`${fake}\``, inline: true },
+        { name: '📊 Total Joins', value: `\`${total}\``, inline: true }], module: "Community" });
 
     return interaction.reply({ embeds: [embed] });
   }

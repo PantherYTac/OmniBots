@@ -374,12 +374,23 @@
                     <div class="flex items-center justify-end gap-2">
                       <button
                         type="button"
+                        data-alert='<%- JSON.stringify(alert).replace(/\x27/g, "&apos;") %>'
+                        onclick="openEditSocialAlert(this)"
+                        class="btn-secondary text-[11px] px-2.5 py-1.5 inline-flex items-center gap-1"
+                        title="Edit Feed"
+                      >
+                        <i data-lucide="edit-3" class="w-3 h-3"></i>
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onclick="testSocialAlert('<%= alert.id %>', this)"
                         class="btn-secondary text-[11px] px-2.5 py-1.5 inline-flex items-center gap-1"
                         title="Send Test Notification"
                       >
                         <i data-lucide="send" class="w-3 h-3"></i>
-                        <span>Test Notification</span>
+                        <span>Test</span>
                       </button>
 
                       <label class="relative inline-flex items-center cursor-pointer" title="Enable / Disable Feed">
@@ -412,6 +423,96 @@
 
   </div>
 </main>
+
+<!-- Edit Social Alert Modal -->
+<div id="edit-alert-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="edit-3" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span>Edit Social Alert Feed</span>
+      </h3>
+      <button type="button" id="close-edit-alert-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="edit-alert-form" class="space-y-4">
+      <input type="hidden" id="edit-alert-id">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Platform</label>
+          <select id="edit-alert-platform" class="input-field w-full text-xs">
+            <option value="youtube">YouTube</option>
+            <option value="twitch">Twitch</option>
+            <option value="kick">Kick</option>
+            <option value="rss">RSS Feed</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Alert Filter</label>
+          <select id="edit-alert-filter" class="input-field w-full text-xs">
+            <option value="all">Uploads &amp; Live Streams</option>
+            <option value="live_only">Live Streams Only</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Channel / Handle / Feed URL</label>
+        <input type="text" id="edit-alert-identifier" required class="input-field w-full text-xs font-mono">
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Display Name Override</label>
+        <input type="text" id="edit-alert-creator-name" class="input-field w-full text-xs">
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Target Channel</label>
+          <select id="edit-alert-channel" required class="input-field w-full text-xs">
+            <% textChannels.forEach(ch => { %>
+              <option value="<%= ch.id %>">#<%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Ping Role</label>
+          <select id="edit-alert-ping-role" class="input-field w-full text-xs">
+            <option value="">No Role Ping</option>
+            <option value="everyone">@everyone</option>
+            <option value="here">@here</option>
+            <% (roles || []).forEach(role => { %>
+              <option value="<%= role.id %>">@<%= role.name %></option>
+            <% }); %>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Custom Message</label>
+        <textarea id="edit-alert-message" rows="2" class="input-field w-full text-xs"></textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 <%= !isPremium ? 'opacity-50 pointer-events-none' : '' %>">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Custom Accent Hex <span class="badge-pro ml-1 text-[9px]">Premium</span></label>
+          <input type="text" id="edit-alert-color" placeholder="#5865F2" class="input-field w-full text-xs font-mono" <%= !isPremium ? 'disabled' : '' %>>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Custom Brand Header <span class="badge-pro ml-1 text-[9px]">Premium</span></label>
+          <input type="text" id="edit-alert-brand" placeholder="<%= guild.name %> Alerts" class="input-field w-full text-xs" <%= !isPremium ? 'disabled' : '' %>>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+        <button type="button" id="cancel-edit-alert-btn" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-4 py-1.5">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <script>
   const PLATFORM_CONFIG = {
@@ -657,6 +758,69 @@
       btn.disabled = false;
     }
   }
+
+  function openEditSocialAlert(btn) {
+    try {
+      const a = JSON.parse(btn.getAttribute('data-alert'));
+      document.getElementById('edit-alert-id').value = a.id;
+      document.getElementById('edit-alert-platform').value = a.platform || 'youtube';
+      document.getElementById('edit-alert-filter').value = a.alertTypes || 'all';
+      document.getElementById('edit-alert-identifier').value = a.creatorIdentifier || '';
+      document.getElementById('edit-alert-creator-name').value = a.creatorName || '';
+      document.getElementById('edit-alert-channel').value = a.targetChannelId || '';
+      document.getElementById('edit-alert-ping-role').value = a.pingRoleId || '';
+      document.getElementById('edit-alert-message').value = a.customMessage || '';
+      const cEl = document.getElementById('edit-alert-color');
+      const bEl = document.getElementById('edit-alert-brand');
+      if (cEl) cEl.value = a.customEmbedColor || '';
+      if (bEl) bEl.value = a.customBrandTitle || '';
+      document.getElementById('edit-alert-modal').classList.remove('hidden');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    } catch (err) {
+      if (window.showToast) showToast('Failed to open alert editor.', 'error');
+    }
+  }
+
+  document.getElementById('close-edit-alert-modal')?.addEventListener('click', () => {
+    document.getElementById('edit-alert-modal').classList.add('hidden');
+  });
+  document.getElementById('cancel-edit-alert-btn')?.addEventListener('click', () => {
+    document.getElementById('edit-alert-modal').classList.add('hidden');
+  });
+  document.getElementById('edit-alert-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('edit-alert-id').value;
+    try {
+      const payload = {
+        platform: document.getElementById('edit-alert-platform').value,
+        alertTypes: document.getElementById('edit-alert-filter').value,
+        creatorIdentifier: document.getElementById('edit-alert-identifier').value.trim(),
+        creatorName: document.getElementById('edit-alert-creator-name').value.trim(),
+        targetChannelId: document.getElementById('edit-alert-channel').value,
+        pingRoleId: document.getElementById('edit-alert-ping-role').value,
+        customMessage: document.getElementById('edit-alert-message').value.trim()
+      };
+      const cEl = document.getElementById('edit-alert-color');
+      const bEl = document.getElementById('edit-alert-brand');
+      if (cEl && !cEl.disabled) payload.customEmbedColor = cEl.value.trim();
+      if (bEl && !bEl.disabled) payload.customBrandTitle = bEl.value.trim();
+
+      const res = await fetch(`/api/guilds/${guildId}/social-alerts/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Could not update feed.', 'error');
+        return;
+      }
+      if (window.showToast) showToast('Notification feed updated!', 'success');
+      setTimeout(() => window.location.reload(), 400);
+    } catch {
+      if (window.showToast) showToast('Network error updating feed.', 'error');
+    }
+  });
 
   document.addEventListener('DOMContentLoaded', () => {
     updateSocialPreview();

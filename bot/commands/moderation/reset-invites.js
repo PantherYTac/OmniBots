@@ -3,15 +3,8 @@
  * Reset an individual's invites or wipe all guild invite records with interactive confirmation
  */
 
-const {
-  SlashCommandBuilder,
-  PermissionFlagsBits,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ComponentType
-} = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -37,12 +30,7 @@ module.exports = {
         targetId: targetUser.id
       });
 
-      const embed = new EmbedBuilder()
-        .setTitle('🔄 Invites Reset')
-        .setColor('#ED4245')
-        .setDescription(`Successfully cleared all regular, bonus, leaves, and fake invite records for <@${targetUser.id}>.`)
-        .setFooter({ text: `Reset performed by ${interaction.user.tag}` })
-        .setTimestamp();
+      const embed = createRichEmbed({ title: '🔄 Invites Reset', color: '#ED4245', description: `Successfully cleared all regular, bonus, leaves, and fake invite records for <@${targetUser.id}>.`, footer: { text: `Reset performed by ${interaction.user.tag}` }, module: "Moderation" });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -51,14 +39,8 @@ module.exports = {
     const confirmButtonId = `wipe_invites_confirm_${Date.now()}`;
     const cancelButtonId = `wipe_invites_cancel_${Date.now()}`;
 
-    const warnEmbed = new EmbedBuilder()
-      .setTitle('⚠️ Confirm Server-Wide Invite Reset')
-      .setColor('#ED4245')
-      .setDescription(
-        '**Warning:** You are about to wipe **ALL** invite counts (regular, bonus, leaves, fake) for every member in this server!\n\n' +
-        'This action is permanent and cannot be undone. Do you wish to proceed?'
-      )
-      .setFooter({ text: 'This confirmation prompt expires in 60 seconds.' });
+    const warnEmbed = createRichEmbed({ title: '⚠️ Confirm Server-Wide Invite Reset', color: '#ED4245', description: '**Warning:** You are about to wipe **ALL** invite counts (regular, bonus, leaves, fake) for every member in this server!\n\n' +
+        'This action is permanent and cannot be undone. Do you wish to proceed?', footer: { text: 'This confirmation prompt expires in 60 seconds.' }, module: "Moderation" });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -94,19 +76,11 @@ module.exports = {
           moderatorId: interaction.user.id
         });
 
-        const successEmbed = new EmbedBuilder()
-          .setTitle('🗑️ Server Invites Wiped')
-          .setColor('#57F287')
-          .setDescription(`All server invite statistics for **${interaction.guild.name}** have been completely reset to 0.`)
-          .setFooter({ text: `Action authorized by ${interaction.user.tag}` })
-          .setTimestamp();
+        const successEmbed = createRichEmbed({ title: '🗑️ Server Invites Wiped', color: '#57F287', description: `All server invite statistics for **${interaction.guild.name}** have been completely reset to 0.`, footer: { text: `Action authorized by ${interaction.user.tag}` }, module: "Moderation" });
 
         await btnInteraction.update({ embeds: [successEmbed], components: [] });
       } else {
-        const cancelEmbed = new EmbedBuilder()
-          .setTitle('❌ Reset Cancelled')
-          .setColor('#747F8D')
-          .setDescription('Server invite reset has been aborted. No records were modified.');
+        const cancelEmbed = createRichEmbed({ title: '❌ Reset Cancelled', color: '#747F8D', description: 'Server invite reset has been aborted. No records were modified.', module: "Moderation" });
 
         await btnInteraction.update({ embeds: [cancelEmbed], components: [] });
       }
@@ -114,10 +88,7 @@ module.exports = {
 
     collector.on('end', async (_, reason) => {
       if (reason === 'time') {
-        const timeoutEmbed = new EmbedBuilder()
-          .setTitle('⌛ Prompt Timed Out')
-          .setColor('#747F8D')
-          .setDescription('Reset confirmation timed out. Operation cancelled.');
+        const timeoutEmbed = createRichEmbed({ title: '⌛ Prompt Timed Out', color: '#747F8D', description: 'Reset confirmation timed out. Operation cancelled.', module: "Moderation" });
         await promptMsg.edit({ embeds: [timeoutEmbed], components: [] }).catch(() => {});
       }
     });

@@ -2,14 +2,8 @@
  * Temporary Join-to-Create Voice Channel Manager
  */
 
-const {
-  ChannelType,
-  PermissionsBitField,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle
-} = require('discord.js');
+const { ChannelType, PermissionsBitField, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { createRichEmbed } = require('./embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 
@@ -59,16 +53,9 @@ async function handleVoiceState(oldState, newState) {
       activeTempChannels.set(newVoice.id, member.id);
 
       // Send Control Panel Embed into the voice text chat
-      const panelEmbed = new EmbedBuilder()
-        .setTitle('🎙️ Temp Voice Channel Controls')
-        .setDescription(`Welcome to your private room, ${member}!\nUse the interactive controls below to manage your channel settings:`)
-        .setColor('#5865F2')
-        .addFields(
-          { name: '🔒 Lock / Unlock', value: 'Toggle channel access for others', inline: true },
+      const panelEmbed = createRichEmbed({ title: '🎙️ Temp Voice Channel Controls', description: `Welcome to your private room, ${member}!\nUse the interactive controls below to manage your channel settings:`, color: '#5865F2', footer: { text: 'This room will automatically delete when empty.' }, fields: [{ name: '🔒 Lock / Unlock', value: 'Toggle channel access for others', inline: true },
           { name: '👥 User Limit', value: 'Set maximum user capacity', inline: true },
-          { name: '✏️ Rename', value: 'Change your channel room title', inline: true }
-        )
-        .setFooter({ text: 'This room will automatically delete when empty.' });
+          { name: '✏️ Rename', value: 'Change your channel room title', inline: true }], module: "Temp Voice" });
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`vc_ctrl:lock:${newVoice.id}`).setLabel('Lock/Unlock').setEmoji('🔒').setStyle(ButtonStyle.Secondary),

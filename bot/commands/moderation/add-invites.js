@@ -3,7 +3,8 @@
  * Manually award or deduct bonus invites for a guild member
  */
 
-const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { checkRoleRewards } = require('../../utils/inviteTracker');
 
@@ -52,18 +53,11 @@ module.exports = {
       netInvites: net
     });
 
-    const embed = new EmbedBuilder()
-      .setTitle('🎁 Bonus Invites Adjusted')
-      .setColor('#57F287')
-      .setDescription(
-        `Successfully updated bonus invites for <@${targetUser.id}>!\n\n` +
+    const embed = createRichEmbed({ title: '🎁 Bonus Invites Adjusted', color: '#57F287', description: `Successfully updated bonus invites for <@${targetUser.id}>!\n\n` +
         `• **Adjustment:** \`${amount > 0 ? `+${amount}` : amount}\`\n` +
         `• **New Bonus Total:** \`${updatedRecord.bonus}\`\n` +
         `• **New Net Total:** \`**${net}**\`\n` +
-        `• **Reason:** ${reason}`
-      )
-      .setFooter({ text: `Action by ${interaction.user.tag}`, iconURL: interaction.user.displayAvatarURL() })
-      .setTimestamp();
+        `• **Reason:** ${reason}`, footer: { text: `Action by ${interaction.user.tag}`, iconURL: interaction.user.displayAvatarURL() }, module: "Moderation" });
 
     return interaction.reply({ embeds: [embed] });
   }

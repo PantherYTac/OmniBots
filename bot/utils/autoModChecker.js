@@ -2,7 +2,8 @@
  * Auto-Moderation Engine & Punishment Dispatcher (Carl-bot style)
  */
 
-const { EmbedBuilder, PermissionsBitField } = require('discord.js');
+const { PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('./embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { parseDuration } = require('../../shared/utils/helpers');
@@ -161,9 +162,7 @@ async function checkMessage(message) {
       // Send ephemeral warning notification in channel
       const alertMsg = await message.channel.send({
         embeds: [
-          new EmbedBuilder()
-            .setColor('#ED4245')
-            .setDescription(`⚠️ ${message.author}, your message was removed by **Auto-Mod**.\n**Reason:** ${violation.reason} (Warning #${totalWarns})${extraPunishmentText}`)
+          createRichEmbed({ color: '#ED4245', description: `⚠️ ${message.author}, your message was removed by **Auto-Mod**.\n**Reason:** ${violation.reason} (Warning #${totalWarns})${extraPunishmentText}`, module: "AutoMod" })
         ]
       }).catch(() => null);
 
@@ -177,16 +176,10 @@ async function checkMessage(message) {
     if (logChannelId) {
       const logChan = message.guild.channels.cache.get(logChannelId);
       if (logChan && logChan.isTextBased()) {
-        const logEmbed = new EmbedBuilder()
-          .setTitle('🛡️ AutoMod Rule Triggered')
-          .setColor('#ED4245')
-          .addFields(
-            { name: 'User', value: `${message.author.tag} (${message.author.id})`, inline: true },
+        const logEmbed = createRichEmbed({ title: '🛡️ AutoMod Rule Triggered', color: '#ED4245', fields: [{ name: 'User', value: `${message.author.tag} (${message.author.id})`, inline: true },
             { name: 'Channel', value: `${message.channel}`, inline: true },
             { name: 'Reason', value: violation.reason, inline: false },
-            { name: 'Filtered Message Snippet', value: content.substring(0, 500) || '*[No content]*', inline: false }
-          )
-          .setTimestamp();
+            { name: 'Filtered Message Snippet', value: content.substring(0, 500) || '*[No content]*', inline: false }], module: "AutoMod" });
 
         logChan.send({ embeds: [logEmbed] }).catch(() => {});
       }

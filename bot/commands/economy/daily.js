@@ -2,7 +2,8 @@
  * Economy Command: /daily with Streak Multiplier
  */
 
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -51,17 +52,10 @@ module.exports = {
 
     await db.economy.save(guildId, userId, eco);
 
-    const embed = new EmbedBuilder()
-      .setTitle('💰 Daily Reward Claimed!')
-      .setColor('#57F287')
-      .setDescription(`You received **${symbol} ${totalReward.toLocaleString()}**!`)
-      .addFields(
-        { name: 'Base Reward', value: `${symbol} ${baseReward}`, inline: true },
+    const embed = createRichEmbed({ title: '💰 Daily Reward Claimed!', color: '#57F287', description: `You received **${symbol} ${totalReward.toLocaleString()}**!`, fields: [{ name: 'Base Reward', value: `${symbol} ${baseReward}`, inline: true },
         { name: 'Streak Bonus', value: `+${symbol} ${streakBonus}`, inline: true },
         { name: 'Current Streak', value: `🔥 **${streak} days**`, inline: true },
-        { name: 'New Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}`, inline: true }
-      )
-      .setTimestamp();
+        { name: 'New Wallet Balance', value: `${symbol} ${eco.wallet.toLocaleString()}`, inline: true }], module: "Economy" });
 
     return interaction.reply({ embeds: [embed] });
   }

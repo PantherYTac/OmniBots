@@ -3,7 +3,8 @@
  * Temporarily bans a member and automatically lifts the ban after a duration
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { parseDuration } = require('../../../shared/utils/helpers');
 
@@ -70,17 +71,10 @@ module.exports = {
         } catch {}
       }, durationMs);
 
-      const embed = new EmbedBuilder()
-        .setTitle('⛔ Member Temporarily Banned')
-        .setColor('#ED4245')
-        .addFields(
-          { name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      const embed = createRichEmbed({ title: '⛔ Member Temporarily Banned', color: '#ED4245', footer: { text: `Auto-unban will trigger in ${durationStr}` }, fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Moderator', value: ctx.user.tag, inline: true },
           { name: 'Duration', value: durationStr, inline: true },
-          { name: 'Reason', value: reason, inline: false }
-        )
-        .setFooter({ text: `Auto-unban will trigger in ${durationStr}` })
-        .setTimestamp();
+          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
 
       return ctx.reply({ embeds: [embed] });
     } catch (err) {

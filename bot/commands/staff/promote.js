@@ -3,7 +3,8 @@
  * Moves a member one tier higher toward rank #1 in guild_staff_hierarchy safely.
  */
 
-const { SlashCommandBuilder, EmbedBuilder, PermissionsBitField } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { changeStaffHierarchyRank } = require('../../utils/staffManager');
 
 module.exports = {
@@ -56,11 +57,7 @@ module.exports = {
 
     return ctx.reply({
       embeds: [
-        new EmbedBuilder()
-          .setTitle('Staff Member Promoted')
-          .setColor('#10B981')
-          .setDescription(`<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`)
-          .setTimestamp()
+        createRichEmbed({ title: 'Staff Member Promoted', color: '#10B981', description: `<@${targetMember.id}> updated: **${res.oldName}** -> **${res.newName}**\nReason: ${reason}`, module: "Staff" })
       ]
     });
   }

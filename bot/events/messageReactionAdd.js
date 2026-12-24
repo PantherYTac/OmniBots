@@ -3,7 +3,7 @@
  * Starboard & reaction interactions
  */
 
-const { EmbedBuilder } = require('discord.js');
+const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 
 module.exports = {
@@ -43,12 +43,7 @@ module.exports = {
     // Check if already posted to starboard
     const existing = await db.starboard.get(message.id);
 
-    const embed = new EmbedBuilder()
-      .setAuthor({ name: message.author.tag, iconURL: message.author.displayAvatarURL() })
-      .setDescription(`${message.content || ''}\n\n[**Jump to Message**](${message.url})`)
-      .setColor('#FEE75C')
-      .setFooter({ text: `Message ID: ${message.id}` })
-      .setTimestamp(message.createdAt);
+    const embed = createRichEmbed({ author: { name: message.author.tag, iconURL: message.author.displayAvatarURL() }, description: `${message.content || ''}\n\n[**Jump to Message**](${message.url})`, color: '#FEE75C', footer: { text: `Message ID: ${message.id}` }, timestamp: message.createdAt, module: "Starboard" });
 
     // If message had an image attachment, embed it
     const imageAttachment = message.attachments.find(att => att.contentType && att.contentType.startsWith('image/'));

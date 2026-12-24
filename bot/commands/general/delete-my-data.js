@@ -4,14 +4,8 @@
  * Permanently erases all leveling XP, economy balances, birthdays, reminders, and invite statistics
  */
 
-const {
-  SlashCommandBuilder,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  ComponentType
-} = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 
 module.exports = {
@@ -24,12 +18,7 @@ module.exports = {
     const confirmId = `del_data_confirm_${Date.now()}`;
     const cancelId = `del_data_cancel_${Date.now()}`;
 
-    const warningEmbed = new EmbedBuilder()
-      .setTitle('⚠️ Confirm Permanent Data Deletion')
-      .setColor('#ED4245')
-      .setThumbnail(interaction.user.displayAvatarURL({ size: 128 }))
-      .setDescription(
-        `Hello <@${userId}>,\n\n` +
+    const warningEmbed = createRichEmbed({ title: '⚠️ Confirm Permanent Data Deletion', color: '#ED4245', thumbnail: interaction.user.displayAvatarURL({ size: 128 }), description: `Hello <@${userId}>,\n\n` +
         'In compliance with the **Discord Developer Policy**, **GDPR**, and global privacy standards, you have the right to permanently erase your data from our database.\n\n' +
         '**The following records associated with your account will be PERMANENTLY deleted:**\n' +
         '• 📊 **Leveling & Experience:** All text & voice XP, levels, and rank cards across all servers.\n' +
@@ -37,10 +26,7 @@ module.exports = {
         '• 🎂 **Community Birthdays:** Any registered birthday dates and announcements.\n' +
         '• 📨 **Invite Tracking:** All recorded regular, bonus, leaves, and fake invite statistics.\n' +
         '• 🛡️ **Moderation History:** Any warnings, infraction logs, or sticky roles targeting your account.\n\n' +
-        '⚠️ **Warning:** This action is **irreversible**. Your XP and balances cannot be recovered once purged.'
-      )
-      .setFooter({ text: 'This confirmation prompt expires in 60 seconds.' })
-      .setTimestamp();
+        '⚠️ **Warning:** This action is **irreversible**. Your XP and balances cannot be recovered once purged.', footer: { text: 'This confirmation prompt expires in 60 seconds.' }, module: "General" });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -75,11 +61,7 @@ module.exports = {
         // Execute database purge
         const purgeSummary = await db.compliance.deleteUserData(userId);
 
-        const successEmbed = new EmbedBuilder()
-          .setTitle('✅ Your Personal Data Has Been Permanently Erased')
-          .setColor('#57F287')
-          .setDescription(
-            `All personal records associated with <@${userId}> have been **permanently expunged** from our databases.\n\n` +
+        const successEmbed = createRichEmbed({ title: '✅ Your Personal Data Has Been Permanently Erased', color: '#57F287', description: `All personal records associated with <@${userId}> have been **permanently expunged** from our databases.\n\n` +
             '**Purge Summary:**\n' +
             `• **Leveling Records Purged:** \`${purgeSummary.levelsPurged}\`\n` +
             `• **Economy Accounts Purged:** \`${purgeSummary.economyPurged}\`\n` +
@@ -87,21 +69,14 @@ module.exports = {
             `• **Member Attributions Cleared:** \`${purgeSummary.memberAttributionPurged}\`\n` +
             `• **Birthdays Cleared:** \`${purgeSummary.birthdaysPurged}\`\n` +
             `• **Infractions Cleared:** \`${purgeSummary.infractionsPurged}\`\n\n` +
-            'Thank you for using our self-service data protection system. If you interact with bot features in the future, a fresh profile will be created.'
-          )
-          .setFooter({ text: 'Discord Developer Policy & GDPR Data Request Completed' })
-          .setTimestamp();
+            'Thank you for using our self-service data protection system. If you interact with bot features in the future, a fresh profile will be created.', footer: { text: 'Discord Developer Policy & GDPR Data Request Completed' }, module: "General" });
 
         await btnInteraction.update({
           embeds: [successEmbed],
           components: []
         });
       } else {
-        const cancelEmbed = new EmbedBuilder()
-          .setTitle('❌ Data Deletion Cancelled')
-          .setColor('#747F8D')
-          .setDescription('Your data deletion request was cancelled. All your XP, economy balances, and server stats remain intact.')
-          .setTimestamp();
+        const cancelEmbed = createRichEmbed({ title: '❌ Data Deletion Cancelled', color: '#747F8D', description: 'Your data deletion request was cancelled. All your XP, economy balances, and server stats remain intact.', module: "General" });
 
         await btnInteraction.update({
           embeds: [cancelEmbed],
