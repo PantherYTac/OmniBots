@@ -2852,4 +2852,102 @@ router.post('/guilds/:guildId/logs/test', requireAdminAuth, canManageGuild, asyn
   }
 });
 
+// 28. AutoRole Rules CRUD (guild_autoroles)
+router.get('/guilds/:guildId/autorole', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const rules = await db.autoroles.list(req.params.guildId);
+    return res.json({ success: true, rules });
+  } catch (err) {
+    logger.error('Failed listing autorole rules', err, 'AUTOROLE_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading autorole rules.' });
+  }
+});
+
+router.post('/guilds/:guildId/autorole', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeTargetType, normalizeDelaySeconds } = require('../../modules/autorole');
+    const guildId = req.params.guildId;
+    const body = req.body || {};
+    const roleId = String(body.roleId || '').trim();
+    if (!roleId) {
+      return res.status(400).json({ success: false, error: 'Please select a Discord role.' });
+    }
+    const targetType = normalizeTargetType(body.targetType);
+    const delaySeconds = normalizeDelaySeconds(body.delaySeconds);
+    const enabled = body.enabled !== undefined ? Boolean(body.enabled) : true;
+
+    const rule = await db.autoroles.create({
+      guildId,
+      roleId,
+      targetType,
+      delaySeconds,
+      enabled
+    });
+    return res.status(201).json({ success: true, message: 'AutoRole rule created.', rule });
+  } catch (err) {
+    logger.error('Failed creating autorole rule', err, 'AUTOROLE_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed creating autorole rule.' });
+  }
+});
+
+async function updateAutoRoleHandler(req, res) {
+  try {
+    const { normalizeTargetType, normalizeDelaySeconds } = require('../../modules/autorole');
+    const guildId = req.params.guildId;
+    const rule = await db.autoroles.get(req.params.ruleId);
+    if (!rule || rule.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'AutoRole rule not found.' });
+    }
+
+    const body = req.body || {};
+    const patch = {};
+    if (body.roleId !== undefined) {
+      const rId = String(body.roleId || '').trim();
+      if (!rId) return res.status(400).json({ success: false, error: 'Role ID cannot be empty.' });
+      patch.roleId = rId;
+    }
+    if (body.targetType !== undefined) patch.targetType = normalizeTargetType(body.targetType);
+    if (body.delaySeconds !== undefined) patch.delaySeconds = normalizeDelaySeconds(body.delaySeconds);
+    if (body.enabled !== undefined) patch.enabled = Boolean(body.enabled);
+
+    const updated = await db.autoroles.update(rule.id, patch);
+    return res.json({ success: true, message: 'AutoRole rule updated.', rule: updated });
+  } catch (err) {
+    logger.error('Failed updating autorole rule', err, 'AUTOROLE_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating autorole rule.' });
+  }
+}
+
+router.put('/guilds/:guildId/autorole/:ruleId', requireAdminAuth, canManageGuild, updateAutoRoleHandler);
+router.patch('/guilds/:guildId/autorole/:ruleId', requireAdminAuth, canManageGuild, updateAutoRoleHandler);
+
+router.post('/guilds/:guildId/autorole/:ruleId/toggle', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const rule = await db.autoroles.get(req.params.ruleId);
+    if (!rule || rule.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'AutoRole rule not found.' });
+    }
+    const nextEnabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : !rule.enabled;
+    const updated = await db.autoroles.update(rule.id, { enabled: nextEnabled });
+    return res.json({ success: true, rule: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed toggling autorole rule.' });
+  }
+});
+
+router.delete('/guilds/:guildId/autorole/:ruleId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const rule = await db.autoroles.get(req.params.ruleId);
+    if (!rule || rule.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'AutoRole rule not found.' });
+    }
+    await db.autoroles.delete(rule.id);
+    return res.json({ success: true, message: 'AutoRole rule deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting autorole rule.' });
+  }
+});
+
 module.exports = router;

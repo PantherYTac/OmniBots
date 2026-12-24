@@ -560,4 +560,24 @@ router.get('/:guildId/custom-applications', requireAdminAuth, canManageGuild, (r
   return res.redirect(`/dashboard/${req.params.guildId}/applications?category=custom`);
 });
 
+// 17. AutoRole Module (guild_autoroles)
+router.get('/:guildId/autorole', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const { getBotRoleInfo } = require('../middleware/botClient');
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const roles = await getGuildRoles(guildId);
+  const rules = await db.autoroles.list(guildId);
+  const botRoleInfo = getBotRoleInfo(guildId);
+
+  res.render('autorole', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    roles,
+    rules,
+    botRoleInfo,
+    tab: 'autorole'
+  });
+}));
+
 module.exports = router;

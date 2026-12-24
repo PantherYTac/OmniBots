@@ -1,0 +1,360 @@
+<%- include('partials/head', { title: `${guild.name} • AutoRole` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'autorole', guild }) %>
+
+<%
+  const arRoles = Array.isArray(roles) ? roles : [];
+  const arRules = Array.isArray(rules) ? rules : [];
+  const roleMap = new Map(arRoles.map(r => [String(r.id), r]));
+  const botInfo = (typeof botRoleInfo !== 'undefined' && botRoleInfo) ? botRoleInfo : { ready: false, botHighestPosition: null, canManageRoles: null };
+  const targetLabels = { humans: 'Humans Only', bots: 'Bots Only', all: 'Everyone' };
+%>
+
+<main class="lg:pl-60 flex-1 view-enter">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+          <i data-lucide="user-plus" class="w-5 h-5 text-[var(--accent)]"></i>
+          <span>AutoRole</span>
+        </h1>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">
+          Automatically assign roles when humans or bots join, with optional join delay and role-hierarchy protection.
+        </p>
+      </div>
+      <div class="flex items-center gap-2 text-xs font-mono tabular-nums">
+        <span class="badge">
+          <%= arRules.filter(r => r.enabled).length %> Active / <%= arRules.length %> Total
+        </span>
+      </div>
+    </div>
+
+    <% if (botInfo.ready && botInfo.canManageRoles === false) { %>
+      <div class="surface-card p-4 flex items-start gap-3 border-[#F59E0B]/40">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-[#F59E0B] flex-shrink-0 mt-0.5"></i>
+        <div class="text-xs space-y-0.5">
+          <div class="font-semibold text-[var(--text-primary)]">Missing Manage Roles Permission</div>
+          <p class="text-[var(--text-secondary)]">Grant the bot <strong>Manage Roles</strong> in Discord Server Settings so AutoRole can assign roles when members join.</p>
+        </div>
+      </div>
+    <% } %>
+
+    <!-- Add Rule Card -->
+    <section class="surface-card p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <i data-lucide="shield-check" class="w-4 h-4 text-[var(--accent)]"></i>
+            <span>Add AutoRole Rule</span>
+          </h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Managed integration roles and @everyone are automatically excluded.</p>
+        </div>
+      </div>
+
+      <form id="add-autorole-form" class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+        <div class="sm:col-span-5">
+          <label for="ar-role" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Discord Role</label>
+          <select id="ar-role" required class="w-full px-3 py-2 text-xs">
+            <option value="">Select a role...</option>
+            <% arRoles.forEach(role => { %>
+              <%
+                const aboveBot = botInfo.ready && typeof botInfo.botHighestPosition === 'number' && typeof role.position === 'number' && role.position >= botInfo.botHighestPosition;
+              %>
+              <option value="<%= role.id %>" <%= aboveBot ? 'data-warning="1"' : '' %>>
+                @<%= role.name %><%= aboveBot ? ' (Above bot role - unassignable)' : '' %>
+              </option>
+            <% }); %>
+          </select>
+        </div>
+
+        <div class="sm:col-span-3">
+          <label for="ar-target" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Apply To</label>
+          <select id="ar-target" class="w-full px-3 py-2 text-xs">
+            <option value="humans">Humans Only</option>
+            <option value="bots">Bots Only</option>
+            <option value="all">Everyone</option>
+          </select>
+        </div>
+
+        <div class="sm:col-span-2">
+          <label for="ar-delay" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Delay (sec)</label>
+          <input type="number" id="ar-delay" min="0" max="3600" value="0" class="w-full px-3 py-2 text-xs font-mono tabular-nums" placeholder="0">
+        </div>
+
+        <div class="sm:col-span-2">
+          <button type="submit" id="add-autorole-btn" class="btn-primary w-full py-2 text-xs inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Rule</span>
+          </button>
+        </div>
+      </form>
+      <p id="ar-role-warning" class="hidden text-xs text-[#F59E0B] flex items-center gap-1.5">
+        <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+        <span>This role is positioned at or above the bot's highest role. Move the bot's role higher in Discord so it can be assigned.</span>
+      </p>
+    </section>
+
+    <!-- Rules Table -->
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Configured AutoRole Rules</h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Delays up to 3600 seconds safely verify the member is still in the server before assigning.</p>
+        </div>
+      </div>
+
+      <% if (arRules.length === 0) { %>
+        <div class="p-10 text-center space-y-2">
+          <div class="w-10 h-10 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto">
+            <i data-lucide="user-plus" class="w-5 h-5"></i>
+          </div>
+          <div class="text-sm font-medium text-[var(--text-primary)]">No AutoRole rules configured yet</div>
+          <p class="text-xs text-[var(--text-muted)]">Add your first rule above to assign roles automatically on member join.</p>
+        </div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
+                <th class="py-3 px-4 font-medium">Role</th>
+                <th class="py-3 px-4 font-medium">Apply To</th>
+                <th class="py-3 px-4 font-medium">Join Delay</th>
+                <th class="py-3 px-4 font-medium">Status</th>
+                <th class="py-3 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)]">
+              <% arRules.forEach(rule => { %>
+                <%
+                  const roleObj = roleMap.get(String(rule.roleId));
+                  const isUnassignable = roleObj && botInfo.ready && typeof botInfo.botHighestPosition === 'number' && typeof roleObj.position === 'number' && roleObj.position >= botInfo.botHighestPosition;
+                %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors" data-rule-row="<%= rule.id %>">
+                  <td class="py-3 px-4">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: <%= roleObj?.colorHex || '#71717A' %>;"></span>
+                      <span class="font-medium text-[var(--text-primary)]"><%= roleObj ? `@${roleObj.name}` : rule.roleId %></span>
+                      <span class="font-mono text-[10px] text-[var(--text-muted)]"><%= rule.roleId %></span>
+                      <% if (isUnassignable) { %>
+                        <span class="badge text-[#F59E0B] border-[#F59E0B]/40 text-[10px]">Above Bot Role</span>
+                      <% } else if (!roleObj) { %>
+                        <span class="badge text-[#EF4444] border-[#EF4444]/40 text-[10px]">Role Missing</span>
+                      <% } %>
+                    </div>
+                  </td>
+                  <td class="py-3 px-4">
+                    <span class="badge font-mono text-[11px]"><%= targetLabels[rule.targetType] || 'Humans Only' %></span>
+                  </td>
+                  <td class="py-3 px-4 font-mono tabular-nums text-[var(--text-secondary)]">
+                    <span class="inline-flex items-center gap-1">
+                      <i data-lucide="clock" class="w-3 h-3 text-[var(--text-muted)]"></i>
+                      <span><%= rule.delaySeconds > 0 ? `${rule.delaySeconds}s` : 'Instant' %></span>
+                    </span>
+                  </td>
+                  <td class="py-3 px-4">
+                    <label class="relative inline-flex items-center cursor-pointer" title="Enable / Disable Rule">
+                      <input type="checkbox" class="sr-only peer" <%= rule.enabled ? 'checked' : '' %> onchange="toggleAutoRole('<%= rule.id %>', this)">
+                      <div class="w-9 h-5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-full peer peer-checked:after:translate-x-4 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+                    </label>
+                  </td>
+                  <td class="py-3 px-4">
+                    <div class="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        data-rule='<%- JSON.stringify(rule).replace(/\x27/g, "&apos;") %>'
+                        onclick="openEditAutoRole(this)"
+                        class="btn-secondary text-[11px] px-2.5 py-1.5 inline-flex items-center gap-1"
+                        title="Edit Rule"
+                      >
+                        <i data-lucide="pencil" class="w-3 h-3"></i>
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onclick="deleteAutoRole('<%= rule.id %>', this)"
+                        class="p-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[#EF4444] hover:border-[#EF4444]/40 transition-colors"
+                        title="Delete Rule"
+                      >
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </section>
+
+  </div>
+</main>
+
+<!-- Edit AutoRole Rule Modal -->
+<div id="edit-ar-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-md p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span>Edit AutoRole Rule</span>
+      </h3>
+      <button type="button" id="close-edit-ar-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="edit-ar-form" class="space-y-4">
+      <input type="hidden" id="edit-ar-id">
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Discord Role</label>
+        <select id="edit-ar-role" required class="w-full px-3 py-2 text-xs">
+          <% arRoles.forEach(role => { %>
+            <%
+              const aboveBot = botInfo.ready && typeof botInfo.botHighestPosition === 'number' && typeof role.position === 'number' && role.position >= botInfo.botHighestPosition;
+            %>
+            <option value="<%= role.id %>">@<%= role.name %><%= aboveBot ? ' (Above bot role - unassignable)' : '' %></option>
+          <% }); %>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Apply To</label>
+          <select id="edit-ar-target" class="w-full px-3 py-2 text-xs">
+            <option value="humans">Humans Only</option>
+            <option value="bots">Bots Only</option>
+            <option value="all">Everyone</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Join Delay (sec)</label>
+          <input type="number" id="edit-ar-delay" min="0" max="3600" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+        <button type="button" id="cancel-edit-ar-btn" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-4 py-1.5">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  const arGuildId = '<%= guild.id %>';
+
+  document.getElementById('ar-role')?.addEventListener('change', (e) => {
+    const opt = e.target.selectedOptions[0];
+    document.getElementById('ar-role-warning')?.classList.toggle('hidden', !opt?.getAttribute('data-warning'));
+  });
+
+  document.getElementById('add-autorole-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('add-autorole-btn');
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/guilds/${arGuildId}/autorole`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roleId: document.getElementById('ar-role').value,
+          targetType: document.getElementById('ar-target').value,
+          delaySeconds: parseInt(document.getElementById('ar-delay').value, 10) || 0
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Could not create AutoRole rule.', 'error');
+        return;
+      }
+      if (window.showToast) showToast('AutoRole rule added.', 'success');
+      setTimeout(() => window.location.reload(), 300);
+    } catch {
+      if (window.showToast) showToast('Network error saving AutoRole rule.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function toggleAutoRole(ruleId, cb) {
+    try {
+      const res = await fetch(`/api/guilds/${arGuildId}/autorole/${encodeURIComponent(ruleId)}/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: cb.checked })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        cb.checked = !cb.checked;
+        if (window.showToast) showToast(data.error || 'Failed toggling rule.', 'error');
+        return;
+      }
+      if (window.showToast) showToast(cb.checked ? 'AutoRole rule enabled.' : 'AutoRole rule paused.', 'success');
+    } catch {
+      cb.checked = !cb.checked;
+      if (window.showToast) showToast('Network error toggling rule.', 'error');
+    }
+  }
+
+  async function deleteAutoRole(ruleId, btn) {
+    if (!confirm('Delete this AutoRole rule?')) return;
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/guilds/${arGuildId}/autorole/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        document.querySelector(`[data-rule-row="${ruleId}"]`)?.remove();
+        if (window.showToast) showToast('AutoRole rule deleted.', 'success');
+        setTimeout(() => window.location.reload(), 250);
+      } else {
+        if (window.showToast) showToast(data.error || 'Delete failed.', 'error');
+        btn.disabled = false;
+      }
+    } catch {
+      if (window.showToast) showToast('Network error deleting rule.', 'error');
+      btn.disabled = false;
+    }
+  }
+
+  function openEditAutoRole(btn) {
+    const r = JSON.parse(btn.getAttribute('data-rule'));
+    document.getElementById('edit-ar-id').value = r.id;
+    document.getElementById('edit-ar-role').value = r.roleId;
+    document.getElementById('edit-ar-target').value = r.targetType || 'humans';
+    document.getElementById('edit-ar-delay').value = r.delaySeconds || 0;
+    document.getElementById('edit-ar-modal').classList.remove('hidden');
+    if (window.refreshIcons) refreshIcons();
+  }
+
+  document.getElementById('close-edit-ar-modal')?.addEventListener('click', () => document.getElementById('edit-ar-modal').classList.add('hidden'));
+  document.getElementById('cancel-edit-ar-btn')?.addEventListener('click', () => document.getElementById('edit-ar-modal').classList.add('hidden'));
+
+  document.getElementById('edit-ar-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('edit-ar-id').value;
+    try {
+      const res = await fetch(`/api/guilds/${arGuildId}/autorole/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roleId: document.getElementById('edit-ar-role').value,
+          targetType: document.getElementById('edit-ar-target').value,
+          delaySeconds: parseInt(document.getElementById('edit-ar-delay').value, 10) || 0
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (window.showToast) showToast(data.error || 'Could not update rule.', 'error');
+        return;
+      }
+      if (window.showToast) showToast('AutoRole rule updated.', 'success');
+      setTimeout(() => window.location.reload(), 300);
+    } catch {
+      if (window.showToast) showToast('Network error updating rule.', 'error');
+    }
+  });
+
+  if (window.refreshIcons) refreshIcons();
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

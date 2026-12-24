@@ -255,6 +255,30 @@ async function getGuildRoles(guildId) {
 }
 
 /**
+ * Return bot role hierarchy & ManageRoles permission status for a guild
+ */
+function getBotRoleInfo(guildId) {
+  const client = getClientForGuild(guildId);
+  if (!client?.guilds?.cache) {
+    return { ready: false, botHighestPosition: null, canManageRoles: null };
+  }
+  const guild = client.guilds.cache.get(String(guildId));
+  const me = guild?.members?.me;
+  if (!me) {
+    return { ready: false, botHighestPosition: null, canManageRoles: null };
+  }
+  const highest = typeof me.roles?.highest?.position === 'number' ? me.roles.highest.position : null;
+  let canManageRoles = null;
+  try {
+    const { PermissionsBitField } = require('discord.js');
+    if (me.permissions && typeof me.permissions.has === 'function') {
+      canManageRoles = me.permissions.has(PermissionsBitField.Flags.ManageRoles);
+    }
+  } catch {}
+  return { ready: true, botHighestPosition: highest, canManageRoles };
+}
+
+/**
  * Fetch guild member count and details (including high-res iconUrl)
  */
 async function getGuildDetails(guildId) {
@@ -908,6 +932,7 @@ module.exports = {
   getGuildChannels,
   getGuildCategories,
   getGuildRoles,
+  getBotRoleInfo,
   getGuildDetails,
   publishReactionPanel,
   updateReactionPanelMessage,

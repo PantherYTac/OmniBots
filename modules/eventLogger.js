@@ -44,7 +44,8 @@ const LOG_EVENTS = [
   { key: 'mod_kick', label: 'Member Kicked', category: 'Moderation & Apps', legacyBucket: 'modLogs', color: '#F97316', icon: 'user-x', desc: 'Logs kick actions triggered via moderation commands.' },
   { key: 'mod_warn', label: 'Member Warned', category: 'Moderation & Apps', legacyBucket: 'modLogs', color: '#F59E0B', icon: 'alert-triangle', desc: 'Logs warnings issued to members.' },
   { key: 'command_usage', label: 'Command Usage', category: 'Moderation & Apps', legacyBucket: 'modLogs', color: '#71717A', icon: 'terminal', desc: 'Logs slash and prefix command invocations.' },
-  { key: 'form_application_event', label: 'Form & Application Event', category: 'Moderation & Apps', legacyBucket: 'modLogs', color: '#6366F1', icon: 'clipboard-check', desc: 'Logs new submissions, approvals, denials, and interviews.' }
+  { key: 'form_application_event', label: 'Form & Application Event', category: 'Moderation & Apps', legacyBucket: 'modLogs', color: '#6366F1', icon: 'clipboard-check', desc: 'Logs new submissions, approvals, denials, and interviews.' },
+  { key: 'autorole_assign', label: 'AutoRole Assigned', category: 'Members & Roles', legacyBucket: 'memberLogs', color: '#10B981', icon: 'user-check', desc: 'Logs automatic role assignments when members join.' }
 ];
 
 const LOG_EVENT_MAP = Object.fromEntries(LOG_EVENTS.map(e => [e.key, e]));
@@ -108,9 +109,9 @@ function isLogIgnored({ guildSettings, channelId = null, member = null }) {
 }
 
 /**
- * Timeout-guarded Audit Log executor lookup (never throws or hangs)
+ * Timeout-guarded Audit Log executor lookup (8s default, never throws or hangs)
  */
-async function fetchAuditExecutor(guild, auditActionType, targetId = null, timeoutMs = 2500) {
+async function fetchAuditExecutor(guild, auditActionType, targetId = null, timeoutMs = 8000) {
   if (!guild || typeof guild.fetchAuditLogs !== 'function') return null;
   try {
     const me = guild.members?.me;
@@ -401,6 +402,250 @@ async function sendTestLogEvent({ guildId, eventKey = 'member_join', channelId =
   return { delivered: true, transport: 'rest', channelId: targetChannelId };
 }
 
+const VERIFICATION_LEVEL_NAMES = {
+  0: 'None',
+  1: 'Low',
+  2: 'Medium',
+  3: 'High',
+  4: 'Very High'
+};
+
+function clampField(str, max = 1024) {
+  const s = String(str ?? '').trim();
+  if (!s) return '—';
+  return s.length > max ? `${s.slice(0, max - 3)}...` : s;
+}
+
+function formatVerificationLevel(lvl) {
+  if (lvl === undefined || lvl === null) return '*Unknown*';
+  return VERIFICATION_LEVEL_NAMES[lvl] || String(lvl);
+}
+
+function toPermissionNames(perms) {
+  try {
+    if (!perms) return [];
+    if (typeof perms.toArray === 'function') return perms.toArray();
+    const bitfield = typeof perms === 'bigint' || typeof perms === 'number' || typeof perms === 'string'
+      ? new PermissionsBitField(BigInt(perms))
+      : new PermissionsBitField(perms.bitfield || 0n);
+    return bitfield.toArray();
+  } catch {
+    return [];
+  }
+}
+
+function diffPermissionBitfields(oldPerms, newPerms) {
+  const oldSet = new Set(toPermissionNames(oldPerms));
+  const newSet = new Set(toPermissionNames(newPerms));
+  const added = [...newSet].filter(p => !oldSet.has(p)).sort();
+  const removed = [...oldSet].filter(p => !newSet.has(p)).sort();
+  return { added, removed };
+}
+
+function formatOverwriteTarget(id, overwrite, guild) {
+  const isRole = overwrite?.type === 0 || (guild?.roles?.cache && guild.roles.cache.has(id));
+  return isRole ? `<@&${id}>` : `<@${id}>`;
+}
+
+function diffPermissionOverwrites(oldChannel, newChannel) {
+  const oldMap = oldChannel?.permissionOverwrites?.cache;
+  const newMap = newChannel?.permissionOverwrites?.cache;
+  if (!oldMap || !newMap) return [];
+
+  const allIds = new Set([...oldMap.keys(), ...newMap.keys()]);
+  const lines = [];
+  const guild = newChannel.guild || oldChannel.guild;
+
+  for (const id of allIds) {
+    const oldOw = oldMap.get(id);
+    const newOw = newMap.get(id);
+    const target = formatOverwriteTarget(id, newOw || oldOw, guild);
+
+    if (!oldOw && newOw) {
+      const allowNames = toPermissionNames(newOw.allow);
+      const denyNames = toPermissionNames(newOw.deny);
+      const parts = [];
+      if (allowNames.length) parts.push(`Allow +${allowNames.join(', ')}`);
+      if (denyNames.length) parts.push(`Deny +${denyNames.join(', ')}`);
+      lines.push(`${target} *(added)*: ${parts.length ? parts.join(' | ') : 'Default'}`);
+    } else if (oldOw && !newOw) {
+      lines.push(`${target} *(removed)*`);
+    } else if (oldOw && newOw) {
+      const allowDiff = diffPermissionBitfields(oldOw.allow, newOw.allow);
+      const denyDiff = diffPermissionBitfields(oldOw.deny, newOw.deny);
+      const parts = [];
+      if (allowDiff.added.length) parts.push(`Allow +${allowDiff.added.join(', ')}`);
+      if (allowDiff.removed.length) parts.push(`Allow -${allowDiff.removed.join(', ')}`);
+      if (denyDiff.added.length) parts.push(`Deny +${denyDiff.added.join(', ')}`);
+      if (denyDiff.removed.length) parts.push(`Deny -${denyDiff.removed.join(', ')}`);
+      if (parts.length > 0) {
+        lines.push(`${target}: ${parts.join(' | ')}`);
+      }
+    }
+  }
+  return lines;
+}
+
+function buildMessageEditDiff(oldMessage, newMessage) {
+  const oldContent = oldMessage?.content ?? '';
+  const newContent = newMessage?.content ?? '';
+  const contentChanged = oldContent !== newContent;
+
+  const oldAttMap = new Map();
+  if (oldMessage?.attachments?.values) {
+    for (const a of oldMessage.attachments.values()) {
+      oldAttMap.set(String(a.id || a.url), a.name || a.url || 'attachment');
+    }
+  }
+  const newAttMap = new Map();
+  if (newMessage?.attachments?.values) {
+    for (const a of newMessage.attachments.values()) {
+      newAttMap.set(String(a.id || a.url), a.name || a.url || 'attachment');
+    }
+  }
+  const addedAtt = [...newAttMap.entries()].filter(([k]) => !oldAttMap.has(k)).map(([, v]) => v);
+  const removedAtt = [...oldAttMap.entries()].filter(([k]) => !newAttMap.has(k)).map(([, v]) => v);
+  const attChanged = addedAtt.length > 0 || removedAtt.length > 0;
+
+  if (!contentChanged && !attChanged) return null;
+
+  const fields = [];
+  if (contentChanged) {
+    fields.push({ name: 'Before', value: clampField(oldContent || '*[Not cached / Empty]*'), inline: false });
+    fields.push({ name: 'After', value: clampField(newContent || '*[Empty]*'), inline: false });
+  }
+  if (attChanged) {
+    const parts = [];
+    if (addedAtt.length) parts.push(`Added: ${addedAtt.join(', ')}`);
+    if (removedAtt.length) parts.push(`Removed: ${removedAtt.join(', ')}`);
+    fields.push({ name: 'Attachments', value: clampField(parts.join('\n')), inline: false });
+  }
+  return fields;
+}
+
+function buildChannelUpdateDiff(oldChannel, newChannel) {
+  const changes = [];
+  if (oldChannel.name !== newChannel.name) {
+    changes.push({ name: 'Name', value: clampField(`\`${oldChannel.name}\` -> \`${newChannel.name}\``), inline: true });
+  }
+  if ((oldChannel.topic || '') !== (newChannel.topic || '')) {
+    changes.push({ name: 'Topic', value: clampField(`**Before:** ${oldChannel.topic || '*None*'}\n**After:** ${newChannel.topic || '*None*'}`), inline: false });
+  }
+  if ((oldChannel.rateLimitPerUser || 0) !== (newChannel.rateLimitPerUser || 0)) {
+    changes.push({ name: 'Slowmode', value: `${oldChannel.rateLimitPerUser || 0}s -> ${newChannel.rateLimitPerUser || 0}s`, inline: true });
+  }
+  if (Boolean(oldChannel.nsfw) !== Boolean(newChannel.nsfw)) {
+    changes.push({ name: 'NSFW', value: `${oldChannel.nsfw ? 'Yes' : 'No'} -> ${newChannel.nsfw ? 'Yes' : 'No'}`, inline: true });
+  }
+  if ((oldChannel.parentId || '') !== (newChannel.parentId || '')) {
+    const oldParent = oldChannel.parent?.name || (oldChannel.parentId ? `<#${oldChannel.parentId}>` : '*None*');
+    const newParent = newChannel.parent?.name || (newChannel.parentId ? `<#${newChannel.parentId}>` : '*None*');
+    changes.push({ name: 'Category', value: clampField(`${oldParent} -> ${newParent}`), inline: true });
+  }
+  if (oldChannel.bitrate !== newChannel.bitrate && (oldChannel.bitrate || newChannel.bitrate)) {
+    const ob = oldChannel.bitrate ? `${Math.round(oldChannel.bitrate / 1000)}kbps` : '*Default*';
+    const nb = newChannel.bitrate ? `${Math.round(newChannel.bitrate / 1000)}kbps` : '*Default*';
+    changes.push({ name: 'Bitrate', value: `${ob} -> ${nb}`, inline: true });
+  }
+  if ((oldChannel.userLimit ?? 0) !== (newChannel.userLimit ?? 0)) {
+    changes.push({ name: 'User Limit', value: `${oldChannel.userLimit || 'Unlimited'} -> ${newChannel.userLimit || 'Unlimited'}`, inline: true });
+  }
+  const owLines = diffPermissionOverwrites(oldChannel, newChannel);
+  if (owLines.length > 0) {
+    changes.push({ name: 'Permission Overwrites', value: clampField(owLines.join('\n')), inline: false });
+  }
+  return changes;
+}
+
+function buildRoleUpdateDiff(oldRole, newRole) {
+  const changes = [];
+  if (oldRole.name !== newRole.name) {
+    changes.push({ name: 'Name', value: clampField(`\`${oldRole.name}\` -> \`${newRole.name}\``), inline: true });
+  }
+  if (oldRole.hexColor !== newRole.hexColor) {
+    changes.push({ name: 'Color', value: `\`${oldRole.hexColor}\` -> \`${newRole.hexColor}\``, inline: true });
+  }
+  if (Boolean(oldRole.hoist) !== Boolean(newRole.hoist)) {
+    changes.push({ name: 'Hoisted', value: `${oldRole.hoist ? 'Yes' : 'No'} -> ${newRole.hoist ? 'Yes' : 'No'}`, inline: true });
+  }
+  if (Boolean(oldRole.mentionable) !== Boolean(newRole.mentionable)) {
+    changes.push({ name: 'Mentionable', value: `${oldRole.mentionable ? 'Yes' : 'No'} -> ${newRole.mentionable ? 'Yes' : 'No'}`, inline: true });
+  }
+  if (oldRole.position !== newRole.position) {
+    changes.push({ name: 'Position', value: `${oldRole.position ?? '—'} -> ${newRole.position ?? '—'}`, inline: true });
+  }
+  if (oldRole.permissions?.bitfield !== newRole.permissions?.bitfield) {
+    const { added, removed } = diffPermissionBitfields(oldRole.permissions, newRole.permissions);
+    if (added.length > 0) {
+      changes.push({ name: 'Permissions Added', value: clampField(added.join(', ')), inline: false });
+    }
+    if (removed.length > 0) {
+      changes.push({ name: 'Permissions Removed', value: clampField(removed.join(', ')), inline: false });
+    }
+  }
+  return changes;
+}
+
+function buildServerUpdateDiff(oldGuild, newGuild) {
+  const changes = [];
+  if (oldGuild.name !== newGuild.name) {
+    changes.push({ name: 'Server Name', value: clampField(`\`${oldGuild.name}\` -> \`${newGuild.name}\``), inline: false });
+  }
+  if ((oldGuild.description || '') !== (newGuild.description || '')) {
+    changes.push({ name: 'Description', value: clampField(`**Before:** ${oldGuild.description || '*None*'}\n**After:** ${newGuild.description || '*None*'}`), inline: false });
+  }
+  if (oldGuild.verificationLevel !== newGuild.verificationLevel) {
+    changes.push({
+      name: 'Verification Level',
+      value: `${formatVerificationLevel(oldGuild.verificationLevel)} -> ${formatVerificationLevel(newGuild.verificationLevel)}`,
+      inline: true
+    });
+  }
+  if ((oldGuild.afkChannelId || '') !== (newGuild.afkChannelId || '')) {
+    const o = oldGuild.afkChannelId ? `<#${oldGuild.afkChannelId}>` : '*None*';
+    const n = newGuild.afkChannelId ? `<#${newGuild.afkChannelId}>` : '*None*';
+    changes.push({ name: 'AFK Channel', value: `${o} -> ${n}`, inline: true });
+  }
+  if ((oldGuild.afkTimeout || 0) !== (newGuild.afkTimeout || 0)) {
+    changes.push({ name: 'AFK Timeout', value: `${oldGuild.afkTimeout || 0}s -> ${newGuild.afkTimeout || 0}s`, inline: true });
+  }
+  if ((oldGuild.systemChannelId || '') !== (newGuild.systemChannelId || '')) {
+    const o = oldGuild.systemChannelId ? `<#${oldGuild.systemChannelId}>` : '*None*';
+    const n = newGuild.systemChannelId ? `<#${newGuild.systemChannelId}>` : '*None*';
+    changes.push({ name: 'System Channel', value: `${o} -> ${n}`, inline: true });
+  }
+  if (oldGuild.vanityURLCode !== newGuild.vanityURLCode) {
+    changes.push({ name: 'Vanity URL', value: `${oldGuild.vanityURLCode || '*None*'} -> ${newGuild.vanityURLCode || '*None*'}`, inline: true });
+  }
+  if (oldGuild.icon !== newGuild.icon) {
+    changes.push({ name: 'Server Icon', value: `${oldGuild.icon ? 'Previous Icon' : '*None*'} -> ${newGuild.icon ? 'Updated Icon' : '*Removed*'}`, inline: true });
+  }
+  if (oldGuild.banner !== newGuild.banner) {
+    changes.push({ name: 'Server Banner', value: `${oldGuild.banner ? 'Previous Banner' : '*None*'} -> ${newGuild.banner ? 'Updated Banner' : '*Removed*'}`, inline: true });
+  }
+  return changes;
+}
+
+function buildVoiceUpdateDiff(oldState, newState) {
+  const move = oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId
+    ? { from: oldState.channel || `<#${oldState.channelId}>`, to: newState.channel || `<#${newState.channelId}>` }
+    : null;
+  const audioChanges = [];
+  if (oldState.serverMute !== newState.serverMute) {
+    audioChanges.push({ name: 'Server Mute', value: `${oldState.serverMute ? 'On' : 'Off'} -> ${newState.serverMute ? 'On' : 'Off'}`, inline: true });
+  }
+  if (oldState.serverDeaf !== newState.serverDeaf) {
+    audioChanges.push({ name: 'Server Deafen', value: `${oldState.serverDeaf ? 'On' : 'Off'} -> ${newState.serverDeaf ? 'On' : 'Off'}`, inline: true });
+  }
+  if (oldState.selfMute !== newState.selfMute) {
+    audioChanges.push({ name: 'Self Mute', value: `${oldState.selfMute ? 'On' : 'Off'} -> ${newState.selfMute ? 'On' : 'Off'}`, inline: true });
+  }
+  if (oldState.selfDeaf !== newState.selfDeaf) {
+    audioChanges.push({ name: 'Self Deafen', value: `${oldState.selfDeaf ? 'On' : 'Off'} -> ${newState.selfDeaf ? 'On' : 'Off'}`, inline: true });
+  }
+  return { move, audioChanges, hasServerMod: oldState.serverMute !== newState.serverMute || oldState.serverDeaf !== newState.serverDeaf };
+}
+
 module.exports = {
   LOG_EVENTS,
   LOG_EVENT_MAP,
@@ -409,6 +654,14 @@ module.exports = {
   isLogIgnored,
   resolveLogChannel,
   fetchAuditExecutor,
+  clampField,
+  diffPermissionBitfields,
+  diffPermissionOverwrites,
+  buildMessageEditDiff,
+  buildChannelUpdateDiff,
+  buildRoleUpdateDiff,
+  buildServerUpdateDiff,
+  buildVoiceUpdateDiff,
   buildLogEmbed,
   resolveEventRoute,
   dispatchLogEvent,

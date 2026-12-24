@@ -12,6 +12,7 @@ const { generateInviteCard } = require('../utils/inviteCard');
 const { sendMemberGreetingDM } = require('../utils/dmHelper');
 const { registerMemberProbation } = require('../utils/probationGate');
 const { sendWelcomeMessage } = require('../../modules/welcome');
+const { applyAutoRolesForMember } = require('../../modules/autorole');
 const { dispatchLogEvent } = require('../../modules/eventLogger');
 
 module.exports = {
@@ -23,16 +24,23 @@ module.exports = {
     const inviteData = await trackMemberJoin(member);
     await registerMemberProbation(member);
 
-    // 1. Autoroles
+    // 1. AutoRole Rules (guild_autoroles with delay, hierarchy check & optional logging) + legacy fallback
     try {
+      const handledIds = await applyAutoRolesForMember(member);
       const isBot = member.user.bot;
-      const roleList = isBot
+      const legacyRoleList = isBot
         ? (guildSettings.autoroles?.botRoles || [])
         : (guildSettings.autoroles?.memberRoles || []);
 
-      for (const roleId of roleList) {
+      for (const roleId of legacyRoleList) {
+        if (handledIds.has(String(roleId))) continue;
         const role = member.guild.roles.cache.get(roleId);
-        if (role) await member.roles.add(role).catch(() => {});
+        if (role && !role.managed && role.id !== member.guild.id) {
+          const highestPos = member.guild.members?.me?.roles?.highest?.position;
+          if (typeof highestPos !== 'number' || role.position < highestPos) {
+            await member.roles.add(role, 'AutoRole on join').catch(() => {});
+          }
+        }
       }
     } catch (err) {
       logger.error('Failed to assign autoroles', err, 'AUTOROLE');

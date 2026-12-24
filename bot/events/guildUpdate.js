@@ -1,40 +1,34 @@
+/**
+ * Event: guildUpdate
+ * Exact diff for Server Name, Description, Verification Level, AFK Channel/Timeout, System Channel, Vanity, Icon & Banner
+ */
+
 const { AuditLogEvent } = require('discord.js');
-const { dispatchLogEvent, fetchAuditExecutor } = require('../../modules/eventLogger');
+const { dispatchLogEvent, fetchAuditExecutor, buildServerUpdateDiff } = require('../../modules/eventLogger');
 
 module.exports = {
   name: 'guildUpdate',
   async execute(oldGuild, newGuild) {
     if (!newGuild) return;
-    const changes = [];
-    if (oldGuild.name !== newGuild.name) {
-      changes.push({ name: 'Server Name', value: `\`${oldGuild.name}\` -> \`${newGuild.name}\``, inline: false });
-    }
-    if (oldGuild.icon !== newGuild.icon) {
-      changes.push({ name: 'Server Icon', value: 'Icon image was updated.', inline: true });
-    }
-    if (oldGuild.vanityURLCode !== newGuild.vanityURLCode) {
-      changes.push({ name: 'Vanity URL', value: `${oldGuild.vanityURLCode || '*None*'} -> ${newGuild.vanityURLCode || '*None*'}`, inline: true });
-    }
-    if (oldGuild.verificationLevel !== newGuild.verificationLevel) {
-      changes.push({ name: 'Verification Level', value: `${oldGuild.verificationLevel} -> ${newGuild.verificationLevel}`, inline: true });
-    }
+
+    const changes = buildServerUpdateDiff(oldGuild, newGuild);
     if (changes.length === 0) return;
 
-    const audit = await fetchAuditExecutor(newGuild, AuditLogEvent.GuildUpdate, newGuild.id);
+    const audit = await fetchAuditExecutor(newGuild, AuditLogEvent.GuildUpdate, newGuild.id, 8000);
     if (audit?.executor) {
-      changes.push({ name: 'Updated By', value: `<@${audit.executor.id}>`, inline: true });
+      changes.push({ name: 'Changed By', value: `<@${audit.executor.id}> (\`${audit.executor.id}\`)`, inline: true });
     }
 
     await dispatchLogEvent({
       guild: newGuild,
       eventKey: 'server_update',
       title: 'Server Updated',
-      description: `Server configuration for **${newGuild.name}** was modified.`,
+      description: `Server settings for **${newGuild.name}** were modified.`,
       fields: changes,
       thumbnail: typeof newGuild.iconURL === 'function' ? (newGuild.iconURL({ size: 256 }) || '') : '',
       footer: `Guild ID: ${newGuild.id}`,
       auditSummary: `Server ${newGuild.name} settings updated`,
-      auditMeta: { guildId: newGuild.id }
+      auditMeta: { guildId: newGuild.id, executorId: audit?.executor?.id || null }
     });
   }
 };

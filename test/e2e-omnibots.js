@@ -1853,7 +1853,7 @@ async function runTests() {
     'role_create', 'role_delete', 'role_update', 'server_update',
     'mod_kick', 'mod_warn', 'command_usage', 'form_application_event'
   ];
-  assert.strictEqual(eventLogger.LOG_EVENT_KEYS.length, 26, 'Must define exactly 26 granular log events');
+  assert.strictEqual(eventLogger.LOG_EVENT_KEYS.length, 27, 'Must define exactly 27 granular log events (incl. autorole_assign)');
   for (const key of expectedLogKeys) {
     assert(eventLogger.LOG_EVENT_KEYS.includes(key), `Missing log event key: ${key}`);
   }

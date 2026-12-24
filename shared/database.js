@@ -694,6 +694,18 @@ async function ensureSqlSchema(driver, conn) {
         PRIMARY KEY (guild_id, event_key)
       );
       CREATE INDEX IF NOT EXISTS idx_log_configs_guild ON guild_log_configs (guild_id);
+
+      CREATE TABLE IF NOT EXISTS guild_autoroles (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        role_id TEXT NOT NULL,
+        target_type TEXT NOT NULL DEFAULT 'humans',
+        delay_seconds INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER DEFAULT 0,
+        updated_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_autoroles_guild ON guild_autoroles (guild_id);
     `);
     // Safe additive column migrations for existing SQLite databases
     try {
@@ -880,6 +892,18 @@ async function ensureSqlSchema(driver, conn) {
       );
       CREATE INDEX IF NOT EXISTS idx_log_configs_guild ON guild_log_configs (guild_id);
 
+      CREATE TABLE IF NOT EXISTS guild_autoroles (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        role_id VARCHAR(64) NOT NULL,
+        target_type VARCHAR(16) NOT NULL DEFAULT 'humans',
+        delay_seconds INTEGER NOT NULL DEFAULT 0,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_autoroles_guild ON guild_autoroles (guild_id);
+
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -1033,6 +1057,17 @@ async function ensureSqlSchema(driver, conn) {
         updated_at BIGINT DEFAULT 0,
         PRIMARY KEY (guild_id, event_key),
         INDEX idx_log_configs_guild (guild_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_autoroles (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        role_id VARCHAR(64) NOT NULL,
+        target_type VARCHAR(16) NOT NULL DEFAULT 'humans',
+        delay_seconds INT NOT NULL DEFAULT 0,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        created_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0,
+        INDEX idx_autoroles_guild (guild_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -4432,6 +4467,138 @@ const db = {
         }));
       }
       return results;
+    }
+  },
+
+  // 28. AutoRole Rules (guild_autoroles across SQLite, PostgreSQL & MySQL)
+  autoroles: {
+    _normalize(row) {
+      if (!row) return null;
+      const t = String(row.target_type ?? row.targetType ?? 'humans').toLowerCase();
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        roleId: String(row.role_id ?? row.roleId ?? ''),
+        targetType: ['humans', 'bots', 'all'].includes(t) ? t : 'humans',
+        delaySeconds: Math.max(0, Math.min(3600, parseInt(row.delay_seconds ?? row.delaySeconds ?? 0, 10) || 0)),
+        enabled: row.enabled === undefined ? true : Boolean(Number(row.enabled) === 1 || row.enabled === true),
+        createdAt: Number(row.created_at ?? row.createdAt ?? Date.now()),
+        updatedAt: Number(row.updated_at ?? row.updatedAt ?? Date.now())
+      };
+    },
+
+    async list(guildId) {
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT * FROM guild_autoroles WHERE guild_id = ? ORDER BY created_at DESC').all(String(guildId));
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_autoroles WHERE guild_id = $1 ORDER BY created_at DESC', [String(guildId)]);
+          rows = res.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_autoroles WHERE guild_id = ? ORDER BY created_at DESC', [String(guildId)]);
+          rows = res || [];
+        } else {
+          rows = (memoryStore.autoroles || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
+        }
+      } catch (err) {
+        logger.warn(`autoroles.list fallback (${err.message})`, 'DATABASE');
+        rows = (memoryStore.autoroles || []).filter(r => (r.guild_id || r.guildId) === String(guildId));
+      }
+      return rows.map(r => this._normalize(r)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+
+    async listActive(guildId) {
+      const all = await this.list(guildId);
+      return all.filter(r => r.enabled);
+    },
+
+    async get(id) {
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          return this._normalize(sqliteDb.prepare('SELECT * FROM guild_autoroles WHERE id = ?').get(String(id)));
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM guild_autoroles WHERE id = $1', [String(id)]);
+          return this._normalize(res.rows[0] || null);
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM guild_autoroles WHERE id = ?', [String(id)]);
+          return this._normalize((res && res[0]) || null);
+        }
+      } catch {}
+      return this._normalize((memoryStore.autoroles || []).find(r => String(r.id) === String(id)) || null);
+    },
+
+    async create(record) {
+      const now = Date.now();
+      const id = record.id || `ar_${now}_${Math.random().toString(36).substring(2, 7)}`;
+      const entry = this._normalize({ ...record, id, createdAt: record.createdAt || now, updatedAt: now });
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO guild_autoroles (id, guild_id, role_id, target_type, delay_seconds, enabled, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(entry.id, entry.guildId, entry.roleId, entry.targetType, entry.delaySeconds, entry.enabled ? 1 : 0, entry.createdAt, entry.updatedAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO guild_autoroles (id, guild_id, role_id, target_type, delay_seconds, enabled, created_at, updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        `, [entry.id, entry.guildId, entry.roleId, entry.targetType, entry.delaySeconds, entry.enabled, entry.createdAt, entry.updatedAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO guild_autoroles (id, guild_id, role_id, target_type, delay_seconds, enabled, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?)
+        `, [entry.id, entry.guildId, entry.roleId, entry.targetType, entry.delaySeconds, entry.enabled ? 1 : 0, entry.createdAt, entry.updatedAt]);
+      }
+
+      if (!memoryStore.autoroles) memoryStore.autoroles = [];
+      memoryStore.autoroles = [entry, ...memoryStore.autoroles.filter(r => String(r.id) !== entry.id)];
+      if (dbDriver === 'local') saveLocalStore();
+      return entry;
+    },
+
+    async update(id, partial) {
+      const current = await this.get(id);
+      if (!current) return null;
+      const merged = this._normalize({ ...current, ...partial, id: current.id, guildId: current.guildId, updatedAt: Date.now() });
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          UPDATE guild_autoroles SET role_id = ?, target_type = ?, delay_seconds = ?, enabled = ?, updated_at = ?
+          WHERE id = ?
+        `).run(merged.roleId, merged.targetType, merged.delaySeconds, merged.enabled ? 1 : 0, merged.updatedAt, merged.id);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          UPDATE guild_autoroles SET role_id = $1, target_type = $2, delay_seconds = $3, enabled = $4, updated_at = $5
+          WHERE id = $6
+        `, [merged.roleId, merged.targetType, merged.delaySeconds, merged.enabled, merged.updatedAt, merged.id]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          UPDATE guild_autoroles SET role_id = ?, target_type = ?, delay_seconds = ?, enabled = ?, updated_at = ?
+          WHERE id = ?
+        `, [merged.roleId, merged.targetType, merged.delaySeconds, merged.enabled ? 1 : 0, merged.updatedAt, merged.id]);
+      }
+
+      if (!memoryStore.autoroles) memoryStore.autoroles = [];
+      const idx = memoryStore.autoroles.findIndex(r => String(r.id) === String(id));
+      if (idx >= 0) memoryStore.autoroles[idx] = merged;
+      else memoryStore.autoroles.unshift(merged);
+      if (dbDriver === 'local') saveLocalStore();
+      return merged;
+    },
+
+    async delete(id) {
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('DELETE FROM guild_autoroles WHERE id = ?').run(String(id));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('DELETE FROM guild_autoroles WHERE id = $1', [String(id)]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('DELETE FROM guild_autoroles WHERE id = ?', [String(id)]);
+      }
+      if (memoryStore.autoroles) {
+        memoryStore.autoroles = memoryStore.autoroles.filter(r => String(r.id) !== String(id));
+      }
+      if (dbDriver === 'local') saveLocalStore();
+      return true;
     }
   }
 };

@@ -1,12 +1,13 @@
 /**
  * Event: voiceStateUpdate
- * Join-to-Create temp channels, voice-linked roles, and granular voice audit logging
+ * Join-to-Create temp channels, voice-linked roles, and exact voice move/mute/deafen diff logs
  */
 
+const { AuditLogEvent } = require('discord.js');
 const { db } = require('../../shared');
 const { handleVoiceState } = require('../utils/tempVoiceManager');
 const logger = require('../../shared/utils/logger');
-const { dispatchLogEvent } = require('../../modules/eventLogger');
+const { dispatchLogEvent, fetchAuditExecutor, buildVoiceUpdateDiff } = require('../../modules/eventLogger');
 
 module.exports = {
   name: 'voiceStateUpdate',
@@ -35,6 +36,8 @@ module.exports = {
       }
     }
 
+    const diff = buildVoiceUpdateDiff(oldState, newState);
+
     if (!oldState.channelId && newState.channelId) {
       await dispatchLogEvent({
         guild,
@@ -42,6 +45,7 @@ module.exports = {
         title: 'Voice Channel Joined',
         author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
         description: `${member} joined voice channel ${newState.channel}.`,
+        fields: [{ name: 'Channel', value: `${newState.channel} (\`${newState.channelId}\`)`, inline: true }],
         footer: `User ID: ${member.id}`,
         sourceChannelId: newState.channelId,
         member,
@@ -54,18 +58,25 @@ module.exports = {
         title: 'Voice Channel Left',
         author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
         description: `${member} left voice channel ${oldState.channel}.`,
+        fields: [{ name: 'Channel', value: `${oldState.channel} (\`${oldState.channelId}\`)`, inline: true }],
         footer: `User ID: ${member.id}`,
         sourceChannelId: oldState.channelId,
         member,
         auditSummary: `${member.user?.tag || member.id} left voice #${oldState.channel?.name || oldState.channelId}`
       });
-    } else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
+    } else if (diff.move) {
+      const moveAudit = await fetchAuditExecutor(guild, AuditLogEvent.MemberMove, member.id, 8000);
       await dispatchLogEvent({
         guild,
         eventKey: 'voice_move',
         title: 'Voice Channel Moved',
         author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
-        description: `${member} moved from ${oldState.channel} to ${newState.channel}.`,
+        description: `${member} switched voice channels.`,
+        fields: [
+          { name: 'From Channel', value: `${diff.move.from} (\`${oldState.channelId}\`)`, inline: true },
+          { name: 'To Channel', value: `${diff.move.to} (\`${newState.channelId}\`)`, inline: true },
+          ...(moveAudit?.executor ? [{ name: 'Changed By', value: `<@${moveAudit.executor.id}> (\`${moveAudit.executor.id}\`)`, inline: true }] : [])
+        ],
         footer: `User ID: ${member.id}`,
         sourceChannelId: newState.channelId,
         member,
@@ -73,23 +84,25 @@ module.exports = {
       });
     }
 
-    // Voice mute / deafen state changes
-    const muteChanges = [];
-    if (oldState.serverMute !== newState.serverMute) muteChanges.push(`Server Mute: ${newState.serverMute ? 'On' : 'Off'}`);
-    if (oldState.serverDeaf !== newState.serverDeaf) muteChanges.push(`Server Deafen: ${newState.serverDeaf ? 'On' : 'Off'}`);
-    if (oldState.selfMute !== newState.selfMute) muteChanges.push(`Self Mute: ${newState.selfMute ? 'On' : 'Off'}`);
-    if (oldState.selfDeaf !== newState.selfDeaf) muteChanges.push(`Self Deafen: ${newState.selfDeaf ? 'On' : 'Off'}`);
-    if (muteChanges.length > 0) {
+    if (diff.audioChanges.length > 0) {
+      const audioFields = [...diff.audioChanges];
+      if (diff.hasServerMod) {
+        const modAudit = await fetchAuditExecutor(guild, AuditLogEvent.MemberUpdate, member.id, 8000);
+        if (modAudit?.executor) {
+          audioFields.push({ name: 'Changed By', value: `<@${modAudit.executor.id}> (\`${modAudit.executor.id}\`)`, inline: true });
+        }
+      }
       await dispatchLogEvent({
         guild,
         eventKey: 'voice_mute_deafen',
         title: 'Voice Mute / Deafen Updated',
         author: { name: member.user?.tag || 'Member', iconURL: member.user?.displayAvatarURL?.() },
-        description: `${member} updated audio state: ${muteChanges.join(' • ')}`,
+        description: `Audio state updated for ${member}.`,
+        fields: audioFields,
         footer: `User ID: ${member.id}`,
         sourceChannelId: newState.channelId || oldState.channelId || null,
         member,
-        auditSummary: `${member.user?.tag || member.id} voice state (${muteChanges.join(', ')})`
+        auditSummary: `${member.user?.tag || member.id} voice audio updated`
       });
     }
   }
