@@ -159,13 +159,16 @@ async function saveWelcomerHandler(req, res) {
       ...fallback,
       authorName: raw.authorName ?? fallback.authorName ?? '',
       authorIconUrl: raw.authorIconUrl ?? fallback.authorIconUrl ?? '',
+      authorUrl: raw.authorUrl ?? fallback.authorUrl ?? '',
       title: raw.title ?? fallback.title ?? '',
+      titleUrl: raw.titleUrl ?? raw.url ?? fallback.titleUrl ?? '',
       description: raw.description ?? fallback.description ?? '',
       color: raw.color || fallback.color || '#6366F1',
       thumbnailUrl: raw.thumbnailUrl ?? fallback.thumbnailUrl ?? '',
       imageUrl: raw.imageUrl ?? raw.bannerUrl ?? fallback.imageUrl ?? '',
       footerText: raw.footerText ?? fallback.footerText ?? '',
       footerIconUrl: raw.footerIconUrl ?? fallback.footerIconUrl ?? '',
+      timestamp: raw.timestamp !== undefined ? !(raw.timestamp === false || raw.timestamp === 'false') : (fallback.timestamp !== false),
       fields
     };
   };
@@ -302,7 +305,8 @@ router.post('/guilds/:guildId/tickets', requireAdminAuth, canManageGuild, async 
 });
 
 // 5b. Ticket Categories CRUD
-router.post('/guilds/:guildId/tickets/categories', requireAdminAuth, canManageGuild, async (req, res) => {
+// 5b. Ticket Categories CRUD
+async function saveTicketCategoryHandler(req, res) {
   try {
     const guildId = req.params.guildId;
     const {
@@ -319,27 +323,39 @@ router.post('/guilds/:guildId/tickets/categories', requireAdminAuth, canManageGu
       welcomeEmbed,
       maxOpenPerUser,
       autoCloseInactiveHours
-    } = req.body;
+    } = req.body || {};
 
-    if (!name || !name.trim()) {
+    const catId = req.params.id || id || `cat_${Date.now()}`;
+    const existing = await db.ticketCategories.get(catId);
+    if (existing && existing.guildId && existing.guildId !== guildId) {
+      return res.status(404).json({ success: false, error: 'Ticket category not found for this server.' });
+    }
+
+    const effectiveName = (name !== undefined ? String(name) : String(existing?.name || '')).trim();
+    if (!effectiveName) {
       return res.status(400).json({ success: false, error: 'Category name is required.' });
     }
 
-    const catId = id || `cat_${Date.now()}`;
     const saved = await db.ticketCategories.save(catId, {
       guildId,
-      name: name.trim(),
-      emoji: emoji || '',
-      description: description || '',
-      buttonColor: buttonColor || 'Primary',
-      discordCategoryId: discordCategoryId || '',
-      closedCategoryId: closedCategoryId || '',
-      channelNamePattern: channelNamePattern || 'ticket-{category}-{username}-{count}',
-      supportRoleIds: Array.isArray(supportRoleIds) ? supportRoleIds : (supportRoleIds ? [supportRoleIds] : []),
-      modalQuestions: typeof modalQuestions === 'string' ? JSON.parse(modalQuestions) : (modalQuestions || []),
-      welcomeEmbed: typeof welcomeEmbed === 'string' ? JSON.parse(welcomeEmbed) : (welcomeEmbed || {}),
-      maxOpenPerUser: parseInt(maxOpenPerUser, 10) || 1,
-      autoCloseInactiveHours: parseInt(autoCloseInactiveHours, 10) || 0
+      name: effectiveName,
+      emoji: emoji !== undefined ? emoji : (existing?.emoji || ''),
+      description: description !== undefined ? description : (existing?.description || ''),
+      buttonColor: buttonColor || existing?.buttonColor || 'Primary',
+      discordCategoryId: discordCategoryId !== undefined ? discordCategoryId : (existing?.discordCategoryId || ''),
+      closedCategoryId: closedCategoryId !== undefined ? closedCategoryId : (existing?.closedCategoryId || ''),
+      channelNamePattern: channelNamePattern || existing?.channelNamePattern || 'ticket-{category}-{username}-{count}',
+      supportRoleIds: supportRoleIds !== undefined
+        ? (Array.isArray(supportRoleIds) ? supportRoleIds : (supportRoleIds ? [supportRoleIds] : []))
+        : (existing?.supportRoleIds || []),
+      modalQuestions: modalQuestions !== undefined
+        ? (typeof modalQuestions === 'string' ? JSON.parse(modalQuestions) : (modalQuestions || []))
+        : (existing?.modalQuestions || []),
+      welcomeEmbed: welcomeEmbed !== undefined
+        ? (typeof welcomeEmbed === 'string' ? JSON.parse(welcomeEmbed) : (welcomeEmbed || {}))
+        : (existing?.welcomeEmbed || {}),
+      maxOpenPerUser: maxOpenPerUser !== undefined ? (parseInt(maxOpenPerUser, 10) || 1) : (existing?.maxOpenPerUser || 1),
+      autoCloseInactiveHours: autoCloseInactiveHours !== undefined ? (parseInt(autoCloseInactiveHours, 10) || 0) : (existing?.autoCloseInactiveHours || 0)
     });
 
     return res.json({ success: true, message: 'Category saved successfully!', category: saved });
@@ -347,10 +363,18 @@ router.post('/guilds/:guildId/tickets/categories', requireAdminAuth, canManageGu
     logger.error('Failed to save ticket category', err, 'API');
     return res.status(500).json({ success: false, error: err.message || 'Failed to save ticket category.' });
   }
-});
+}
+
+router.post('/guilds/:guildId/tickets/categories', requireAdminAuth, canManageGuild, saveTicketCategoryHandler);
+router.put('/guilds/:guildId/tickets/categories/:id', requireAdminAuth, canManageGuild, saveTicketCategoryHandler);
+router.patch('/guilds/:guildId/tickets/categories/:id', requireAdminAuth, canManageGuild, saveTicketCategoryHandler);
 
 router.delete('/guilds/:guildId/tickets/categories/:id', requireAdminAuth, canManageGuild, async (req, res) => {
   try {
+    const existing = await db.ticketCategories.get(req.params.id);
+    if (existing && existing.guildId && existing.guildId !== req.params.guildId) {
+      return res.status(404).json({ success: false, error: 'Ticket category not found.' });
+    }
     await db.ticketCategories.delete(req.params.id);
     return res.json({ success: true, message: 'Category deleted successfully!' });
   } catch (err) {
@@ -363,21 +387,34 @@ router.delete('/guilds/:guildId/tickets/categories/:id', requireAdminAuth, canMa
 async function saveTicketPanelHandler(req, res) {
   try {
     const guildId = req.params.guildId;
+    const body = req.body || {};
     const {
       title,
       description,
       color,
       bannerUrl,
+      imageUrl,
       thumbnailUrl,
       footer,
+      footerText,
+      footerIconUrl,
+      authorName,
+      authorIconUrl,
+      authorUrl,
+      titleUrl,
+      fields,
+      fieldsJson,
+      timestamp,
       selectorStyle,
+      outputMode,
+      plainTextTemplate,
       categoryIds,
       supportRoleId,
       logChannelId,
       resend
-    } = req.body || {};
+    } = body;
 
-    const panelId = req.params.id || req.body?.id || `panel_${Date.now()}`;
+    const panelId = req.params.id || body.id || `panel_${Date.now()}`;
     const existing = await db.ticketPanels.get(panelId);
     const isUpdate = Boolean(existing && (!existing.guildId || existing.guildId === guildId));
     if (existing && existing.guildId && existing.guildId !== guildId) {
@@ -388,19 +425,64 @@ async function saveTicketPanelHandler(req, res) {
       ? (Array.isArray(categoryIds) ? categoryIds : (categoryIds ? [categoryIds] : []))
       : (existing?.categoryIds || []);
 
+    const basePe = existing?.panelEmbed || {};
+    const bodyPe = body.panelEmbed && typeof body.panelEmbed === 'object' ? body.panelEmbed : {};
+    let parsedFields = Array.isArray(basePe.fields) ? basePe.fields : [];
+    const rawFields = bodyPe.fields !== undefined ? bodyPe.fields : (fields !== undefined ? fields : undefined);
+    const rawFieldsJson = bodyPe.fieldsJson !== undefined ? bodyPe.fieldsJson : fieldsJson;
+    if (Array.isArray(rawFields)) parsedFields = rawFields;
+    else if (typeof rawFieldsJson === 'string' && rawFieldsJson.trim()) {
+      try { parsedFields = JSON.parse(rawFieldsJson) || []; } catch {}
+    }
+
+    const nextBanner = bodyPe.imageUrl !== undefined
+      ? String(bodyPe.imageUrl || '').trim()
+      : (bodyPe.bannerUrl !== undefined ? String(bodyPe.bannerUrl || '').trim()
+        : (imageUrl !== undefined ? String(imageUrl || '').trim()
+          : (bannerUrl !== undefined ? String(bannerUrl || '').trim() : (basePe.bannerUrl || basePe.imageUrl || ''))));
+
+    const nextFooter = bodyPe.footerText !== undefined
+      ? String(bodyPe.footerText || '').trim()
+      : (bodyPe.footer !== undefined ? String(bodyPe.footer || '').trim()
+        : (footerText !== undefined ? String(footerText || '').trim()
+          : (footer !== undefined ? String(footer || '').trim() : (basePe.footer || basePe.footerText || 'Tickets are handled privately with staff'))));
+
+    const nextTimestamp = bodyPe.timestamp !== undefined
+      ? !(bodyPe.timestamp === false || bodyPe.timestamp === 'false')
+      : (timestamp !== undefined ? !(timestamp === false || timestamp === 'false') : (basePe.timestamp !== false));
+
+    const mergedPanelEmbed = {
+      ...basePe,
+      authorName: bodyPe.authorName !== undefined ? String(bodyPe.authorName || '').trim() : (authorName !== undefined ? String(authorName || '').trim() : (basePe.authorName || '')),
+      authorIconUrl: bodyPe.authorIconUrl !== undefined ? String(bodyPe.authorIconUrl || '').trim() : (authorIconUrl !== undefined ? String(authorIconUrl || '').trim() : (basePe.authorIconUrl || '')),
+      authorUrl: bodyPe.authorUrl !== undefined ? String(bodyPe.authorUrl || '').trim() : (authorUrl !== undefined ? String(authorUrl || '').trim() : (basePe.authorUrl || '')),
+      title: bodyPe.title !== undefined ? String(bodyPe.title).trim() : (title !== undefined ? String(title).trim() : (basePe.title || 'Server Support Desk')),
+      titleUrl: bodyPe.titleUrl !== undefined ? String(bodyPe.titleUrl || '').trim() : (titleUrl !== undefined ? String(titleUrl || '').trim() : (basePe.titleUrl || '')),
+      description: bodyPe.description !== undefined ? String(bodyPe.description).trim() : (description !== undefined ? String(description).trim() : (basePe.description || 'Select a department below to open a ticket.')),
+      color: bodyPe.color || color || basePe.color || '#5865F2',
+      fields: parsedFields,
+      thumbnailUrl: bodyPe.thumbnailUrl !== undefined ? String(bodyPe.thumbnailUrl || '').trim() : (thumbnailUrl !== undefined ? String(thumbnailUrl || '').trim() : (basePe.thumbnailUrl || '')),
+      bannerUrl: nextBanner,
+      imageUrl: nextBanner,
+      footer: nextFooter,
+      footerText: nextFooter,
+      footerIconUrl: bodyPe.footerIconUrl !== undefined ? String(bodyPe.footerIconUrl || '').trim() : (footerIconUrl !== undefined ? String(footerIconUrl || '').trim() : (basePe.footerIconUrl || '')),
+      timestamp: nextTimestamp
+    };
+
+    const validOutputModes = ['embed', 'plain_text', 'display_card'];
+    const nextOutputMode = outputMode !== undefined
+      ? (validOutputModes.includes(outputMode) ? outputMode : 'embed')
+      : (existing?.outputMode || 'embed');
+
     const saved = await db.ticketPanels.save(panelId, {
       guildId,
       selectorStyle: selectorStyle || existing?.selectorStyle || 'buttons',
+      outputMode: nextOutputMode,
+      plainTextTemplate: plainTextTemplate !== undefined ? String(plainTextTemplate) : (existing?.plainTextTemplate || ''),
       supportRoleId: supportRoleId !== undefined ? String(supportRoleId || '').trim() : (existing?.supportRoleId || ''),
       logChannelId: logChannelId !== undefined ? String(logChannelId || '').trim() : (existing?.logChannelId || ''),
-      panelEmbed: {
-        title: title !== undefined ? String(title).trim() : (existing?.panelEmbed?.title || 'Server Support Desk'),
-        description: description !== undefined ? String(description).trim() : (existing?.panelEmbed?.description || 'Select a department below to open a ticket.'),
-        color: color || existing?.panelEmbed?.color || '#5865F2',
-        bannerUrl: bannerUrl !== undefined ? String(bannerUrl || '').trim() : (existing?.panelEmbed?.bannerUrl || ''),
-        thumbnailUrl: thumbnailUrl !== undefined ? String(thumbnailUrl || '').trim() : (existing?.panelEmbed?.thumbnailUrl || ''),
-        footer: footer !== undefined ? String(footer || '').trim() : (existing?.panelEmbed?.footer || 'Tickets are handled privately with staff')
-      },
+      panelEmbed: mergedPanelEmbed,
       categoryIds: nextCategoryIds
     });
 
@@ -413,22 +495,27 @@ async function saveTicketPanelHandler(req, res) {
     const guildSettings = await db.guilds.get(guildId);
     const isPremium = await db.premiumStatus.isActive(guildId);
 
-    if (resend === true && (req.body.channelId || saved.channelId)) {
-      const targetChannelId = String(req.body.channelId || saved.channelId);
+    if (resend === true && (body.channelId || saved.channelId)) {
+      const targetChannelId = String(body.channelId || saved.channelId);
       const published = await publishTicketPanel(guildId, targetChannelId, saved, categoriesToUse, { guildSettings, isPremium });
       await db.ticketPanels.save(panelId, { channelId: targetChannelId, messageId: published.id });
       saved.channelId = targetChannelId;
       saved.messageId = published.id;
-      liveUpdate = { updated: true, resent: true, messageId: published.id };
-    } else if (isUpdate && saved.channelId && saved.messageId && req.body?.skipLiveUpdate !== true) {
+      liveUpdate = { updated: true, resent: true, newMessageId: published.id, messageId: published.id };
+    } else if (isUpdate && saved.channelId && saved.messageId && body.skipLiveUpdate !== true) {
       liveUpdate = await updateTicketPanelMessage(guildId, saved.channelId, saved.messageId, saved, categoriesToUse, { guildSettings, isPremium });
-      if (liveUpdate && !liveUpdate.updated && liveUpdate.warning) warning = liveUpdate.warning;
+      if (liveUpdate?.resent && liveUpdate.newMessageId) {
+        await db.ticketPanels.save(panelId, { channelId: liveUpdate.channelId || saved.channelId, messageId: liveUpdate.newMessageId });
+        saved.messageId = liveUpdate.newMessageId;
+        if (liveUpdate.channelId) saved.channelId = liveUpdate.channelId;
+      }
+      if (liveUpdate?.warning) warning = liveUpdate.warning;
     }
 
     return res.json({
       success: true,
       message: liveUpdate?.updated
-        ? (liveUpdate.resent ? 'Ticket panel re-sent to Discord!' : 'Ticket panel saved and updated live in Discord!')
+        ? (liveUpdate.resent ? 'Ticket panel saved and re-sent to Discord!' : 'Ticket panel saved and updated live in Discord!')
         : 'Ticket panel configuration saved!',
       panel: saved,
       liveUpdate,
@@ -442,6 +529,7 @@ async function saveTicketPanelHandler(req, res) {
 
 router.post('/guilds/:guildId/tickets/panels', requireAdminAuth, canManageGuild, saveTicketPanelHandler);
 router.put('/guilds/:guildId/tickets/panels/:id', requireAdminAuth, canManageGuild, saveTicketPanelHandler);
+router.patch('/guilds/:guildId/tickets/panels/:id', requireAdminAuth, canManageGuild, saveTicketPanelHandler);
 
 router.delete('/guilds/:guildId/tickets/panels/:id', requireAdminAuth, canManageGuild, async (req, res) => {
   try {
@@ -467,7 +555,9 @@ router.post('/guilds/:guildId/tickets/publish-panel', requireAdminAuth, canManag
     }
 
     const panel = await db.ticketPanels.get(panelId);
-    if (!panel) return res.status(404).json({ success: false, error: 'Panel configuration not found.' });
+    if (!panel || (panel.guildId && panel.guildId !== guildId)) {
+      return res.status(404).json({ success: false, error: 'Panel configuration not found.' });
+    }
 
     const allCategories = await db.ticketCategories.list(guildId);
     const categoriesToPublish = Array.isArray(panel.categoryIds) && panel.categoryIds.length > 0
@@ -594,7 +684,11 @@ router.put('/guilds/:guildId/reaction-panels/:panelId', requireAdminAuth, canMan
       liveUpdate = { updated: true, resent: true, messageId: publishedMsg.id };
     } else if (updated.channelId && updated.messageId && req.body.skipLiveUpdate !== true) {
       liveUpdate = await updateReactionPanelMessage(guildId, updated.channelId, updated.messageId, updated.title, updated.description, updated.roles, updated.mode, { guildSettings: current, isPremium });
-      if (liveUpdate && !liveUpdate.updated && liveUpdate.warning) warning = liveUpdate.warning;
+      if (liveUpdate?.resent && liveUpdate.newMessageId) {
+        updated.messageId = liveUpdate.newMessageId;
+        if (liveUpdate.channelId) updated.channelId = liveUpdate.channelId;
+      }
+      if (liveUpdate?.warning) warning = liveUpdate.warning;
     }
 
     reactionRoles[idx] = updated;
@@ -631,26 +725,48 @@ router.delete('/guilds/:guildId/reaction-panels/:panelId', requireAdminAuth, can
 // 7. Send / Edit / Delete Custom Embed Announcements
 router.post('/guilds/:guildId/send-embed', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
-  const { channelId, title, description, color, thumbnailUrl, imageUrl, footerText } = req.body;
+  const {
+    channelId, title, description, color, thumbnailUrl, imageUrl, footerText,
+    authorName, authorIconUrl, authorUrl, titleUrl, footerIconUrl, fields, fieldsJson, timestamp
+  } = req.body;
 
   if (!channelId || !title || !description) {
     return res.status(400).json({ success: false, error: 'Channel, Title, and Description are required.' });
   }
 
+  let parsedFields = [];
+  if (Array.isArray(fields)) parsedFields = fields;
+  else if (typeof fieldsJson === 'string' && fieldsJson.trim()) {
+    try { parsedFields = JSON.parse(fieldsJson) || []; } catch { parsedFields = []; }
+  }
+  const embedTimestamp = timestamp === false || timestamp === 'false' ? false : true;
+
   try {
     const current = await db.guilds.get(guildId);
     const isPremium = await db.premiumStatus.isActive(guildId);
-    const sent = await sendEmbedAnnouncement(channelId, { title, description, color, thumbnailUrl, imageUrl, footerText }, { guildId, guildSettings: current, isPremium });
+    const embedPayload = {
+      title, description, color, thumbnailUrl, imageUrl, footerText,
+      authorName, authorIconUrl, authorUrl, titleUrl, footerIconUrl,
+      fields: parsedFields, timestamp: embedTimestamp
+    };
+    const sent = await sendEmbedAnnouncement(channelId, embedPayload, { guildId, guildSettings: current, isPremium });
     const entry = {
       id: `embed_${Date.now()}`,
       channelId: String(channelId),
       messageId: sent?.id || null,
+      authorName: String(authorName || '').trim(),
+      authorIconUrl: String(authorIconUrl || '').trim(),
+      authorUrl: String(authorUrl || '').trim(),
       title: String(title).trim(),
+      titleUrl: String(titleUrl || '').trim(),
       description: String(description).trim(),
       color: color || '#6366F1',
+      fields: parsedFields,
       thumbnailUrl: String(thumbnailUrl || '').trim(),
       imageUrl: String(imageUrl || '').trim(),
       footerText: String(footerText || '').trim(),
+      footerIconUrl: String(footerIconUrl || '').trim(),
+      timestamp: embedTimestamp,
       sentAt: Date.now(),
       updatedAt: Date.now()
     };
@@ -676,15 +792,28 @@ router.put('/guilds/:guildId/custom-embeds/:embedId', requireAdminAuth, canManag
     }
 
     const existing = customEmbeds[idx];
+    let nextFields = existing.fields || [];
+    if (Array.isArray(req.body.fields)) nextFields = req.body.fields;
+    else if (typeof req.body.fieldsJson === 'string' && req.body.fieldsJson.trim()) {
+      try { nextFields = JSON.parse(req.body.fieldsJson) || []; } catch {}
+    }
+
     const updated = {
       ...existing,
       channelId: String(req.body.channelId || existing.channelId || '').trim(),
+      authorName: String(req.body.authorName !== undefined ? req.body.authorName : (existing.authorName || '')).trim(),
+      authorIconUrl: String(req.body.authorIconUrl !== undefined ? req.body.authorIconUrl : (existing.authorIconUrl || '')).trim(),
+      authorUrl: String(req.body.authorUrl !== undefined ? req.body.authorUrl : (existing.authorUrl || '')).trim(),
       title: String(req.body.title !== undefined ? req.body.title : (existing.title || '')).trim(),
+      titleUrl: String(req.body.titleUrl !== undefined ? req.body.titleUrl : (existing.titleUrl || '')).trim(),
       description: String(req.body.description !== undefined ? req.body.description : (existing.description || '')).trim(),
       color: String(req.body.color || existing.color || '#6366F1').trim(),
+      fields: nextFields,
       thumbnailUrl: String(req.body.thumbnailUrl !== undefined ? req.body.thumbnailUrl : (existing.thumbnailUrl || '')).trim(),
       imageUrl: String(req.body.imageUrl !== undefined ? req.body.imageUrl : (existing.imageUrl || '')).trim(),
       footerText: String(req.body.footerText !== undefined ? req.body.footerText : (existing.footerText || '')).trim(),
+      footerIconUrl: String(req.body.footerIconUrl !== undefined ? req.body.footerIconUrl : (existing.footerIconUrl || '')).trim(),
+      timestamp: req.body.timestamp !== undefined ? !(req.body.timestamp === false || req.body.timestamp === 'false') : (existing.timestamp !== false),
       updatedAt: Date.now()
     };
 
@@ -700,7 +829,11 @@ router.put('/guilds/:guildId/custom-embeds/:embedId', requireAdminAuth, canManag
       liveUpdate = { updated: true, resent: true, messageId: updated.messageId };
     } else if (updated.channelId && updated.messageId && req.body.skipLiveUpdate !== true) {
       liveUpdate = await updateEmbedAnnouncementMessage(guildId, updated.channelId, updated.messageId, updated, { guildSettings: current, isPremium });
-      if (liveUpdate && !liveUpdate.updated && liveUpdate.warning) warning = liveUpdate.warning;
+      if (liveUpdate?.resent && liveUpdate.newMessageId) {
+        updated.messageId = liveUpdate.newMessageId;
+        if (liveUpdate.channelId) updated.channelId = liveUpdate.channelId;
+      }
+      if (liveUpdate?.warning) warning = liveUpdate.warning;
     }
 
     customEmbeds[idx] = updated;
@@ -1090,6 +1223,16 @@ async function saveApplicationFormHandler(req, res) {
       ? (validModes.includes(submission_mode) ? submission_mode : 'discord_modal')
       : (existing?.submission_mode || 'discord_modal');
 
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    // Free vs. Premium tier check: prevent bypassing web-form gate when editing a published form or publishing directly
+    if (!isPremium && normalizedMode === 'web' && ((isUpdate && existing?.panelMessageId) || body.publish === true)) {
+      return res.status(403).json({
+        success: false,
+        requiresPremium: true,
+        error: 'OmniBots Premium is required to enable or publish Custom Website Forms on live panels.'
+      });
+    }
+
     const parsedWebTheme = web_theme_config !== undefined
       ? (typeof web_theme_config === 'string' ? JSON.parse(web_theme_config) : (web_theme_config || {}))
       : (existing?.web_theme_config || {});
@@ -1117,6 +1260,9 @@ async function saveApplicationFormHandler(req, res) {
           bannerUrl: bannerUrl !== undefined ? bannerUrl : (baseEmbed.bannerUrl || '')
         };
 
+    const bodyAcceptDm = body.acceptDmEmbed && typeof body.acceptDmEmbed === 'object' ? body.acceptDmEmbed : {};
+    const bodyDenyDm = body.denyDmEmbed && typeof body.denyDmEmbed === 'object' ? body.denyDmEmbed : {};
+
     const saved = await db.applicationForms.save(formId, {
       guildId,
       category: body.category !== undefined ? (body.category === 'custom' ? 'custom' : 'staff') : (existing?.category || 'staff'),
@@ -1143,14 +1289,14 @@ async function saveApplicationFormHandler(req, res) {
       acceptRoleIds: acceptRoleIds !== undefined ? (Array.isArray(acceptRoleIds) ? acceptRoleIds : (acceptRoleIds ? [acceptRoleIds] : [])) : (existing?.acceptRoleIds || []),
       removeRoleIds: removeRoleIds !== undefined ? (Array.isArray(removeRoleIds) ? removeRoleIds : (removeRoleIds ? [removeRoleIds] : [])) : (existing?.removeRoleIds || []),
       acceptDmEmbed: {
-        title: acceptDmTitle || existing?.acceptDmEmbed?.title || 'Application Accepted',
-        description: acceptDmDesc || existing?.acceptDmEmbed?.description || 'Congratulations! Your application has been accepted.',
-        color: acceptDmColor || existing?.acceptDmEmbed?.color || '#57F287'
+        title: bodyAcceptDm.title || acceptDmTitle || existing?.acceptDmEmbed?.title || 'Application Accepted',
+        description: bodyAcceptDm.description || acceptDmDesc || existing?.acceptDmEmbed?.description || 'Congratulations! Your application has been accepted.',
+        color: bodyAcceptDm.color || acceptDmColor || existing?.acceptDmEmbed?.color || '#57F287'
       },
       denyDmEmbed: {
-        title: denyDmTitle || existing?.denyDmEmbed?.title || 'Application Update',
-        description: denyDmDesc || existing?.denyDmEmbed?.description || 'Thank you for your interest. Unfortunately your application was not accepted at this time.',
-        color: denyDmColor || existing?.denyDmEmbed?.color || '#ED4245'
+        title: bodyDenyDm.title || denyDmTitle || existing?.denyDmEmbed?.title || 'Application Update',
+        description: bodyDenyDm.description || denyDmDesc || existing?.denyDmEmbed?.description || 'Thank you for your interest. Unfortunately your application was not accepted at this time.',
+        color: bodyDenyDm.color || denyDmColor || existing?.denyDmEmbed?.color || '#ED4245'
       }
     });
 
@@ -1158,17 +1304,27 @@ async function saveApplicationFormHandler(req, res) {
     let warning;
     if (isUpdate && saved.panelChannelId && saved.panelMessageId && body.skipLiveUpdate !== true) {
       const guildSettings = await db.guilds.get(guildId);
-      const isPremium = await db.premiumStatus.isActive(guildId);
       liveUpdate = await updateApplicationPanelMessage(guildId, saved.panelChannelId, saved.panelMessageId, saved, { guildSettings, isPremium });
-      if (liveUpdate && !liveUpdate.updated && liveUpdate.warning) warning = liveUpdate.warning;
+      if (liveUpdate?.resent && liveUpdate.newMessageId) {
+        await db.applicationForms.save(formId, { panelChannelId: liveUpdate.channelId || saved.panelChannelId, panelMessageId: liveUpdate.newMessageId });
+        saved.panelMessageId = liveUpdate.newMessageId;
+        if (liveUpdate.channelId) saved.panelChannelId = liveUpdate.channelId;
+      }
+      if (liveUpdate?.warning) warning = liveUpdate.warning;
+    }
+
+    const requiresPremiumToPublish = !isPremium && normalizedMode === 'web';
+    if (requiresPremiumToPublish && !warning) {
+      warning = 'Saved as draft. OmniBots Premium is required to publish a Custom Website Form.';
     }
 
     return res.json({
       success: true,
       message: liveUpdate?.updated
-        ? 'Application form saved and updated live in Discord!'
+        ? (liveUpdate.resent ? 'Application form saved and re-sent to Discord!' : 'Application form saved and updated live in Discord!')
         : 'Application form saved successfully!',
       form: saved,
+      requiresPremiumToPublish,
       liveUpdate,
       warning
     });
@@ -1180,12 +1336,15 @@ async function saveApplicationFormHandler(req, res) {
 
 router.post('/guilds/:guildId/applications/forms', requireAdminAuth, canManageGuild, saveApplicationFormHandler);
 router.put('/guilds/:guildId/applications/forms/:formId', requireAdminAuth, canManageGuild, saveApplicationFormHandler);
+router.patch('/guilds/:guildId/applications/forms/:formId', requireAdminAuth, canManageGuild, saveApplicationFormHandler);
 
 router.post('/guilds/:guildId/applications/forms/:formId/toggle', requireAdminAuth, canManageGuild, async (req, res) => {
   try {
     const { guildId, formId } = req.params;
     const form = await db.applicationForms.get(formId);
-    if (!form) return res.status(404).json({ success: false, error: 'Form not found.' });
+    if (!form || (form.guildId && form.guildId !== guildId)) {
+      return res.status(404).json({ success: false, error: 'Form not found.' });
+    }
 
     const newIsOpen = !form.isOpen;
     const updated = await db.applicationForms.save(formId, { isOpen: newIsOpen });
@@ -1195,6 +1354,9 @@ router.post('/guilds/:guildId/applications/forms/:formId/toggle', requireAdminAu
       const guildSettings = await db.guilds.get(guildId);
       const isPremium = await db.premiumStatus.isActive(guildId);
       liveUpdate = await updateApplicationPanelMessage(guildId, form.panelChannelId, form.panelMessageId, updated, { guildSettings, isPremium });
+      if (liveUpdate?.resent && liveUpdate.newMessageId) {
+        await db.applicationForms.save(formId, { panelChannelId: liveUpdate.channelId || form.panelChannelId, panelMessageId: liveUpdate.newMessageId });
+      }
     }
 
     return res.json({
@@ -1202,7 +1364,7 @@ router.post('/guilds/:guildId/applications/forms/:formId/toggle', requireAdminAu
       message: `Application status toggled to: ${newIsOpen ? 'OPEN' : 'CLOSED'}`,
       isOpen: newIsOpen,
       liveUpdate,
-      warning: liveUpdate && !liveUpdate.updated ? liveUpdate.warning : undefined
+      warning: liveUpdate?.warning || undefined
     });
   } catch (err) {
     logger.error('Failed to toggle application form status', err, 'API');
@@ -1212,6 +1374,10 @@ router.post('/guilds/:guildId/applications/forms/:formId/toggle', requireAdminAu
 
 router.delete('/guilds/:guildId/applications/forms/:formId', requireAdminAuth, canManageGuild, async (req, res) => {
   try {
+    const existing = await db.applicationForms.get(req.params.formId);
+    if (existing && existing.guildId && existing.guildId !== req.params.guildId) {
+      return res.status(404).json({ success: false, error: 'Form not found.' });
+    }
     await db.applicationForms.delete(req.params.formId);
     return res.json({ success: true, message: 'Application position deleted.' });
   } catch (err) {
@@ -1230,7 +1396,9 @@ router.post('/guilds/:guildId/applications/publish-panel', requireAdminAuth, can
     }
 
     const form = await db.applicationForms.get(formId);
-    if (!form) return res.status(404).json({ success: false, error: 'Form configuration not found.' });
+    if (!form || (form.guildId && form.guildId !== guildId)) {
+      return res.status(404).json({ success: false, error: 'Form configuration not found.' });
+    }
 
     if (form.submission_mode === 'web') {
       const isPrem = await db.premiumStatus.isActive(guildId);
@@ -1709,7 +1877,7 @@ router.post('/guilds/:guildId/staff/hierarchy', requireAdminAuth, canManageGuild
   }
 });
 
-router.put('/guilds/:guildId/staff/hierarchy/:tierId', requireAdminAuth, canManageGuild, async (req, res) => {
+async function updateStaffTierHandler(req, res) {
   try {
     const { guildId, tierId } = req.params;
     const { roleId, rankTitle, hierarchyLevel, permissions } = req.body || {};
@@ -1717,11 +1885,15 @@ router.put('/guilds/:guildId/staff/hierarchy/:tierId', requireAdminAuth, canMana
     if (!hierarchy) {
       return res.status(404).json({ success: false, error: 'Staff tier not found.' });
     }
-    return res.json({ success: true, message: 'Staff tier updated.', hierarchy });
+    const tier = Array.isArray(hierarchy) ? hierarchy.find(t => String(t.id) === String(tierId)) || null : null;
+    return res.json({ success: true, message: 'Staff tier updated.', tier, hierarchy });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || 'Failed updating staff tier.' });
   }
-});
+}
+
+router.put('/guilds/:guildId/staff/hierarchy/:tierId', requireAdminAuth, canManageGuild, updateStaffTierHandler);
+router.patch('/guilds/:guildId/staff/hierarchy/:tierId', requireAdminAuth, canManageGuild, updateStaffTierHandler);
 
 router.post('/guilds/:guildId/staff/hierarchy/:tierId/move', requireAdminAuth, canManageGuild, async (req, res) => {
   try {
@@ -2314,6 +2486,12 @@ router.post('/guilds/:guildId/social-alerts', requireAdminAuth, canManageGuild, 
     const customBrandTitle = isPremium
       ? String(body.customBrandTitle || '').trim().slice(0, 120)
       : '';
+    const rawEmbedCfg = body.embedConfig && typeof body.embedConfig === 'object' ? { ...body.embedConfig } : {};
+    if (!isPremium) delete rawEmbedCfg.color;
+    if (typeof rawEmbedCfg.fieldsJson === 'string' && rawEmbedCfg.fieldsJson.trim()) {
+      try { rawEmbedCfg.fields = JSON.parse(rawEmbedCfg.fieldsJson) || []; } catch {}
+    }
+    delete rawEmbedCfg.fieldsJson;
 
     let seed = {
       resolvedIdentifier: creatorIdentifier,
@@ -2356,6 +2534,7 @@ router.post('/guilds/:guildId/social-alerts', requireAdminAuth, canManageGuild, 
       enabled: true,
       customEmbedColor,
       customBrandTitle,
+      embedConfig: rawEmbedCfg,
       lastCheckedAt: Date.now(),
       lastError: seedWarning
     });
@@ -2378,7 +2557,7 @@ router.post('/guilds/:guildId/social-alerts', requireAdminAuth, canManageGuild, 
   }
 });
 
-router.put('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canManageGuild, async (req, res) => {
+async function updateSocialAlertHandler(req, res) {
   try {
     const { FREE_ALERT_LIMIT, PLATFORM_META } = require('../../modules/socialAlerts');
     const guildId = req.params.guildId;
@@ -2423,6 +2602,18 @@ router.put('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canManag
       enabled: nextEnabled
     };
 
+    if (body.embedConfig && typeof body.embedConfig === 'object') {
+      const nextEc = { ...(alert.embedConfig || {}), ...body.embedConfig };
+      if (typeof nextEc.fieldsJson === 'string' && nextEc.fieldsJson.trim()) {
+        try { nextEc.fields = JSON.parse(nextEc.fieldsJson) || []; } catch {}
+      }
+      delete nextEc.fieldsJson;
+      if (!isPremium) {
+        nextEc.color = alert.embedConfig?.color || '';
+      }
+      patch.embedConfig = nextEc;
+    }
+
     if (isPremium) {
       if (body.customEmbedColor !== undefined) {
         const c = String(body.customEmbedColor || '').trim();
@@ -2447,7 +2638,10 @@ router.put('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canManag
     logger.error('Failed updating social alert', err, 'SOCIAL_ALERTS_API');
     return res.status(500).json({ success: false, error: err.message || 'Failed updating notification feed.' });
   }
-});
+}
+
+router.put('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canManageGuild, updateSocialAlertHandler);
+router.patch('/guilds/:guildId/social-alerts/:alertId', requireAdminAuth, canManageGuild, updateSocialAlertHandler);
 
 router.post('/guilds/:guildId/social-alerts/:alertId/toggle', requireAdminAuth, canManageGuild, async (req, res) => {
   try {
@@ -2613,6 +2807,7 @@ async function saveLogsHandler(req, res) {
 
 router.post('/guilds/:guildId/logs', requireAdminAuth, canManageGuild, saveLogsHandler);
 router.put('/guilds/:guildId/logs', requireAdminAuth, canManageGuild, saveLogsHandler);
+router.patch('/guilds/:guildId/logs', requireAdminAuth, canManageGuild, saveLogsHandler);
 
 router.post('/guilds/:guildId/logs/apply-default', requireAdminAuth, canManageGuild, async (req, res) => {
   try {

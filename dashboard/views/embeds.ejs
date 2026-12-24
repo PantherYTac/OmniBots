@@ -22,12 +22,31 @@
           </select>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div class="sm:col-span-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Author Name</label>
+            <input type="text" id="embed_author_name" name="authorName" placeholder="<%= guild.name %>" class="w-full px-3 py-2 text-xs">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Author Icon URL</label>
+            <input type="url" id="embed_author_icon" name="authorIconUrl" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Author URL</label>
+            <input type="url" id="embed_author_url" name="authorUrl" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div class="sm:col-span-5">
             <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Embed Title</label>
             <input type="text" id="embed_title" name="title" value="Server Announcement" required class="w-full px-3 py-2 text-xs">
           </div>
-          <div>
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Title URL</label>
+            <input type="url" id="embed_title_url" name="titleUrl" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+          <div class="sm:col-span-2">
             <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Color</label>
             <input type="color" id="embed_color" name="color" value="#6366F1" class="w-full h-8 rounded bg-transparent border border-[#27272A] cursor-pointer">
           </div>
@@ -35,23 +54,47 @@
 
         <div>
           <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Description</label>
-          <textarea id="embed_description" name="description" rows="5" required class="w-full p-3 text-xs font-mono">Share important updates and release notes with your community.</textarea>
+          <textarea id="embed_description" name="description" rows="4" required class="w-full p-3 text-xs font-mono">Share important updates and release notes with your community.</textarea>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Thumbnail URL</label>
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Thumbnail URL (Top-Right)</label>
             <input type="url" id="embed_thumbnail" name="thumbnailUrl" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
           </div>
           <div>
-            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Banner Image URL</label>
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Banner Image URL (Bottom)</label>
             <input type="url" id="embed_image" name="imageUrl" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
           </div>
         </div>
 
-        <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Text</label>
-          <input type="text" id="embed_footer" name="footerText" value="Server Administration" class="w-full px-3 py-2 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Text</label>
+            <input type="text" id="embed_footer" name="footerText" value="<%= guild.name %> • Powered by OmniBots" class="w-full px-3 py-2 text-xs">
+          </div>
+          <div class="sm:col-span-5">
+            <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Footer Icon URL</label>
+            <input type="url" id="embed_footer_icon" name="footerIconUrl" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+          <div class="sm:col-span-2 pb-1.5">
+            <label class="flex items-center gap-1.5 text-xs text-[#A1A1AA] cursor-pointer select-none">
+              <input type="checkbox" id="embed_timestamp" name="timestamp" value="true" checked class="accent-[var(--accent)]">
+              <span>Timestamp</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-[#A1A1AA]">Dynamic Fields (Max 25)</span>
+            <button type="button" id="studio-add-field-btn" class="text-[11px] font-mono text-[var(--accent)] hover:underline inline-flex items-center gap-1">
+              <i data-lucide="plus" class="w-3 h-3"></i>
+              <span>Add Field</span>
+            </button>
+          </div>
+          <div id="studio-fields-container" class="space-y-1.5"></div>
+          <input type="hidden" id="embed_fields_json" name="fieldsJson" value="[]">
         </div>
 
         <button type="submit" class="w-full btn-primary py-2 text-xs">
@@ -79,14 +122,25 @@
 
           <div id="preview_embed_box" class="discord-embed-preview space-y-2">
             <div class="flex justify-between items-start gap-3">
-              <div class="space-y-1.5 flex-1">
-                <div id="preview_embed_title" class="font-semibold text-[#FAFAFA] text-sm">Server Announcement</div>
-                <div id="preview_embed_desc" class="text-[#A1A1AA] text-xs whitespace-pre-wrap">Share important updates and release notes with your community.</div>
+              <div class="space-y-1.5 flex-1 min-w-0">
+                <div id="preview_embed_author" class="hidden flex items-center gap-1.5 text-[11px] font-semibold text-[#FAFAFA]">
+                  <img id="preview_embed_author_icon" src="" alt="" class="w-4 h-4 rounded-full object-cover hidden">
+                  <span id="preview_embed_author_text"></span>
+                </div>
+                <div id="preview_embed_title_wrap" class="font-semibold text-[#FAFAFA] text-sm break-words">
+                  <span id="preview_embed_title">Server Announcement</span>
+                </div>
+                <div id="preview_embed_desc" class="text-[#A1A1AA] text-xs whitespace-pre-wrap break-words">Share important updates and release notes with your community.</div>
               </div>
-              <img id="preview_embed_thumb" src="" alt="Thumbnail" class="w-14 h-14 rounded object-cover hidden">
+              <img id="preview_embed_thumb" src="" alt="Thumbnail" class="w-14 h-14 rounded object-cover hidden flex-shrink-0">
             </div>
+            <div id="preview_embed_fields" class="grid grid-cols-2 gap-2"></div>
             <img id="preview_embed_image" src="" alt="Banner" class="w-full max-h-56 rounded object-cover hidden">
-            <div id="preview_embed_footer" class="text-[11px] text-[#71717A] pt-2 border-t border-[#27272A]">Server Administration</div>
+            <div id="preview_embed_footer" class="text-[11px] text-[#71717A] pt-2 border-t border-[#27272A] flex items-center gap-1.5 flex-wrap">
+              <img id="preview_embed_footer_icon" src="" alt="" class="w-4 h-4 rounded-full object-cover hidden">
+              <span id="preview_embed_footer_text"><%= guild.name %> &bull; Powered by OmniBots</span>
+              <span id="preview_embed_timestamp">&bull; Today at 12:00 PM</span>
+            </div>
           </div>
         </div>
       </div>
@@ -122,7 +176,7 @@
               </div>
               <div class="flex items-center gap-2 flex-shrink-0">
                 <button type="button" class="edit-em-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-embed='<%- JSON.stringify(em).replace(/\x27/g, "&apos;") %>'>
-                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                   <span>Edit</span>
                 </button>
                 <button type="button" class="resend-em-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-id="<%= em.id %>" title="Re-send fresh message to Discord">
@@ -146,7 +200,7 @@
   <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
     <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
       <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
-        <i data-lucide="edit-3" class="w-4 h-4 text-[var(--accent)]"></i>
+        <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
         <span>Edit Custom Embed</span>
       </h3>
       <button type="button" id="close-edit-em-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
@@ -164,12 +218,30 @@
           <% }); %>
         </select>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-        <div class="sm:col-span-3">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Author Name</label>
+          <input type="text" id="edit-em-author-name" class="w-full px-3 py-2 text-xs">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Author Icon URL</label>
+          <input type="url" id="edit-em-author-icon" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Author URL</label>
+          <input type="url" id="edit-em-author-url" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div class="sm:col-span-5">
           <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Title</label>
           <input type="text" id="edit-em-title" required class="w-full px-3 py-2 text-xs">
         </div>
-        <div>
+        <div class="sm:col-span-5">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Title URL</label>
+          <input type="url" id="edit-em-title-url" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div class="sm:col-span-2">
           <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Color</label>
           <input type="color" id="edit-em-color" class="w-full h-8 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer">
         </div>
@@ -188,9 +260,25 @@
           <input type="url" id="edit-em-image" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
         </div>
       </div>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+        <div class="sm:col-span-5">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Footer Text</label>
+          <input type="text" id="edit-em-footer" class="w-full px-3 py-2 text-xs">
+        </div>
+        <div class="sm:col-span-5">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Footer Icon URL</label>
+          <input type="url" id="edit-em-footer-icon" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div class="sm:col-span-2 pb-1.5">
+          <label class="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+            <input type="checkbox" id="edit-em-timestamp" checked class="accent-[var(--accent)]">
+            <span>Timestamp</span>
+          </label>
+        </div>
+      </div>
       <div>
-        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Footer Text</label>
-        <input type="text" id="edit-em-footer" class="w-full px-3 py-2 text-xs">
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Fields JSON (Array of { name, value, inline })</label>
+        <textarea id="edit-em-fields" rows="2" class="w-full p-2.5 text-xs font-mono" placeholder="[]"></textarea>
       </div>
       <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
         <button type="button" id="cancel-edit-em-btn" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
@@ -207,12 +295,19 @@
       const em = JSON.parse(btn.getAttribute('data-embed'));
       document.getElementById('edit-em-id').value = em.id;
       document.getElementById('edit-em-channel').value = em.channelId || '';
+      document.getElementById('edit-em-author-name').value = em.authorName || '';
+      document.getElementById('edit-em-author-icon').value = em.authorIconUrl || '';
+      document.getElementById('edit-em-author-url').value = em.authorUrl || '';
       document.getElementById('edit-em-title').value = em.title || '';
+      document.getElementById('edit-em-title-url').value = em.titleUrl || '';
       document.getElementById('edit-em-color').value = /^#[0-9A-Fa-f]{6}$/.test(em.color || '') ? em.color : '#6366F1';
       document.getElementById('edit-em-desc').value = em.description || '';
       document.getElementById('edit-em-thumb').value = em.thumbnailUrl || '';
       document.getElementById('edit-em-image').value = em.imageUrl || '';
       document.getElementById('edit-em-footer').value = em.footerText || '';
+      document.getElementById('edit-em-footer-icon').value = em.footerIconUrl || '';
+      document.getElementById('edit-em-timestamp').checked = em.timestamp !== false;
+      document.getElementById('edit-em-fields').value = JSON.stringify(Array.isArray(em.fields) ? em.fields : []);
       editEmModal.classList.remove('hidden');
     });
   });
@@ -228,12 +323,19 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           channelId: document.getElementById('edit-em-channel').value,
+          authorName: document.getElementById('edit-em-author-name').value.trim(),
+          authorIconUrl: document.getElementById('edit-em-author-icon').value.trim(),
+          authorUrl: document.getElementById('edit-em-author-url').value.trim(),
           title: document.getElementById('edit-em-title').value.trim(),
+          titleUrl: document.getElementById('edit-em-title-url').value.trim(),
           color: document.getElementById('edit-em-color').value,
           description: document.getElementById('edit-em-desc').value.trim(),
           thumbnailUrl: document.getElementById('edit-em-thumb').value.trim(),
           imageUrl: document.getElementById('edit-em-image').value.trim(),
-          footerText: document.getElementById('edit-em-footer').value.trim()
+          footerText: document.getElementById('edit-em-footer').value.trim(),
+          footerIconUrl: document.getElementById('edit-em-footer-icon').value.trim(),
+          timestamp: document.getElementById('edit-em-timestamp').checked,
+          fieldsJson: document.getElementById('edit-em-fields').value.trim() || '[]'
         })
       });
       const data = await res.json();

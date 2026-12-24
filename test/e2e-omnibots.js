@@ -793,9 +793,17 @@ async function runIsolatedSetupTests() {
           cache: new Map([['ch_panel_1', {
             id: 'ch_panel_1',
             isTextBased: () => true,
+            send: async (payload) => {
+              if (global.__mockFailSend) {
+                throw new Error('Missing Permissions');
+              }
+              const newId = `msg_resent_${editedPayloads.length + 1}`;
+              editedPayloads.push({ mid: newId, resent: true, payload });
+              return { id: newId, channelId: 'ch_panel_1' };
+            },
             messages: {
               fetch: async (mid) => {
-                if (mid === 'msg_deleted_10008') {
+                if (mid === 'msg_deleted_10008' || mid === 'msg_deleted_fail_send') {
                   const err = new Error('Unknown Message');
                   err.code = 10008;
                   throw err;
@@ -813,13 +821,14 @@ async function runIsolatedSetupTests() {
     }
   });
 
-  // Edit ticket panel whose message was deleted -> saves & returns warning!
+  // Edit ticket panel whose message was deleted -> auto-resends fresh message & persists new messageId!
   const editPanelDeleted = await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/tickets/panels/${panelId}`, {
     headers: { cookie: sessionCookie },
     body: {
       title: 'Support V2',
       description: 'Updated ticket panel',
       color: '#10B981',
+      outputMode: 'embed',
       bannerUrl: 'https://example.com/banner-v2.png',
       thumbnailUrl: 'https://example.com/thumb-v2.png',
       footer: 'Footer V2',
@@ -829,13 +838,56 @@ async function runIsolatedSetupTests() {
   });
   assert.strictEqual(editPanelDeleted.status, 200);
   assert.strictEqual(editPanelDeleted.json.liveUpdate.messageDeleted, true, 'Deleted ticket panel message must return messageDeleted=true');
+  assert.strictEqual(editPanelDeleted.json.liveUpdate.resent, true, 'Deleted ticket panel message must auto-resend fresh copy');
+  assert.strictEqual(editPanelDeleted.json.liveUpdate.updated, true, 'Auto-resent ticket panel must report updated=true');
+  assert(editPanelDeleted.json.liveUpdate.newMessageId, 'Auto-resend must return newMessageId');
   assert(editPanelDeleted.json.warning && editPanelDeleted.json.warning.includes('deleted'), 'Must warn when original message deleted');
   const reloadedPanel = await db.ticketPanels.get(panelId);
+  assert.strictEqual(reloadedPanel.messageId, editPanelDeleted.json.liveUpdate.newMessageId, 'DB must persist new messageId after auto-resend');
   assert.strictEqual(reloadedPanel.panelEmbed.title, 'Support V2');
   assert.strictEqual(reloadedPanel.panelEmbed.thumbnailUrl, 'https://example.com/thumb-v2.png');
   assert.strictEqual(reloadedPanel.panelEmbed.footer, 'Footer V2');
   assert.strictEqual(reloadedPanel.supportRoleId, 'role_sup_2');
   assert.strictEqual(reloadedPanel.logChannelId, 'ch_log_2');
+
+  // Cross-guild ownership mismatch must return 404 on PUT
+  const wrongGuildPanel = await dispatchHttp(app, 'PUT', `/api/guilds/other_guild_999/tickets/panels/${panelId}`, {
+    headers: { cookie: sessionCookie },
+    body: { title: 'Hijacked' }
+  });
+  assert.strictEqual(wrongGuildPanel.status, 404, 'Cross-guild PUT ticket panel must return 404');
+
+  // Deleted message + missing send permissions -> non-blocking warning, DB still saved
+  await db.ticketPanels.save(panelId, { channelId: 'ch_panel_1', messageId: 'msg_deleted_fail_send' });
+  global.__mockFailSend = true;
+  const editPanelPermFail = await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/tickets/panels/${panelId}`, {
+    headers: { cookie: sessionCookie },
+    body: { title: 'Support V2 PermWarn' }
+  });
+  global.__mockFailSend = false;
+  assert.strictEqual(editPanelPermFail.status, 200);
+  assert.strictEqual(editPanelPermFail.json.liveUpdate.updated, false);
+  assert.strictEqual(editPanelPermFail.json.liveUpdate.messageDeleted, true);
+  assert(editPanelPermFail.json.warning && editPanelPermFail.json.warning.includes('auto re-send failed'));
+
+  // Ticket category PUT edit + cross-guild 404
+  const createCat = await dispatchHttp(app, 'POST', `/api/guilds/${saGuildId}/tickets/categories`, {
+    headers: { cookie: sessionCookie },
+    body: { name: 'Billing V1', description: 'Billing help', buttonColor: 'Primary' }
+  });
+  assert.strictEqual(createCat.status, 200);
+  const catId = createCat.json.category.id;
+  const editCat = await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/tickets/categories/${catId}`, {
+    headers: { cookie: sessionCookie },
+    body: { name: 'Billing V2', buttonColor: 'Success' }
+  });
+  assert.strictEqual(editCat.status, 200);
+  assert.strictEqual(editCat.json.category.name, 'Billing V2');
+  const wrongGuildCat = await dispatchHttp(app, 'PUT', `/api/guilds/other_guild_999/tickets/categories/${catId}`, {
+    headers: { cookie: sessionCookie },
+    body: { name: 'Bad' }
+  });
+  assert.strictEqual(wrongGuildCat.status, 404);
 
   // Now link live message -> edit should succeed in place!
   await db.ticketPanels.save(panelId, { channelId: 'ch_panel_1', messageId: 'msg_live_1' });
@@ -862,6 +914,22 @@ async function runIsolatedSetupTests() {
   assert.strictEqual(editAppRes.json.form.name, 'Builder Team Senior');
   assert.strictEqual(editAppRes.json.liveUpdate.updated, true, 'Live application panel must edit in place');
   assert(editedPayloads.some(p => p.mid === 'msg_app_live' && p.payload.embeds?.length === 1), 'App edit must update embed + components');
+
+  // Switching an already-published form to web mode on Free guild must be blocked (403)
+  await db.premiumStatus.setGuildPremium(saGuildId, false);
+  const blockedWebEdit = await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/applications/forms/${customAppId}`, {
+    headers: { cookie: sessionCookie },
+    body: { submission_mode: 'web' }
+  });
+  assert.strictEqual(blockedWebEdit.status, 403, 'Free guild editing published form to web mode must return 403');
+  assert.strictEqual(blockedWebEdit.json.requiresPremium, true);
+
+  // Cross-guild PUT application form must return 404
+  const wrongGuildApp = await dispatchHttp(app, 'PUT', `/api/guilds/other_guild_999/applications/forms/${customAppId}`, {
+    headers: { cookie: sessionCookie },
+    body: { name: 'Hijack' }
+  });
+  assert.strictEqual(wrongGuildApp.status, 404);
 
   // 4) Welcomer & Logs PUT aliases
   const putWelcomer = await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/welcomer`, {
@@ -949,12 +1017,24 @@ async function runIsolatedSetupTests() {
   }
   const editSa = await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/social-alerts/${saIds[0]}`, {
     headers: { cookie: sessionCookie },
-    body: { creatorName: 'Edited Feed Name', customMessage: 'New msg {title}', customEmbedColor: '#FF00FF' }
+    body: {
+      creatorName: 'Edited Feed Name',
+      customMessage: 'New msg {title}',
+      customEmbedColor: '#FF00FF',
+      embedConfig: { title: 'Custom {title}', color: '#FF00FF', footerText: 'Feed Footer' }
+    }
   });
   assert.strictEqual(editSa.status, 200);
   assert.strictEqual(editSa.json.alert.creatorName, 'Edited Feed Name');
   assert.strictEqual(editSa.json.alert.customMessage, 'New msg {title}');
   assert.strictEqual(editSa.json.alert.customEmbedColor, '', 'Free guild must not persist Premium customEmbedColor');
+  assert.strictEqual(editSa.json.alert.embedConfig.title, 'Custom {title}', 'embedConfig.title must persist');
+  assert.strictEqual(editSa.json.alert.embedConfig.color, '', 'Free guild must not persist Premium embedConfig.color');
+  const wrongGuildSa = await dispatchHttp(app, 'PUT', `/api/guilds/other_guild_999/social-alerts/${saIds[0]}`, {
+    headers: { cookie: sessionCookie },
+    body: { creatorName: 'Hijack' }
+  });
+  assert.strictEqual(wrongGuildSa.status, 404);
 
   // Pause feed 1, add feed 4 (now 3 active), then verify re-enabling feed 1 via PUT is blocked by Free 3-feed cap
   await dispatchHttp(app, 'PUT', `/api/guilds/${saGuildId}/social-alerts/${saIds[0]}`, {
@@ -2032,6 +2112,51 @@ async function runTests() {
   assert.strictEqual(premOverride.thumbnail.url, 'https://example.com/custom-thumb.png');
   assert.strictEqual(premOverride.footer.text, 'VIP Guild Footer');
   assert.strictEqual(premOverride.footer.icon_url, 'https://example.com/custom-icon.png');
+
+  // Verify root utils/embedBuilder.js re-export, strict URL validation, guild banner, footer default, timestamp:false & PNG banner
+  const rootEmbedMod = require('../utils/embedBuilder');
+  const botEmbedMod = require('../bot/utils/embedBuilder');
+  assert.strictEqual(rootEmbedMod.createRichEmbed, botEmbedMod.createRichEmbed, 'utils/embedBuilder.js must re-export canonical bot/utils/embedBuilder.js');
+  assert.strictEqual(botEmbedMod.sanitizeEmbedUrl('https://'), null, 'Malformed URL must be rejected');
+  assert.strictEqual(botEmbedMod.sanitizeEmbedUrl('http://bad host/a'), null, 'Whitespace URL must be rejected');
+  assert.strictEqual(botEmbedMod.sanitizeEmbedUrl('javascript:alert(1)'), null, 'Non-http URL must be rejected');
+
+  const richDefaults = botEmbedMod.createRichEmbed({
+    title: 'Slots Parity',
+    titleUrl: 'https://bot.aimsetu.com/docs',
+    authorUrl: 'https://bot.aimsetu.com/author',
+    description: 'Testing guild banner & Powered by OmniBots footer.',
+    fields: [{ name: 'Empty', value: '', inline: true }],
+    module: 'Verification'
+  }, {
+    guild: {
+      id: '123456',
+      name: 'Alpha Server',
+      iconURL: () => 'https://cdn.discordapp.com/icons/123/icon.png',
+      bannerURL: () => 'https://cdn.discordapp.com/banners/123/banner.png'
+    },
+    client: {
+      user: {
+        username: 'OmniTestBot',
+        displayAvatarURL: () => 'https://cdn.discordapp.com/avatars/999/bot.png'
+      }
+    }
+  }).toJSON();
+  assert.strictEqual(richDefaults.author.url, 'https://bot.aimsetu.com/author');
+  assert.strictEqual(richDefaults.url, 'https://bot.aimsetu.com/docs');
+  assert.strictEqual(richDefaults.image.url, 'https://cdn.discordapp.com/banners/123/banner.png', 'Default banner must prefer guild.bannerURL()');
+  assert(richDefaults.footer.text.includes('Alpha Server • Powered by'), `Unexpected footer: ${richDefaults.footer.text}`);
+  assert.strictEqual(richDefaults.footer.icon_url, 'https://cdn.discordapp.com/avatars/999/bot.png');
+  assert.strictEqual(richDefaults.fields[0].value, '—', 'Empty field value must fall back to em-dash');
+
+  const noTs = botEmbedMod.createRichEmbed({
+    title: 'No Timestamp',
+    description: 'Timestamp disabled',
+    timestamp: false,
+    url: ''
+  }).toJSON();
+  assert.strictEqual(noTs.timestamp, undefined, 'timestamp: false must omit timestamp');
+  assert(fs.existsSync(path.join(__dirname, '..', 'dashboard', 'public', 'images', 'default-embed-banner.png')), 'Hosted PNG banner must exist');
   console.log('Centralized createRichEmbed() Slots, Limits, Presets & Overrides: PASSED');
 
   console.log('\n========================================');

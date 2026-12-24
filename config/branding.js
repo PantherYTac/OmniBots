@@ -78,10 +78,18 @@ function getBrandingConfig() {
     DEFAULT_AVATAR_URL
   );
 
+  const isPublicDashboardHost =
+    dashboardUrl &&
+    !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(dashboardUrl);
+  const localHostedBanner = isPublicDashboardHost
+    ? `${dashboardUrl.replace(/\/+$/, '')}/images/default-embed-banner.png`
+    : null;
+
   const bannerUrl = pickValidUrl(
     [
       process.env.BRAND_BANNER_URL,
       process.env.EMBED_BANNER_URL,
+      localHostedBanner,
       isAimSetu ? DEFAULT_AIMSETU_BANNER_URL : DEFAULT_OMNIBOTS_BANNER_URL
     ],
     DEFAULT_OMNIBOTS_BANNER_URL

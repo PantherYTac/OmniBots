@@ -31,6 +31,7 @@ const includeItems = [
   'dashboard',
   'modules',
   'shared',
+  'utils',
   'test',
   'scripts',
   'package.json',

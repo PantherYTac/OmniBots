@@ -104,15 +104,20 @@ function buildContextFromMember(member, extra = {}) {
   const serverIconUrl = typeof guild.iconURL === 'function'
     ? guild.iconURL({ extension: 'png', size: 256 }) || ''
     : (guild.iconUrl || '');
+  const serverBannerUrl = typeof guild.bannerURL === 'function'
+    ? guild.bannerURL({ extension: 'png', size: 1024 }) || ''
+    : (guild.bannerUrl || '');
 
   return {
     userId: user.id || '',
+    userCreatedTimestamp: user.createdTimestamp || null,
     userMention: extra.isFarewell ? `**${user.tag || user.username || 'Member'}**` : (user.id ? `<@${user.id}>` : '@Member'),
     username: user.username || 'Member',
     userTag: user.tag || user.username || 'Member',
     userAvatar: avatarUrl,
     serverName: guild.name || 'Discord Server',
     serverIconUrl,
+    serverBannerUrl,
     memberCount: guild.memberCount ?? 0,
     inviterMention: extra.inviterMention || 'Direct / Unknown',
     inviterTag: extra.inviterTag || 'Direct / Unknown',
@@ -188,7 +193,7 @@ async function buildGreetingPayload({ type = 'welcome', cfg = {}, ctx = {}, isTe
   const rawThumb = eb.thumbnailUrl !== undefined ? eb.thumbnailUrl : '{user_avatar}';
   const thumbUrl = interpolateGreetingVars(rawThumb, ctx);
   const imgUrl = eb.imageUrl ? interpolateGreetingVars(eb.imageUrl, ctx) : '';
-  const builtFields = Array.isArray(eb.fields)
+  const builtFields = Array.isArray(eb.fields) && eb.fields.length > 0
     ? eb.fields
         .filter(f => f && f.name && f.value)
         .map(f => ({
@@ -196,25 +201,35 @@ async function buildGreetingPayload({ type = 'welcome', cfg = {}, ctx = {}, isTe
           value: interpolateGreetingVars(f.value, ctx),
           inline: Boolean(f.inline)
         }))
-    : [];
+    : [
+        { name: 'Member Count', value: `#${ctx.memberCount}`, inline: true },
+        ...(ctx.userCreatedTimestamp
+          ? [{ name: 'Account Age', value: `<t:${Math.floor(ctx.userCreatedTimestamp / 1000)}:R>`, inline: true }]
+          : [])
+      ];
 
   const footerText = eb.footerText
     ? interpolateGreetingVars(eb.footerText, ctx)
-    : (isWelcome ? `Member #${ctx.memberCount}` : `Remaining Members: ${ctx.memberCount}`);
+    : `${ctx.serverName} • Powered by OmniBots`;
+
+  const tsOpt = eb.timestamp === false || eb.timestamp === 'false' ? false : undefined;
 
   const embed = createRichEmbed({
     color,
     authorName,
     authorIconURL: isSafeHttpUrl(authorIcon) ? authorIcon : undefined,
+    authorURL: isSafeHttpUrl(eb.authorUrl) ? eb.authorUrl : undefined,
     title: isTest ? `[Test] ${title}` : title,
+    url: isSafeHttpUrl(eb.titleUrl || eb.url) ? (eb.titleUrl || eb.url) : undefined,
     description: desc,
     thumbnail: isSafeHttpUrl(thumbUrl) ? thumbUrl : undefined,
     image: isSafeHttpUrl(imgUrl) ? imgUrl : undefined,
     fields: builtFields,
     footerText,
     footerIconURL: isSafeHttpUrl(eb.footerIconUrl) ? eb.footerIconUrl : undefined,
+    timestamp: tsOpt,
     user: { id: ctx.userId, username: ctx.username, tag: ctx.userTag, avatarUrl: ctx.userAvatar },
-    guild: { name: ctx.serverName, iconUrl: ctx.serverIconUrl },
+    guild: { name: ctx.serverName, iconUrl: ctx.serverIconUrl, bannerUrl: ctx.serverBannerUrl || '' },
     module: isWelcome ? 'Welcome' : 'Farewell',
     status: isWelcome ? 'Joined' : 'Departed'
   });

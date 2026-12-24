@@ -301,12 +301,48 @@ function isMessageMissingError(err) {
 
 /**
  * Safely edit a live Discord message via Gateway (preferred) or REST API.
- * Detects deleted messages (10008 / 404) so the dashboard can warn and offer Re-send.
+ * When the original message was deleted (10008 / 404) and resendFn is provided,
+ * automatically posts a fresh copy so the caller can persist the new message ID.
  */
-async function editDiscordMessage({ guildId, channelId, messageId, gatewayPayload, restBody }) {
+async function editDiscordMessage({ guildId, channelId, messageId, gatewayPayload, restBody, resendFn = null }) {
   if (!channelId || !messageId) {
     return { updated: false, messageDeleted: false, warning: 'No published Discord message linked yet.' };
   }
+
+  const tryAutoResend = async () => {
+    if (typeof resendFn !== 'function') {
+      return {
+        updated: false,
+        messageDeleted: true,
+        warning: 'Original Discord message was deleted or no longer exists. Use Publish / Re-send to post a fresh copy.'
+      };
+    }
+    try {
+      const fresh = await resendFn();
+      if (fresh && fresh.id) {
+        return {
+          updated: true,
+          resent: true,
+          messageDeleted: true,
+          newMessageId: String(fresh.id),
+          messageId: String(fresh.id),
+          channelId: String(fresh.channelId || channelId),
+          warning: 'Original Discord message was deleted; posted a fresh updated copy and saved the new message ID.'
+        };
+      }
+      return {
+        updated: false,
+        messageDeleted: true,
+        warning: 'Original Discord message was deleted and auto re-send did not return a message ID.'
+      };
+    } catch (resendErr) {
+      return {
+        updated: false,
+        messageDeleted: true,
+        warning: `Original Discord message was deleted and auto re-send failed: ${resendErr.message}`
+      };
+    }
+  };
 
   const client = guildId ? getClientForGuild(guildId) : null;
   if (client?.guilds?.cache) {
@@ -320,11 +356,7 @@ async function editDiscordMessage({ guildId, channelId, messageId, gatewayPayloa
         return { updated: true, messageDeleted: false, transport: 'gateway', messageId: msg.id };
       } catch (err) {
         if (isMessageMissingError(err)) {
-          return {
-            updated: false,
-            messageDeleted: true,
-            warning: 'Original Discord message was deleted or no longer exists. Use Publish / Re-send to post a fresh copy.'
-          };
+          return tryAutoResend();
         }
         return {
           updated: false,
@@ -352,11 +384,7 @@ async function editDiscordMessage({ guildId, channelId, messageId, gatewayPayloa
     return { updated: true, messageDeleted: false, transport: 'rest', messageId: String(messageId) };
   } catch (err) {
     if (isMessageMissingError(err)) {
-      return {
-        updated: false,
-        messageDeleted: true,
-        warning: 'Original Discord message was deleted or no longer exists. Use Publish / Re-send to post a fresh copy.'
-      };
+      return tryAutoResend();
     }
     return {
       updated: false,
@@ -403,14 +431,24 @@ function buildReactionPanelPayload(guildId, title, description, buttons, mode, {
  * Publish a reaction / button role panel to Discord
  */
 async function publishReactionPanel(guildId, channelId, title, description, buttons, mode, options = {}) {
+  const client = guildId ? getClientForGuild(guildId) : null;
+  const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, options);
+  if (client?.guilds?.cache) {
+    const guild = client.guilds.cache.get(String(guildId));
+    const channel = guild?.channels.cache.get(String(channelId)) ||
+      (guild && typeof guild.channels.fetch === 'function' ? await guild.channels.fetch(String(channelId)).catch(() => null) : null);
+    if (channel && channel.isTextBased()) {
+      const msg = await channel.send(body);
+      return { id: msg.id, channelId: channel.id };
+    }
+  }
   const rest = getRest();
   if (!rest) throw new Error('Bot token is not configured.');
-  const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, options);
-  return rest.post(Routes.channelMessages(channelId), { body });
+  return rest.post(Routes.channelMessages(channelId), { body, signal: discordSignal() });
 }
 
 /**
- * Update an existing live reaction / button role panel in Discord
+ * Update an existing live reaction / button role panel in Discord (with deleted-message auto re-send fallback)
  */
 async function updateReactionPanelMessage(guildId, channelId, messageId, title, description, buttons, mode, options = {}) {
   const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, options);
@@ -419,7 +457,8 @@ async function updateReactionPanelMessage(guildId, channelId, messageId, title, 
     channelId,
     messageId,
     gatewayPayload: body,
-    restBody: body
+    restBody: body,
+    resendFn: () => publishReactionPanel(guildId, channelId, title, description, buttons, mode, options)
   });
 }
 
@@ -428,17 +467,30 @@ function buildEmbedAnnouncementPayload(guildId, embedData, { guildSettings = nul
   const client = guildId ? getClientForGuild(guildId) : null;
   const liveGuild = client?.guilds?.cache?.get(String(guildId)) || null;
 
+  let parsedFields = [];
+  if (Array.isArray(embedData.fields)) parsedFields = embedData.fields;
+  else if (typeof embedData.fieldsJson === 'string' && embedData.fieldsJson.trim()) {
+    try { parsedFields = JSON.parse(embedData.fieldsJson) || []; } catch { parsedFields = []; }
+  }
+
   const embed = createRichEmbed({
     guild: liveGuild,
     client,
     guildSettings,
     isPremium,
+    authorName: embedData.authorName || undefined,
+    authorIconURL: embedData.authorIconUrl || undefined,
+    authorURL: embedData.authorUrl || undefined,
     title: embedData.title,
+    url: embedData.titleUrl || embedData.url || undefined,
     description: embedData.description,
-    color: embedData.color || '#5865F2',
-    thumbnail: embedData.thumbnailUrl,
-    image: embedData.imageUrl,
-    footer: embedData.footerText,
+    color: embedData.color || '#6366F1',
+    fields: parsedFields,
+    thumbnail: embedData.thumbnailUrl || undefined,
+    image: embedData.imageUrl || embedData.bannerUrl || undefined,
+    footerText: embedData.footerText || undefined,
+    footerIconURL: embedData.footerIconUrl || undefined,
+    timestamp: embedData.timestamp === false || embedData.timestamp === 'false' ? false : undefined,
     module: 'Announcements',
     action: 'Embed Studio'
   });
@@ -450,14 +502,25 @@ function buildEmbedAnnouncementPayload(guildId, embedData, { guildSettings = nul
  * Send an embed announcement to a channel
  */
 async function sendEmbedAnnouncement(channelId, embedData, options = {}) {
+  const guildId = options.guildId || null;
+  const client = guildId ? getClientForGuild(guildId) : null;
+  const body = buildEmbedAnnouncementPayload(guildId, embedData, options);
+  if (client?.guilds?.cache) {
+    const guild = client.guilds.cache.get(String(guildId));
+    const channel = guild?.channels.cache.get(String(channelId)) ||
+      (guild && typeof guild.channels.fetch === 'function' ? await guild.channels.fetch(String(channelId)).catch(() => null) : null);
+    if (channel && channel.isTextBased()) {
+      const msg = await channel.send(body);
+      return { id: msg.id, channelId: channel.id };
+    }
+  }
   const rest = getRest();
   if (!rest) throw new Error('Bot token is not configured.');
-  const body = buildEmbedAnnouncementPayload(options.guildId || null, embedData, options);
-  return rest.post(Routes.channelMessages(channelId), { body });
+  return rest.post(Routes.channelMessages(channelId), { body, signal: discordSignal() });
 }
 
 /**
- * Update an existing custom embed announcement message in Discord
+ * Update an existing custom embed announcement message in Discord (with deleted-message auto re-send fallback)
  */
 async function updateEmbedAnnouncementMessage(guildId, channelId, messageId, embedData, options = {}) {
   const body = buildEmbedAnnouncementPayload(guildId, embedData, options);
@@ -466,7 +529,8 @@ async function updateEmbedAnnouncementMessage(guildId, channelId, messageId, emb
     channelId,
     messageId,
     gatewayPayload: body,
-    restBody: body
+    restBody: body,
+    resendFn: () => sendEmbedAnnouncement(channelId, embedData, { ...options, guildId })
   });
 }
 
@@ -547,100 +611,20 @@ async function getBotGuilds() {
   return restGuildsInFlight;
 }
 
-/**
- * Publish an interactive Ticket Panel to Discord
- */
-async function publishTicketPanel(guildId, channelId, panelData, categories = []) {
+async function buildTicketPanelPayload(guildId, panelData, categories = [], { guildSettings = null, isPremium = false } = {}) {
   const client = getClientForGuild(guildId);
-  const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
+  const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, AttachmentBuilder } = require('discord.js');
   const { createRichEmbed } = require('../../bot/utils/embedBuilder');
+  const { generateDisplayCard } = require('../../modules/displayCard');
   const liveGuild = client?.guilds?.cache?.get(String(guildId)) || null;
+  const serverName = liveGuild?.name || 'Discord Server';
+  const serverIcon = liveGuild && typeof liveGuild.iconURL === 'function' ? (liveGuild.iconURL({ extension: 'png', size: 256 }) || '') : '';
 
-  const embed = createRichEmbed({
-    guild: liveGuild,
-    client,
-    title: panelData.panelEmbed?.title || 'Server Support Desk',
-    description: panelData.panelEmbed?.description || 'Select a department below to open a ticket.',
-    color: panelData.panelEmbed?.color || '#5865F2',
-    image: panelData.panelEmbed?.bannerUrl || panelData.panelEmbed?.imageUrl,
-    footer: panelData.panelEmbed?.footer || 'Tickets are handled privately with staff',
-    module: 'Support Tickets',
-    action: 'Ticket Panel'
-  });
-
-  const components = [];
-  const styleMap = {
-    'Primary': ButtonStyle.Primary,
-    'Secondary': ButtonStyle.Secondary,
-    'Success': ButtonStyle.Success,
-    'Danger': ButtonStyle.Danger
-  };
-
-  if (panelData.selectorStyle === 'dropdown' || categories.length > 5) {
-    const select = new StringSelectMenuBuilder()
-      .setCustomId('ticket_select_category')
-      .setPlaceholder('Choose a department to open a ticket...')
-      .addOptions(
-        categories.slice(0, 25).map(c => ({
-          label: c.name.substring(0, 100),
-          description: (c.description || `Open a ${c.name} ticket`).substring(0, 100),
-          value: c.id,
-          emoji: c.emoji || undefined
-        }))
-      );
-    components.push(new ActionRowBuilder().addComponents(select));
-  } else {
-    const buttons = categories.slice(0, 5).map(cat => {
-      const btn = new ButtonBuilder()
-        .setCustomId(`ticket_create:${cat.id}`)
-        .setLabel(cat.name)
-        .setStyle(styleMap[cat.buttonColor] || ButtonStyle.Primary);
-      if (cat.emoji) btn.setEmoji(cat.emoji);
-      return btn;
-    });
-    components.push(new ActionRowBuilder().addComponents(buttons));
-  }
-
-  if (client?.guilds?.cache) {
-    const guild = client.guilds.cache.get(guildId);
-    const channel = guild?.channels.cache.get(channelId);
-    if (channel && channel.isTextBased()) {
-      const msg = await channel.send({ embeds: [embed], components });
-      return { id: msg.id, channelId: channel.id };
-    }
-  }
-
-  const rest = getRest();
-  if (!rest) throw new Error('Bot token is not configured.');
-  const rawMsg = await rest.post(Routes.channelMessages(channelId), {
-    body: {
-      embeds: [embed.toJSON()],
-      components: components.map(c => c.toJSON())
-    }
-  });
-  return { id: rawMsg.id, channelId };
-}
-
-function buildTicketPanelPayload(guildId, panelData, categories = [], { guildSettings = null, isPremium = false } = {}) {
-  const client = getClientForGuild(guildId);
-  const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
-  const { createRichEmbed } = require('../../bot/utils/embedBuilder');
-  const liveGuild = client?.guilds?.cache?.get(String(guildId)) || null;
-
-  const embed = createRichEmbed({
-    guild: liveGuild,
-    client,
-    guildSettings,
-    isPremium,
-    title: panelData.panelEmbed?.title || 'Server Support Desk',
-    description: panelData.panelEmbed?.description || 'Select a department below to open a ticket.',
-    color: panelData.panelEmbed?.color || '#5865F2',
-    thumbnail: panelData.panelEmbed?.thumbnailUrl || undefined,
-    image: panelData.panelEmbed?.bannerUrl || panelData.panelEmbed?.imageUrl || undefined,
-    footer: panelData.panelEmbed?.footer || 'Tickets are handled privately with staff',
-    module: 'Support Tickets',
-    action: 'Ticket Panel'
-  });
+  const pe = panelData.panelEmbed || {};
+  const mode = ['embed', 'plain_text', 'display_card'].includes(panelData.outputMode) ? panelData.outputMode : 'embed';
+  const titleText = pe.title || 'Server Support Desk';
+  const descText = pe.description || 'Select a department below to open a ticket.';
+  const colorHex = /^#[0-9A-Fa-f]{6}$/.test(pe.color || '') ? pe.color : '#5865F2';
 
   const components = [];
   const styleMap = {
@@ -677,12 +661,68 @@ function buildTicketPanelPayload(guildId, panelData, categories = [], { guildSet
     }
   }
 
-  return {
-    embed,
-    components,
-    gatewayPayload: { embeds: [embed], components },
-    restBody: { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()) }
-  };
+  const gatewayPayload = { components };
+  const restBody = { components: components.map(c => c.toJSON()) };
+
+  if (mode === 'plain_text') {
+    const rawTpl = panelData.plainTextTemplate || '**{title}**\n{description}';
+    const content = rawTpl
+      .replace(/\{title\}/gi, titleText)
+      .replace(/\{description\}/gi, descText)
+      .replace(/\{server\}/gi, serverName);
+    gatewayPayload.content = content;
+    gatewayPayload.embeds = [];
+    restBody.content = content;
+    restBody.embeds = [];
+    return { embed: null, components, gatewayPayload, restBody };
+  }
+
+  if (mode === 'display_card') {
+    const card = await generateDisplayCard({
+      title: titleText,
+      description: descText,
+      serverName,
+      serverIconUrl: serverIcon,
+      statusLabel: 'SUPPORT',
+      footerText: pe.footer || pe.footerText || 'Tickets are handled privately with staff',
+      accentColor: colorHex
+    });
+    gatewayPayload.files = [new AttachmentBuilder(card.buffer, { name: card.filename })];
+    gatewayPayload.attachments = [];
+    gatewayPayload.embeds = [];
+    gatewayPayload.content = '';
+    restBody.content = '';
+    return { embed: null, components, gatewayPayload, restBody };
+  }
+
+  const embed = createRichEmbed({
+    guild: liveGuild,
+    client,
+    guildSettings,
+    isPremium,
+    authorName: pe.authorName || undefined,
+    authorIconURL: pe.authorIconUrl || undefined,
+    authorURL: pe.authorUrl || undefined,
+    title: titleText,
+    url: pe.titleUrl || pe.url || undefined,
+    description: descText,
+    color: colorHex,
+    fields: Array.isArray(pe.fields) ? pe.fields : [],
+    thumbnail: pe.thumbnailUrl || undefined,
+    image: pe.bannerUrl || pe.imageUrl || undefined,
+    footer: pe.footer || pe.footerText || undefined,
+    footerIconURL: pe.footerIconUrl || undefined,
+    timestamp: pe.timestamp === false || pe.timestamp === 'false' ? false : undefined,
+    module: 'Support Tickets',
+    action: 'Ticket Panel'
+  });
+
+  gatewayPayload.embeds = [embed];
+  gatewayPayload.content = '';
+  restBody.embeds = [embed.toJSON()];
+  restBody.content = '';
+
+  return { embed, components, gatewayPayload, restBody };
 }
 
 /**
@@ -690,11 +730,12 @@ function buildTicketPanelPayload(guildId, panelData, categories = [], { guildSet
  */
 async function publishTicketPanel(guildId, channelId, panelData, categories = [], options = {}) {
   const client = getClientForGuild(guildId);
-  const { gatewayPayload, restBody } = buildTicketPanelPayload(guildId, panelData, categories, options);
+  const { gatewayPayload, restBody } = await buildTicketPanelPayload(guildId, panelData, categories, options);
 
   if (client?.guilds?.cache) {
     const guild = client.guilds.cache.get(String(guildId));
-    const channel = guild?.channels.cache.get(String(channelId));
+    const channel = guild?.channels.cache.get(String(channelId)) ||
+      (guild && typeof guild.channels.fetch === 'function' ? await guild.channels.fetch(String(channelId)).catch(() => null) : null);
     if (channel && channel.isTextBased()) {
       const msg = await channel.send(gatewayPayload);
       return { id: msg.id, channelId: channel.id };
@@ -703,21 +744,22 @@ async function publishTicketPanel(guildId, channelId, panelData, categories = []
 
   const rest = getRest();
   if (!rest) throw new Error('Bot token is not configured.');
-  const rawMsg = await rest.post(Routes.channelMessages(channelId), { body: restBody });
+  const rawMsg = await rest.post(Routes.channelMessages(channelId), { body: restBody, signal: discordSignal() });
   return { id: rawMsg.id, channelId };
 }
 
 /**
- * Update a published Ticket Panel message in place on Discord
+ * Update a published Ticket Panel message in place on Discord (with deleted-message auto re-send fallback)
  */
 async function updateTicketPanelMessage(guildId, channelId, messageId, panelData, categories = [], options = {}) {
-  const { gatewayPayload, restBody } = buildTicketPanelPayload(guildId, panelData, categories, options);
+  const { gatewayPayload, restBody } = await buildTicketPanelPayload(guildId, panelData, categories, options);
   return editDiscordMessage({
     guildId,
     channelId,
     messageId,
     gatewayPayload,
-    restBody
+    restBody,
+    resendFn: () => publishTicketPanel(guildId, channelId, panelData, categories, options)
   });
 }
 
@@ -782,7 +824,9 @@ async function buildApplicationPanelPayload(guildId, form, { guildSettings = nul
       isPremium,
       authorName: embedCfg.authorName ? embedCfg.authorName.replace(/\{server\}/gi, serverName) : undefined,
       authorIconURL: embedCfg.authorIconUrl || serverIcon || undefined,
+      authorURL: embedCfg.authorUrl || undefined,
       title: titleText,
+      url: embedCfg.titleUrl || embedCfg.url || undefined,
       description: descText,
       color: colorStr,
       thumbnail: embedCfg.thumbnailUrl,
@@ -790,7 +834,9 @@ async function buildApplicationPanelPayload(guildId, form, { guildSettings = nul
       fields: Array.isArray(embedCfg.fields)
         ? embedCfg.fields.filter(f => f && f.name && f.value).slice(0, 25).map(f => ({ name: String(f.name), value: String(f.value), inline: Boolean(f.inline) }))
         : [],
-      footer: embedCfg.footerText || 'Applications are reviewed privately by server leadership',
+      footer: embedCfg.footerText || `${serverName} • Powered by OmniBots`,
+      footerIconURL: embedCfg.footerIconUrl || undefined,
+      timestamp: embedCfg.timestamp === false || embedCfg.timestamp === 'false' ? false : undefined,
       module: form.category === 'custom' ? 'Custom Applications' : 'Staff Applications',
       status: form.isOpen ? 'OPEN' : 'CLOSED'
     });
@@ -837,7 +883,8 @@ async function updateApplicationPanelMessage(guildId, channelId, messageId, form
       channelId,
       messageId,
       gatewayPayload,
-      restBody
+      restBody,
+      resendFn: () => publishApplicationPanel(guildId, channelId, form, options)
     });
   } catch (err) {
     return {

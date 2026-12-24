@@ -649,6 +649,7 @@ async function ensureSqlSchema(driver, conn) {
         enabled INTEGER NOT NULL DEFAULT 1,
         custom_embed_color TEXT NOT NULL DEFAULT '',
         custom_brand_title TEXT NOT NULL DEFAULT '',
+        embed_config_json TEXT NOT NULL DEFAULT '{}',
         last_checked_at INTEGER DEFAULT 0,
         last_error TEXT NOT NULL DEFAULT '',
         created_at INTEGER DEFAULT 0
@@ -678,6 +679,10 @@ async function ensureSqlSchema(driver, conn) {
       }
       if (!afCols.includes('web_theme_config')) {
         conn.exec("ALTER TABLE application_forms ADD COLUMN web_theme_config TEXT NOT NULL DEFAULT '{}'");
+      }
+      const saCols = conn.prepare('PRAGMA table_info(guild_social_alerts)').all().map(c => c.name);
+      if (!saCols.includes('embed_config_json')) {
+        conn.exec("ALTER TABLE guild_social_alerts ADD COLUMN embed_config_json TEXT NOT NULL DEFAULT '{}'");
       }
     } catch {}
   } else if (driver === 'postgres') {
@@ -829,6 +834,7 @@ async function ensureSqlSchema(driver, conn) {
         enabled BOOLEAN NOT NULL DEFAULT TRUE,
         custom_embed_color VARCHAR(16) NOT NULL DEFAULT '',
         custom_brand_title VARCHAR(128) NOT NULL DEFAULT '',
+        embed_config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
         last_checked_at BIGINT DEFAULT 0,
         last_error TEXT NOT NULL DEFAULT '',
         created_at BIGINT DEFAULT 0
@@ -849,6 +855,7 @@ async function ensureSqlSchema(driver, conn) {
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE guild_social_alerts ADD COLUMN IF NOT EXISTS embed_config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
     `);
   } else if (driver === 'mysql') {
     const statements = [
@@ -983,6 +990,7 @@ async function ensureSqlSchema(driver, conn) {
         enabled TINYINT(1) NOT NULL DEFAULT 1,
         custom_embed_color VARCHAR(16) NOT NULL DEFAULT '',
         custom_brand_title VARCHAR(128) NOT NULL DEFAULT '',
+        embed_config_json LONGTEXT,
         last_checked_at BIGINT DEFAULT 0,
         last_error TEXT,
         created_at BIGINT DEFAULT 0,
@@ -1006,7 +1014,8 @@ async function ensureSqlSchema(driver, conn) {
     const mysqlAlters = [
       ['staff_config', 'staff_role_id', "VARCHAR(64) DEFAULT ''"],
       ['application_forms', 'submission_mode', "VARCHAR(32) NOT NULL DEFAULT 'discord_modal'"],
-      ['application_forms', 'web_theme_config', 'LONGTEXT']
+      ['application_forms', 'web_theme_config', 'LONGTEXT'],
+      ['guild_social_alerts', 'embed_config_json', 'LONGTEXT']
     ];
     for (const [tbl, col, colDef] of mysqlAlters) {
       try {
@@ -4007,6 +4016,12 @@ const db = {
   socialAlerts: {
     _normalize(row) {
       if (!row) return null;
+      let embedConfig = {};
+      const rawEmbedCfg = row.embed_config_json ?? row.embedConfig;
+      if (rawEmbedCfg && typeof rawEmbedCfg === 'object') embedConfig = rawEmbedCfg;
+      else if (typeof rawEmbedCfg === 'string' && rawEmbedCfg.trim()) {
+        try { embedConfig = JSON.parse(rawEmbedCfg) || {}; } catch { embedConfig = {}; }
+      }
       return {
         id: String(row.id),
         guildId: String(row.guild_id ?? row.guildId ?? ''),
@@ -4022,6 +4037,7 @@ const db = {
         enabled: row.enabled === undefined ? true : Boolean(Number(row.enabled) === 1 || row.enabled === true),
         customEmbedColor: String(row.custom_embed_color ?? row.customEmbedColor ?? ''),
         customBrandTitle: String(row.custom_brand_title ?? row.customBrandTitle ?? ''),
+        embedConfig,
         lastCheckedAt: Number(row.last_checked_at ?? row.lastCheckedAt ?? 0),
         lastError: String(row.last_error ?? row.lastError ?? ''),
         createdAt: Number(row.created_at ?? row.createdAt ?? Date.now())
@@ -4105,39 +4121,42 @@ const db = {
           INSERT INTO guild_social_alerts (
             id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
             ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
-            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            custom_embed_color, custom_brand_title, embed_config_json, last_checked_at, last_error, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
           entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
           entry.lastItemId, entry.isLive ? 1 : 0, entry.enabled ? 1 : 0,
-          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+          entry.customEmbedColor, entry.customBrandTitle, JSON.stringify(entry.embedConfig || {}),
+          entry.lastCheckedAt, entry.lastError, entry.createdAt
         );
       } else if (dbDriver === 'postgres' && pgPool) {
         await pgPool.query(`
           INSERT INTO guild_social_alerts (
             id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
             ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
-            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+            custom_embed_color, custom_brand_title, embed_config_json, last_checked_at, last_error, created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
         `, [
           entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
           entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
           entry.lastItemId, entry.isLive, entry.enabled,
-          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+          entry.customEmbedColor, entry.customBrandTitle, JSON.stringify(entry.embedConfig || {}),
+          entry.lastCheckedAt, entry.lastError, entry.createdAt
         ]);
       } else if (dbDriver === 'mysql' && mysqlPool) {
         await mysqlPool.query(`
           INSERT INTO guild_social_alerts (
             id, guild_id, platform, creator_identifier, creator_name, target_channel_id,
             ping_role_id, custom_message, alert_types, last_item_id, is_live, enabled,
-            custom_embed_color, custom_brand_title, last_checked_at, last_error, created_at
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            custom_embed_color, custom_brand_title, embed_config_json, last_checked_at, last_error, created_at
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         `, [
           entry.id, entry.guildId, entry.platform, entry.creatorIdentifier, entry.creatorName,
           entry.targetChannelId, entry.pingRoleId, entry.customMessage, entry.alertTypes,
           entry.lastItemId, entry.isLive ? 1 : 0, entry.enabled ? 1 : 0,
-          entry.customEmbedColor, entry.customBrandTitle, entry.lastCheckedAt, entry.lastError, entry.createdAt
+          entry.customEmbedColor, entry.customBrandTitle, JSON.stringify(entry.embedConfig || {}),
+          entry.lastCheckedAt, entry.lastError, entry.createdAt
         ]);
       }
 
@@ -4161,13 +4180,13 @@ const db = {
             platform = ?, creator_identifier = ?, creator_name = ?, target_channel_id = ?,
             ping_role_id = ?, custom_message = ?, alert_types = ?, last_item_id = ?,
             is_live = ?, enabled = ?, custom_embed_color = ?, custom_brand_title = ?,
-            last_checked_at = ?, last_error = ?
+            embed_config_json = ?, last_checked_at = ?, last_error = ?
           WHERE id = ?
         `).run(
           merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
           merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
           merged.isLive ? 1 : 0, merged.enabled ? 1 : 0, merged.customEmbedColor, merged.customBrandTitle,
-          merged.lastCheckedAt, merged.lastError, merged.id
+          JSON.stringify(merged.embedConfig || {}), merged.lastCheckedAt, merged.lastError, merged.id
         );
       } else if (dbDriver === 'postgres' && pgPool) {
         await pgPool.query(`
@@ -4175,13 +4194,13 @@ const db = {
             platform = $1, creator_identifier = $2, creator_name = $3, target_channel_id = $4,
             ping_role_id = $5, custom_message = $6, alert_types = $7, last_item_id = $8,
             is_live = $9, enabled = $10, custom_embed_color = $11, custom_brand_title = $12,
-            last_checked_at = $13, last_error = $14
-          WHERE id = $15
+            embed_config_json = $13, last_checked_at = $14, last_error = $15
+          WHERE id = $16
         `, [
           merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
           merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
           merged.isLive, merged.enabled, merged.customEmbedColor, merged.customBrandTitle,
-          merged.lastCheckedAt, merged.lastError, merged.id
+          JSON.stringify(merged.embedConfig || {}), merged.lastCheckedAt, merged.lastError, merged.id
         ]);
       } else if (dbDriver === 'mysql' && mysqlPool) {
         await mysqlPool.query(`
@@ -4189,13 +4208,13 @@ const db = {
             platform = ?, creator_identifier = ?, creator_name = ?, target_channel_id = ?,
             ping_role_id = ?, custom_message = ?, alert_types = ?, last_item_id = ?,
             is_live = ?, enabled = ?, custom_embed_color = ?, custom_brand_title = ?,
-            last_checked_at = ?, last_error = ?
+            embed_config_json = ?, last_checked_at = ?, last_error = ?
           WHERE id = ?
         `, [
           merged.platform, merged.creatorIdentifier, merged.creatorName, merged.targetChannelId,
           merged.pingRoleId, merged.customMessage, merged.alertTypes, merged.lastItemId,
           merged.isLive ? 1 : 0, merged.enabled ? 1 : 0, merged.customEmbedColor, merged.customBrandTitle,
-          merged.lastCheckedAt, merged.lastError, merged.id
+          JSON.stringify(merged.embedConfig || {}), merged.lastCheckedAt, merged.lastError, merged.id
         ]);
       }
 

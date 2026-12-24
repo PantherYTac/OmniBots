@@ -183,12 +183,14 @@ function buildLogEmbed({
   const resolvedAuthor = (author && author.name)
     ? {
         name: String(author.name),
-        ...(isSafeHttpUrl(author.iconURL) ? { iconURL: author.iconURL } : {})
+        ...(isSafeHttpUrl(author.iconURL) ? { iconURL: author.iconURL } : {}),
+        ...(isSafeHttpUrl(author.url || tpl.authorUrl) ? { url: author.url || tpl.authorUrl } : {})
       }
     : (tpl.authorName
         ? {
             name: replaceTpl(tpl.authorName),
-            ...(isSafeHttpUrl(tpl.authorIconUrl) ? { iconURL: tpl.authorIconUrl } : {})
+            ...(isSafeHttpUrl(tpl.authorIconUrl) ? { iconURL: tpl.authorIconUrl } : {}),
+            ...(isSafeHttpUrl(tpl.authorUrl) ? { url: tpl.authorUrl } : {})
           }
         : undefined);
 
@@ -201,7 +203,7 @@ function buildLogEmbed({
       if (f && f.name && f.value !== undefined) {
         allFields.push({
           name: String(f.name),
-          value: String(f.value || '-'),
+          value: String(f.value || '—'),
           inline: Boolean(f.inline)
         });
       }
@@ -219,19 +221,21 @@ function buildLogEmbed({
     }
   }
 
-  const footerText = footer || (tpl.footerText ? replaceTpl(tpl.footerText) : `OmniBots • ${meta.category || 'Audit Logs'}`);
+  const footerText = footer || (tpl.footerText ? replaceTpl(tpl.footerText) : `${serverName} • Powered by OmniBots • ${eventKey}`);
 
   return createRichEmbed({
     guild,
     color: finalColor,
     author: resolvedAuthor,
     title: finalTitle,
+    url: isSafeHttpUrl(tpl.titleUrl || tpl.url) ? (tpl.titleUrl || tpl.url) : undefined,
     description: finalDesc,
     thumbnail: finalThumb,
     image: finalImage,
     fields: allFields,
     footerText,
     footerIconURL: isSafeHttpUrl(tpl.footerIconUrl) ? tpl.footerIconUrl : undefined,
+    timestamp: tpl.timestamp === false || tpl.timestamp === 'false' ? false : undefined,
     module: meta.category || 'Audit Logs',
     action: eventKey
   });

@@ -150,7 +150,7 @@
 
               <div class="flex items-center gap-2 flex-shrink-0">
                 <button type="button" class="edit-rr-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-panel='<%- JSON.stringify(panel).replace(/\x27/g, "&apos;") %>'>
-                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                   <span>Edit</span>
                 </button>
                 <button type="button" class="resend-rr-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-id="<%= panel.panelId %>" title="Re-send fresh message to Discord">
@@ -174,7 +174,7 @@
   <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
     <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
       <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
-        <i data-lucide="edit-3" class="w-4 h-4 text-[var(--accent)]"></i>
+        <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
         <span>Edit Role Menu Panel</span>
       </h3>
       <button type="button" id="close-edit-rr-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">

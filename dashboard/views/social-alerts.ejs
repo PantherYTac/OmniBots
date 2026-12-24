@@ -379,7 +379,7 @@
                         class="btn-secondary text-[11px] px-2.5 py-1.5 inline-flex items-center gap-1"
                         title="Edit Feed"
                       >
-                        <i data-lucide="edit-3" class="w-3 h-3"></i>
+                        <i data-lucide="pencil" class="w-3 h-3"></i>
                         <span>Edit</span>
                       </button>
 
@@ -426,10 +426,10 @@
 
 <!-- Edit Social Alert Modal -->
 <div id="edit-alert-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
-  <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+  <div class="surface-card w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 space-y-4">
     <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
       <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
-        <i data-lucide="edit-3" class="w-4 h-4 text-[var(--accent)]"></i>
+        <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
         <span>Edit Social Alert Feed</span>
       </h3>
       <button type="button" id="close-edit-alert-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
@@ -505,6 +505,14 @@
           <input type="text" id="edit-alert-brand" placeholder="<%= guild.name %> Alerts" class="input-field w-full text-xs" <%= !isPremium ? 'disabled' : '' %>>
         </div>
       </div>
+
+      <%- include('partials/inline-embed-editor', {
+        prefix: 'editSocialAlertEmbed',
+        namePrefix: 'editEmbedConfig',
+        heading: 'Embed Overrides (Optional — blank uses feed defaults)',
+        embed: {},
+        vars: ['{creator}', '{title}', '{url}', '{platform}']
+      }) %>
 
       <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
         <button type="button" id="cancel-edit-alert-btn" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
@@ -774,6 +782,9 @@
       const bEl = document.getElementById('edit-alert-brand');
       if (cEl) cEl.value = a.customEmbedColor || '';
       if (bEl) bEl.value = a.customBrandTitle || '';
+      if (window.ieLoadValues) {
+        window.ieLoadValues('editSocialAlertEmbed', a.embedConfig || {});
+      }
       document.getElementById('edit-alert-modal').classList.remove('hidden');
       if (typeof lucide !== 'undefined') lucide.createIcons();
     } catch (err) {
@@ -798,7 +809,8 @@
         creatorName: document.getElementById('edit-alert-creator-name').value.trim(),
         targetChannelId: document.getElementById('edit-alert-channel').value,
         pingRoleId: document.getElementById('edit-alert-ping-role').value,
-        customMessage: document.getElementById('edit-alert-message').value.trim()
+        customMessage: document.getElementById('edit-alert-message').value.trim(),
+        embedConfig: window.ieReadValues ? window.ieReadValues('editSocialAlertEmbed') : {}
       };
       const cEl = document.getElementById('edit-alert-color');
       const bEl = document.getElementById('edit-alert-brand');

@@ -24,15 +24,20 @@ const LIMITS = {
 };
 
 /**
- * Validate a URL for Discord embed fields.
+ * Validate a URL for Discord embed fields using strict URL parsing.
  * Only permits http://, https://, and optionally attachment:// URLs.
  */
 function sanitizeEmbedUrl(raw, { allowAttachment = true } = {}) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed;
+  if (!trimmed || /\s/.test(trimmed)) return null;
   if (allowAttachment && /^attachment:\/\/[^\s/]+$/i.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {}
   return null;
 }
 
@@ -100,6 +105,23 @@ function getGuildIconUrl(guild) {
 }
 
 /**
+ * Safely resolve banner URL for a Guild (1024px PNG).
+ */
+function getGuildBannerUrl(guild) {
+  if (!guild) return null;
+  try {
+    if (typeof guild.bannerURL === 'function') {
+      return sanitizeEmbedUrl(guild.bannerURL({ extension: 'png', size: 1024 }), { allowAttachment: false });
+    }
+    if (guild.bannerUrl) return sanitizeEmbedUrl(guild.bannerUrl, { allowAttachment: false });
+    if (guild.banner && guild.id) {
+      return `https://cdn.discordapp.com/banners/${guild.id}/${guild.banner}.png?size=1024`;
+    }
+  } catch {}
+  return null;
+}
+
+/**
  * Enforce Discord's 6,000 total character budget across all text slots.
  */
 function enforceTotalBudget({ authorName, title, description, fields, footerText }) {
@@ -147,8 +169,16 @@ function enforceTotalBudget({ authorName, title, description, fields, footerText
  * @param {Object} [options]
  * @returns {EmbedBuilder}
  */
-function createRichEmbed(options = {}) {
-  const opts = options && typeof options === 'object' ? options : {};
+function createRichEmbed(options = {}, extraContext = null) {
+  const opts = options && typeof options === 'object' ? { ...options } : {};
+  if (extraContext && typeof extraContext === 'object') {
+    if (!opts.guild && extraContext.guild) opts.guild = extraContext.guild;
+    if (!opts.client && extraContext.client) opts.client = extraContext.client;
+    if (!opts.user && extraContext.user) opts.user = extraContext.user;
+    if (!opts.ctx && extraContext.ctx) opts.ctx = extraContext.ctx;
+    if (!opts.guildSettings && extraContext.guildSettings) opts.guildSettings = extraContext.guildSettings;
+    if (opts.isPremium === undefined && extraContext.isPremium !== undefined) opts.isPremium = extraContext.isPremium;
+  }
   const brand = getBrandingConfig();
 
   // Resolve guild, user, actor & client context from explicit fields or Discord interaction/ctx
@@ -164,6 +194,7 @@ function createRichEmbed(options = {}) {
 
   const guildName = guild?.name ? String(guild.name).trim() : '';
   const guildIcon = getGuildIconUrl(guild);
+  const guildBanner = getGuildBannerUrl(guild);
   const botName = client?.user?.username ? String(client.user.username).trim() : brand.name;
   const botAvatar = getAvatarUrl(client?.user) || brand.iconUrl;
   const userAvatar = getAvatarUrl(user);
@@ -179,12 +210,15 @@ function createRichEmbed(options = {}) {
     brand.accentColor
   );
 
-  // 2. Dashboard / module link URL (http/https only for setURL)
-  const baseUrl = sanitizeEmbedUrl(brand.dashboardUrl, { allowAttachment: false }) || 'https://bot.aimsetu.com';
-  const defaultModuleUrl = guild?.id
+  // 2. Dashboard / module link URL (http/https only via strict URL parse; omit if invalid)
+  const baseUrl = sanitizeEmbedUrl(brand.dashboardUrl, { allowAttachment: false });
+  const defaultModuleUrl = baseUrl && guild?.id
     ? `${baseUrl.replace(/\/+$/, '')}/dashboard/${guild.id}`
     : baseUrl;
-  const finalUrl = sanitizeEmbedUrl(opts.url, { allowAttachment: false }) || defaultModuleUrl;
+  const explicitUrl = opts.url !== undefined ? opts.url : opts.titleUrl;
+  const finalUrl = explicitUrl === '' || explicitUrl === false
+    ? null
+    : (sanitizeEmbedUrl(explicitUrl, { allowAttachment: false }) || defaultModuleUrl);
 
   // 3. Author ({ name, iconURL, url })
   let authorObj;
@@ -289,14 +323,14 @@ function createRichEmbed(options = {}) {
         sanitizeEmbedUrl(opts.imageUrl, { allowAttachment: true }) ||
         sanitizeEmbedUrl(opts.bannerUrl, { allowAttachment: true }) ||
         sanitizeEmbedUrl(guildOverrides.banner, { allowAttachment: true }) ||
+        guildBanner ||
         sanitizeEmbedUrl(brand.bannerUrl, { allowAttachment: false })
       );
 
-  // 8. Footer ({ text, iconURL })
-  const defaultFooterParts = [brand.name];
-  if (guildName) defaultFooterParts.push(guildName);
-  else if (moduleName) defaultFooterParts.push(moduleName);
-  const defaultFooterText = defaultFooterParts.join(' • ');
+  // 8. Footer ({ text, iconURL }) — defaults to "<Server Name> • Powered by OmniBots" with bot avatar
+  const defaultFooterText = guildName
+    ? `${guildName} • Powered by ${brand.name}`
+    : `Powered by ${brand.name} • ${moduleName}`;
 
   let footerText;
   let footerIcon;
@@ -326,7 +360,7 @@ function createRichEmbed(options = {}) {
     footerText
   });
 
-  // 9. Construct discord.js v14 EmbedBuilder with every slot populated
+  // 9. Construct discord.js v14 EmbedBuilder with every valid slot populated
   const embed = new EmbedBuilder()
     .setColor(resolvedColorHex)
     .setAuthor({
@@ -335,15 +369,19 @@ function createRichEmbed(options = {}) {
       ...(authorObj.url ? { url: authorObj.url } : {})
     })
     .setTitle(titleText)
-    .setURL(finalUrl)
     .setDescription(budgeted.description || '—')
     .setFooter({
       text: footerText,
       ...(finalFooterIcon ? { iconURL: finalFooterIcon } : {})
-    })
-    .setTimestamp(opts.timestamp instanceof Date || typeof opts.timestamp === 'number' || typeof opts.timestamp === 'string'
+    });
+
+  if (finalUrl) embed.setURL(finalUrl);
+  if (opts.timestamp !== false) {
+    const rawTs = opts.timestamp instanceof Date || typeof opts.timestamp === 'number' || typeof opts.timestamp === 'string'
       ? new Date(opts.timestamp)
-      : new Date());
+      : new Date();
+    embed.setTimestamp(Number.isNaN(rawTs.getTime()) ? new Date() : rawTs);
+  }
 
   if (thumbUrl) embed.setThumbnail(thumbUrl);
   if (budgeted.fields.length > 0) embed.addFields(budgeted.fields);
@@ -379,6 +417,7 @@ module.exports = {
   createRichEmbed,
   ensureRichEmbed,
   sanitizeEmbedUrl,
+  getGuildBannerUrl,
   clampText,
   LIMITS
 };

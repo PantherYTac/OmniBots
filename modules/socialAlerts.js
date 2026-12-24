@@ -572,40 +572,66 @@ function buildSocialAlertPayload(alert, item, options = {}) {
   const meta = PLATFORM_META[alert.platform] || PLATFORM_META.youtube;
   const isPremium = Boolean(options.isPremium);
   const creator = item.author || alert.creatorName || alert.creatorIdentifier;
-  const embedColor = (isPremium && /^#[0-9A-Fa-f]{6}$/.test(alert.customEmbedColor || ''))
-    ? alert.customEmbedColor
+  const ec = alert.embedConfig && typeof alert.embedConfig === 'object' ? alert.embedConfig : {};
+  const interpolate = (val) => String(val || '')
+    .replace(/\{creator\}/gi, creator)
+    .replace(/\{title\}/gi, item.title || 'New Notification')
+    .replace(/\{url\}/gi, item.url || '')
+    .replace(/\{platform\}/gi, meta.name);
+
+  const customColorCandidate = alert.customEmbedColor || ec.color || '';
+  const embedColor = (isPremium && /^#[0-9A-Fa-f]{6}$/.test(customColorCandidate))
+    ? customColorCandidate
     : meta.color;
 
   const brandAuthor = (isPremium && alert.customBrandTitle)
     ? alert.customBrandTitle
-    : `${creator} • ${meta.name}`;
+    : (ec.authorName ? interpolate(ec.authorName) : `${creator} • ${meta.name}`);
 
   const content = formatPingAndMessage(alert, item);
 
   const { createRichEmbed } = require('../bot/utils/embedBuilder');
-  const fields = [
-    { name: 'Platform', value: meta.name, inline: true },
-    { name: 'Category', value: item.category || (item.isLive ? 'Live Stream' : 'New Post'), inline: true }
-  ];
+  const fields = Array.isArray(ec.fields) && ec.fields.some(f => f && f.name && f.value)
+    ? ec.fields.filter(f => f && f.name && f.value).slice(0, 24).map(f => ({
+        name: interpolate(f.name),
+        value: interpolate(f.value),
+        inline: Boolean(f.inline)
+      }))
+    : [
+        { name: 'Platform', value: meta.name, inline: true },
+        { name: 'Category', value: item.category || (item.isLive ? 'Live Stream' : 'New Post'), inline: true }
+      ];
   if (options.isTest) {
     fields.push({ name: 'Delivery Mode', value: 'Test Notification', inline: true });
   }
+
+  const embedTitle = ec.title ? interpolate(ec.title) : (item.title || 'New Notification');
+  const embedTitleUrl = ec.titleUrl || ec.url || (item.url && /^https?:\/\//i.test(item.url) ? item.url : undefined);
+  const embedDesc = ec.description
+    ? interpolate(ec.description)
+    : (item.summary ? item.summary.slice(0, 500) : `New update posted by **${creator}** on **${meta.name}**.`);
+  const embedThumb = ec.thumbnailUrl || (item.avatarUrl && /^https?:\/\//i.test(item.avatarUrl) ? item.avatarUrl : undefined);
+  const embedImage = ec.imageUrl || ec.bannerUrl || (item.thumbnailUrl && /^https?:\/\//i.test(item.thumbnailUrl) ? item.thumbnailUrl : undefined);
+  const embedFooter = options.isTest
+    ? 'OmniBots Social Alerts (Test)'
+    : (ec.footerText ? interpolate(ec.footerText) : `OmniBots • ${meta.name} Alerts`);
 
   const embed = createRichEmbed({
     color: embedColor,
     author: {
       name: brandAuthor,
-      ...(item.avatarUrl ? { iconURL: item.avatarUrl } : {}),
-      ...(item.url ? { url: item.url } : {})
+      ...(ec.authorIconUrl || item.avatarUrl ? { iconURL: ec.authorIconUrl || item.avatarUrl } : {}),
+      ...(ec.authorUrl || item.url ? { url: ec.authorUrl || item.url } : {})
     },
-    title: item.title || 'New Notification',
-    url: item.url && /^https?:\/\//i.test(item.url) ? item.url : undefined,
-    description: item.summary ? item.summary.slice(0, 500) : `New update posted by **${creator}** on **${meta.name}**.`,
-    thumbnail: item.avatarUrl && /^https?:\/\//i.test(item.avatarUrl) ? item.avatarUrl : undefined,
-    image: item.thumbnailUrl && /^https?:\/\//i.test(item.thumbnailUrl) ? item.thumbnailUrl : undefined,
+    title: embedTitle,
+    url: embedTitleUrl && /^https?:\/\//i.test(embedTitleUrl) ? embedTitleUrl : undefined,
+    description: embedDesc,
+    thumbnail: embedThumb,
+    image: embedImage,
     fields,
-    footerText: options.isTest ? 'OmniBots Social Alerts (Test)' : `OmniBots • ${meta.name} Alerts`,
-    timestamp: item.publishedAt ? new Date(item.publishedAt) : new Date(),
+    footerText: embedFooter,
+    footerIconURL: ec.footerIconUrl || undefined,
+    timestamp: ec.timestamp === false || ec.timestamp === 'false' ? false : (item.publishedAt ? new Date(item.publishedAt) : new Date()),
     module: 'Social Alerts',
     status: item.isLive ? 'Live' : 'Published',
     isPremium
