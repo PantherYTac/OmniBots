@@ -279,12 +279,17 @@ router.get('/:guildId/embeds', requireAdminAuth, canManageGuild, async (req, res
   const guildId = req.params.guildId;
   const settings = await db.guilds.get(guildId);
   const channels = await getGuildChannels(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const savedEmbeds = isPremium ? await db.savedEmbeds.list(guildId).catch(() => []) : [];
 
   res.render('embeds', {
     user: req.session.user,
     guild: req.guild,
     settings,
-    channels
+    channels,
+    savedEmbeds,
+    isPremium,
+    tab: 'embeds'
   });
 });
 

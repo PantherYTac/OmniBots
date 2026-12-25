@@ -12,8 +12,14 @@ module.exports = {
     .setDescription('View the official Privacy Policy and Discord Developer compliance guarantees'),
 
   async execute(interaction) {
-    const baseUrl = process.env.DASHBOARD_URL || (process.env.CALLBACK_URL || '').replace(/\/auth\/discord\/callback\/?$/, '') || 'http://localhost:3000';
-    const privacyUrl = `${baseUrl}/privacy`;
+    const baseUrl = String(
+      process.env.BASE_URL ||
+      process.env.DASHBOARD_URL ||
+      process.env.PUBLIC_URL ||
+      (process.env.CALLBACK_URL || '').replace(/\/auth\/discord\/callback\/?$/, '') ||
+      ''
+    ).trim().replace(/\/+$/, '');
+    const privacyUrl = baseUrl ? `${baseUrl}/privacy` : '';
 
     const embed = createRichEmbed({ title: '🛡️ Privacy Policy & Data Guarantees', color: '#5865F2', description: 'We take data protection and Discord Developer Policy compliance seriously. Here is a summary of how your information is handled:', footer: { text: 'Click the button below to view the full verification-ready policy.' }, fields: [{
           name: '🔒 Zero Data Selling',
@@ -36,17 +42,20 @@ module.exports = {
           inline: false
         }], module: "General" });
 
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setLabel('View Full Privacy Policy')
-        .setStyle(ButtonStyle.Link)
-        .setURL(privacyUrl)
-        .setEmoji('🔗')
-    );
+    const components = privacyUrl
+      ? [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setLabel('View Full Privacy Policy')
+              .setStyle(ButtonStyle.Link)
+              .setURL(privacyUrl)
+          )
+        ]
+      : [];
 
     return interaction.reply({
       embeds: [embed],
-      components: [row],
+      components,
       ephemeral: true
     });
   }

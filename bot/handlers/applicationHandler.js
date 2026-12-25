@@ -152,11 +152,39 @@ async function startApplication(interaction, formId) {
       });
     }
 
-    const baseUrl = (process.env.DASHBOARD_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const baseUrl = String(
+      process.env.BASE_URL ||
+      process.env.DASHBOARD_URL ||
+      process.env.PUBLIC_URL ||
+      process.env.APP_URL ||
+      ''
+    ).trim().replace(/\/+$/, '');
+
+    if (!baseUrl) {
+      const embed = createRichEmbed({
+        guild,
+        client: interaction.client,
+        title: form.web_theme_config?.headline || form.name,
+        color: form.web_theme_config?.accentColor || '#6366F1',
+        description: `Complete your application for **${form.name}** using our web portal.\n\nNo public dashboard \`BASE_URL\` is configured yet. Please ask a server administrator to set \`BASE_URL\` / \`DASHBOARD_URL\` or switch this form to Discord Input / DMs.`,
+        footer: { text: `${guild.name} • Web Application` },
+        module: 'Applications'
+      });
+      return interaction.reply({ embeds: [embed], ephemeral: true });
+    }
+
     const formUrl = `${baseUrl}/apply/${guild.id}/${form.id}`;
 
-    const embed = createRichEmbed({ title: form.web_theme_config?.headline || form.name, color: form.web_theme_config?.accentColor || '#6366F1', description: `Complete your application for **${form.name}** using our branded web portal.\n\n` +
-        'Sign in with Discord on the page to verify your identity automatically.', footer: { text: `${guild.name} • Web Application` }, module: "Applications" });
+    const embed = createRichEmbed({
+      guild,
+      client: interaction.client,
+      title: form.web_theme_config?.headline || form.name,
+      color: form.web_theme_config?.accentColor || '#6366F1',
+      description: `Complete your application for **${form.name}** using our branded web portal.\n\n` +
+        'Sign in with Discord on the page to verify your identity automatically.',
+      footer: { text: `${guild.name} • Web Application` },
+      module: 'Applications'
+    });
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()

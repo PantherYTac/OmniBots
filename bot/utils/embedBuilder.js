@@ -1,7 +1,6 @@
 /**
  * Centralized Discord Rich Embed Builder (/bot/utils/embedBuilder.js)
- * Single source of truth for EVERY Discord embed across OmniBots Free,
- * OmniBots Premium, and Aim Setu deployments.
+ * Single source of truth for EVERY Discord embed across OmniBots deployments.
  *
  * Guarantees every standard discord.js v14 EmbedBuilder slot is populated
  * safely within Discord's character and field limits:
@@ -222,7 +221,7 @@ function createRichEmbed(options = {}, extraContext = null) {
 
   // 3. Author ({ name, iconURL, url }) — defaults to server name or bot's own Discord username
   let authorObj;
-  const defaultAuthorName = guildName || botName || (brand.isAimSetu ? brand.name : moduleName);
+  const defaultAuthorName = guildName || botName || moduleName;
   if (opts.author && typeof opts.author === 'object') {
     authorObj = {
       name: clampText(opts.author.name, LIMITS.AUTHOR_NAME, defaultAuthorName),
@@ -320,7 +319,7 @@ function createRichEmbed(options = {}, extraContext = null) {
     process.env.BRAND_BANNER_URL || process.env.EMBED_BANNER_URL || '',
     { allowAttachment: false }
   );
-  const publicDashBanner = baseUrl && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|bot\.aimsetu\.com)(:|\/|$)/i.test(baseUrl)
+  const publicDashBanner = baseUrl && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(baseUrl)
     ? `${baseUrl.replace(/\/+$/, '')}/images/default-embed-banner.png`
     : null;
   const imageUrl = bannerExplicitlySuppressed

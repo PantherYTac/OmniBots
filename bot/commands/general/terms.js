@@ -12,8 +12,14 @@ module.exports = {
     .setDescription('View the official Terms of Service and user conduct rules'),
 
   async execute(interaction) {
-    const baseUrl = process.env.DASHBOARD_URL || (process.env.CALLBACK_URL || '').replace(/\/auth\/discord\/callback\/?$/, '') || 'http://localhost:3000';
-    const termsUrl = `${baseUrl}/terms`;
+    const baseUrl = String(
+      process.env.BASE_URL ||
+      process.env.DASHBOARD_URL ||
+      process.env.PUBLIC_URL ||
+      (process.env.CALLBACK_URL || '').replace(/\/auth\/discord\/callback\/?$/, '') ||
+      ''
+    ).trim().replace(/\/+$/, '');
+    const termsUrl = baseUrl ? `${baseUrl}/terms` : '';
 
     const embed = createRichEmbed({ title: '📜 Terms of Service & Usage Guidelines', color: '#5865F2', description: 'By inviting the bot or executing commands, you agree to these Terms and Discord Community Guidelines.', footer: { text: 'Click the button below to view the full verification-ready terms.' }, fields: [{
           name: '🎂 Age Requirement',
@@ -36,17 +42,20 @@ module.exports = {
           inline: false
         }], module: "General" });
 
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setLabel('View Full Terms of Service')
-        .setStyle(ButtonStyle.Link)
-        .setURL(termsUrl)
-        .setEmoji('🔗')
-    );
+    const components = termsUrl
+      ? [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setLabel('View Full Terms of Service')
+              .setStyle(ButtonStyle.Link)
+              .setURL(termsUrl)
+          )
+        ]
+      : [];
 
     return interaction.reply({
       embeds: [embed],
-      components: [row],
+      components,
       ephemeral: true
     });
   }

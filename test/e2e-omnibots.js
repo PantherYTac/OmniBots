@@ -1443,7 +1443,7 @@ async function runTests() {
         description: 'Hello {user.tag} in {server.name} (#{member.count})',
         color: '#6366F1',
         footer: 'Test Footer',
-        buttons: [{ label: 'Docs', url: 'https://bot.aimsetu.com' }]
+        buttons: [{ label: 'Docs', url: 'https://example.com/docs' }]
       },
       dmBlockedCount: 0
     },
@@ -2085,21 +2085,39 @@ async function runTests() {
   assert(clamped.author.name.length <= LIMITS.AUTHOR_NAME);
   assert(clamped.footer.text.length <= LIMITS.FOOTER_TEXT);
   assert(clamped.fields.length <= LIMITS.FIELDS_MAX);
-  assert(/^https?:\/\//.test(clamped.url), 'Invalid url must fall back');
+  // Custom BASE_URL & zero third-party fallback check (clear any DASHBOARD_URL set by earlier test suites)
+  const prevBaseUrl = process.env.BASE_URL;
+  const prevDashUrl = process.env.DASHBOARD_URL;
+  delete process.env.BASE_URL;
+  delete process.env.DASHBOARD_URL;
+
+  const clampedNoBase = createRichEmbed({
+    title: 'T'.repeat(300),
+    authorName: 'A'.repeat(300),
+    description: 'D'.repeat(4200),
+    footerText: 'F'.repeat(2100),
+    url: 'javascript:alert(1)',
+    thumbnailUrl: '/relative/path.png',
+    fields: Array.from({ length: 30 }, (_, i) => ({ name: `N${i}`, value: `V${i}`.repeat(400) }))
+  }).toJSON();
+  assert.strictEqual(clampedNoBase.url, undefined, 'Invalid url without configured BASE_URL must be omitted');
   assert(/^https?:\/\//.test(clamped.thumbnail.url), 'Relative thumbnail must fall back');
   assert.strictEqual(clamped.image, undefined, 'Empty image without guild/env banner must be omitted');
   let totalChars = clamped.title.length + clamped.author.name.length + clamped.description.length + clamped.footer.text.length;
   for (const f of clamped.fields) totalChars += f.name.length + f.value.length;
   assert(totalChars <= LIMITS.TOTAL_CHARS, `Total embed chars exceeded 6000: ${totalChars}`);
 
-  // Aim Setu preset & Premium guild override check
-  const prevPreset = process.env.BRAND_PRESET;
-  process.env.BRAND_PRESET = 'aimsetu';
-  const aimEmbed = createRichEmbed({ module: 'Music' }).toJSON();
-  assert.strictEqual(aimEmbed.author.name, 'Aim Setu');
-  assert(aimEmbed.url.startsWith('https://bot.aimsetu.com'));
-  if (prevPreset === undefined) delete process.env.BRAND_PRESET;
-  else process.env.BRAND_PRESET = prevPreset;
+  const cleanDefaultEmbed = createRichEmbed({ module: 'Music' }).toJSON();
+  assert(!/aimsetu/i.test(JSON.stringify(cleanDefaultEmbed)), 'Default embed must NEVER reference aimsetu');
+  assert.strictEqual(cleanDefaultEmbed.url, undefined, 'Default embed must omit url when BASE_URL is unset');
+
+  process.env.BASE_URL = 'https://panel.example.com';
+  const customBaseEmbed = createRichEmbed({ module: 'Music' }).toJSON();
+  assert(customBaseEmbed.url === 'https://panel.example.com/' || customBaseEmbed.url === 'https://panel.example.com');
+  if (prevBaseUrl === undefined) delete process.env.BASE_URL;
+  else process.env.BASE_URL = prevBaseUrl;
+  if (prevDashUrl === undefined) delete process.env.DASHBOARD_URL;
+  else process.env.DASHBOARD_URL = prevDashUrl;
 
   const premOverride = createRichEmbed({
     isPremium: true,
@@ -2128,8 +2146,8 @@ async function runTests() {
 
   const richDefaults = botEmbedMod.createRichEmbed({
     title: 'Slots Parity',
-    titleUrl: 'https://bot.aimsetu.com/docs',
-    authorUrl: 'https://bot.aimsetu.com/author',
+    titleUrl: 'https://panel.example.com/docs',
+    authorUrl: 'https://panel.example.com/author',
     description: 'Testing guild banner & clean server-only footer.',
     fields: [{ name: 'Empty', value: '', inline: true }],
     module: 'Verification'
@@ -2147,8 +2165,8 @@ async function runTests() {
       }
     }
   }).toJSON();
-  assert.strictEqual(richDefaults.author.url, 'https://bot.aimsetu.com/author');
-  assert.strictEqual(richDefaults.url, 'https://bot.aimsetu.com/docs');
+  assert.strictEqual(richDefaults.author.url, 'https://panel.example.com/author');
+  assert.strictEqual(richDefaults.url, 'https://panel.example.com/docs');
   assert.strictEqual(richDefaults.image.url, 'https://cdn.discordapp.com/banners/123/banner.png', 'Default banner must prefer guild.bannerURL()');
   assert.strictEqual(richDefaults.footer.text, 'Alpha Server', `Unexpected footer: ${richDefaults.footer.text}`);
   assert.strictEqual(richDefaults.footer.icon_url, 'https://cdn.discordapp.com/icons/123/icon.png');

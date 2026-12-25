@@ -733,6 +733,19 @@ async function ensureSqlSchema(driver, conn) {
         updated_at INTEGER DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_autoroles_guild ON guild_autoroles (guild_id);
+
+      CREATE TABLE IF NOT EXISTS saved_embeds (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        embed_json TEXT NOT NULL,
+        last_channel_id TEXT DEFAULT '',
+        last_message_id TEXT DEFAULT '',
+        created_by TEXT DEFAULT '',
+        created_at INTEGER DEFAULT 0,
+        updated_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_saved_embeds_guild ON saved_embeds (guild_id);
     `);
     // Safe additive column migrations for existing SQLite databases
     try {
@@ -931,6 +944,19 @@ async function ensureSqlSchema(driver, conn) {
       );
       CREATE INDEX IF NOT EXISTS idx_autoroles_guild ON guild_autoroles (guild_id);
 
+      CREATE TABLE IF NOT EXISTS saved_embeds (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        name VARCHAR(128) NOT NULL,
+        embed_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        last_channel_id VARCHAR(64) DEFAULT '',
+        last_message_id VARCHAR(64) DEFAULT '',
+        created_by VARCHAR(128) DEFAULT '',
+        created_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_saved_embeds_guild ON saved_embeds (guild_id);
+
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -1095,6 +1121,18 @@ async function ensureSqlSchema(driver, conn) {
         created_at BIGINT DEFAULT 0,
         updated_at BIGINT DEFAULT 0,
         INDEX idx_autoroles_guild (guild_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS saved_embeds (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        name VARCHAR(128) NOT NULL,
+        embed_json LONGTEXT NOT NULL,
+        last_channel_id VARCHAR(64) DEFAULT '',
+        last_message_id VARCHAR(64) DEFAULT '',
+        created_by VARCHAR(128) DEFAULT '',
+        created_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0,
+        INDEX idx_saved_embeds_guild (guild_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -1649,6 +1687,42 @@ async function initDatabase(overrideUrl = null) {
   return initPromise;
 }
 
+// Sanitize any legacy third-party Aim Setu links from saved welcome/farewell configs on read/write
+function sanitizeLegacyGreetingSection(section) {
+  if (!section || typeof section !== 'object') return { section, changed: false };
+  let changed = false;
+  const cleanStr = (val) => {
+    if (typeof val !== 'string' || !/aim\s*setu|aimsetu\.com/i.test(val)) return val;
+    changed = true;
+    return val
+      .replace(/https?:\/\/(?:[a-z0-9-]+\.)*aimsetu\.com[^\s)"]*/gi, '')
+      .replace(/aim\s*setu/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  };
+  const next = { ...section };
+  if (typeof next.message === 'string') next.message = cleanStr(next.message);
+  if (typeof next.dmText === 'string') next.dmText = cleanStr(next.dmText);
+  if (next.embed && typeof next.embed === 'object') {
+    next.embed = { ...next.embed };
+    for (const k of ['title', 'titleUrl', 'url', 'description', 'authorName', 'authorUrl', 'authorIconUrl', 'thumbnailUrl', 'imageUrl', 'bannerUrl', 'footerText', 'footer', 'footerIconUrl']) {
+      if (typeof next.embed[k] === 'string') next.embed[k] = cleanStr(next.embed[k]);
+    }
+  }
+  if (next.dmEmbed && typeof next.dmEmbed === 'object') {
+    next.dmEmbed = { ...next.dmEmbed };
+    for (const k of ['title', 'description', 'footer', 'url', 'thumbnailUrl', 'imageUrl']) {
+      if (typeof next.dmEmbed[k] === 'string') next.dmEmbed[k] = cleanStr(next.dmEmbed[k]);
+    }
+    if (Array.isArray(next.dmEmbed.buttons)) {
+      const before = next.dmEmbed.buttons.length;
+      next.dmEmbed.buttons = next.dmEmbed.buttons.filter(b => b && !/aimsetu\.com/i.test(String(b.url || '')));
+      if (next.dmEmbed.buttons.length !== before) changed = true;
+    }
+  }
+  return { section: next, changed };
+}
+
 /**
  * Database API Object
  */
@@ -1675,22 +1749,28 @@ const db = {
       const def = createDefaultGuildSettings(guildId);
       const cached = await colGet('guildSettings', guildId, 'guildSettings');
       if (cached) {
-        return {
+        const wClean = sanitizeLegacyGreetingSection(cached.welcome || {});
+        const fClean = sanitizeLegacyGreetingSection(cached.farewell || {});
+        const merged = {
           ...def,
           ...cached,
           modules: { ...def.modules, ...(cached.modules || {}) },
           welcome: {
             ...def.welcome,
-            ...(cached.welcome || {}),
-            dmEmbed: { ...def.welcome.dmEmbed, ...(cached.welcome?.dmEmbed || {}) }
+            ...wClean.section,
+            dmEmbed: { ...def.welcome.dmEmbed, ...(wClean.section?.dmEmbed || {}) }
           },
           farewell: {
             ...def.farewell,
-            ...(cached.farewell || {}),
-            dmEmbed: { ...def.farewell.dmEmbed, ...(cached.farewell?.dmEmbed || {}) }
+            ...fClean.section,
+            dmEmbed: { ...def.farewell.dmEmbed, ...(fClean.section?.dmEmbed || {}) }
           },
-          dm_blocked_count: cached.dm_blocked_count ?? ((cached.welcome?.dmBlockedCount || 0) + (cached.farewell?.dmBlockedCount || 0))
+          dm_blocked_count: cached.dm_blocked_count ?? ((wClean.section?.dmBlockedCount || 0) + (fClean.section?.dmBlockedCount || 0))
         };
+        if (wClean.changed || fClean.changed) {
+          await colSet('guildSettings', guildId, merged, 'guildSettings').catch(() => {});
+        }
+        return merged;
       }
       await this.set(guildId, def);
       return def;
@@ -1698,12 +1778,14 @@ const db = {
 
     async set(guildId, data) {
       const def = createDefaultGuildSettings(guildId);
+      const wClean = sanitizeLegacyGreetingSection(data.welcome || {});
+      const fClean = sanitizeLegacyGreetingSection(data.farewell || {});
       const merged = {
         ...def,
         ...data,
         guildId,
-        welcome: { ...def.welcome, ...(data.welcome || {}) },
-        farewell: { ...def.farewell, ...(data.farewell || {}) }
+        welcome: { ...def.welcome, ...wClean.section },
+        farewell: { ...def.farewell, ...fClean.section }
       };
       return colSet('guildSettings', guildId, merged, 'guildSettings');
     },
@@ -4369,6 +4451,158 @@ const db = {
         memoryStore.autoroles = memoryStore.autoroles.filter(r => String(r.id) !== String(id));
       }
       if (dbDriver === 'local') saveLocalStore();
+      return true;
+    }
+  },
+
+  // 29. Saved Embeds Library (Premium Only — saved_embeds across SQLite, PostgreSQL & MySQL)
+  savedEmbeds: {
+    _normalize(row) {
+      if (!row) return null;
+      let embedObj = row.embed_json ?? row.embedJson ?? row.embed ?? {};
+      if (typeof embedObj === 'string') {
+        try { embedObj = JSON.parse(embedObj); } catch { embedObj = {}; }
+      }
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        name: String(row.name || 'Untitled Embed').trim().slice(0, 120),
+        embed: (embedObj && typeof embedObj === 'object') ? embedObj : {},
+        lastChannelId: String(row.last_channel_id ?? row.lastChannelId ?? ''),
+        lastMessageId: String(row.last_message_id ?? row.lastMessageId ?? ''),
+        createdBy: String(row.created_by ?? row.createdBy ?? ''),
+        createdAt: Number(row.created_at ?? row.createdAt ?? Date.now()),
+        updatedAt: Number(row.updated_at ?? row.updatedAt ?? Date.now())
+      };
+    },
+
+    async list(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      let rows = [];
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          rows = sqliteDb.prepare('SELECT * FROM saved_embeds WHERE guild_id = ? ORDER BY updated_at DESC').all(gid);
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const res = await pgPool.query('SELECT * FROM saved_embeds WHERE guild_id = $1 ORDER BY updated_at DESC', [gid]);
+          rows = res.rows || [];
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [res] = await mysqlPool.query('SELECT * FROM saved_embeds WHERE guild_id = ? ORDER BY updated_at DESC', [gid]);
+          rows = res || [];
+        } else {
+          rows = (memoryStore.savedEmbeds || []).filter(r => String(r.guild_id || r.guildId) === gid);
+        }
+      } catch (err) {
+        logger.error(`savedEmbeds.list failed (${err.message})`, err, 'DATABASE');
+        if (dbDriver !== 'local') throw err;
+        rows = (memoryStore.savedEmbeds || []).filter(r => String(r.guild_id || r.guildId) === gid);
+      }
+      return rows.map(r => this._normalize(r)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    },
+
+    async get(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const sid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        return this._normalize(sqliteDb.prepare('SELECT * FROM saved_embeds WHERE id = ?').get(sid));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const res = await pgPool.query('SELECT * FROM saved_embeds WHERE id = $1', [sid]);
+        return this._normalize(res.rows[0] || null);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [res] = await mysqlPool.query('SELECT * FROM saved_embeds WHERE id = ?', [sid]);
+        return this._normalize((res && res[0]) || null);
+      }
+      return this._normalize((memoryStore.savedEmbeds || []).find(r => String(r.id) === sid) || null);
+    },
+
+    async create(record) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const now = Date.now();
+      const id = record.id || `semb_${now}_${Math.random().toString(36).slice(2, 7)}`;
+      const entry = this._normalize({
+        ...record,
+        id,
+        embed_json: record.embed || record.embed_json || {},
+        createdAt: record.createdAt || now,
+        updatedAt: now
+      });
+      const jsonStr = JSON.stringify(entry.embed);
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO saved_embeds (id, guild_id, name, embed_json, last_channel_id, last_message_id, created_by, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(entry.id, entry.guildId, entry.name, jsonStr, entry.lastChannelId, entry.lastMessageId, entry.createdBy, entry.createdAt, entry.updatedAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO saved_embeds (id, guild_id, name, embed_json, last_channel_id, last_message_id, created_by, created_at, updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        `, [entry.id, entry.guildId, entry.name, entry.embed, entry.lastChannelId, entry.lastMessageId, entry.createdBy, entry.createdAt, entry.updatedAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO saved_embeds (id, guild_id, name, embed_json, last_channel_id, last_message_id, created_by, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?)
+        `, [entry.id, entry.guildId, entry.name, jsonStr, entry.lastChannelId, entry.lastMessageId, entry.createdBy, entry.createdAt, entry.updatedAt]);
+      } else {
+        if (!memoryStore.savedEmbeds) memoryStore.savedEmbeds = [];
+        memoryStore.savedEmbeds = [entry, ...memoryStore.savedEmbeds.filter(r => String(r.id) !== entry.id)];
+        saveLocalStore();
+      }
+      return entry;
+    },
+
+    async update(id, partial) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const current = await this.get(id);
+      if (!current) return null;
+      const merged = this._normalize({
+        ...current,
+        ...partial,
+        id: current.id,
+        guildId: current.guildId,
+        embed_json: partial.embed !== undefined ? partial.embed : (partial.embed_json !== undefined ? partial.embed_json : current.embed),
+        updatedAt: Date.now()
+      });
+      const jsonStr = JSON.stringify(merged.embed);
+
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          UPDATE saved_embeds SET name = ?, embed_json = ?, last_channel_id = ?, last_message_id = ?, updated_at = ?
+          WHERE id = ?
+        `).run(merged.name, jsonStr, merged.lastChannelId, merged.lastMessageId, merged.updatedAt, merged.id);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          UPDATE saved_embeds SET name = $1, embed_json = $2, last_channel_id = $3, last_message_id = $4, updated_at = $5
+          WHERE id = $6
+        `, [merged.name, merged.embed, merged.lastChannelId, merged.lastMessageId, merged.updatedAt, merged.id]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          UPDATE saved_embeds SET name = ?, embed_json = ?, last_channel_id = ?, last_message_id = ?, updated_at = ?
+          WHERE id = ?
+        `, [merged.name, jsonStr, merged.lastChannelId, merged.lastMessageId, merged.updatedAt, merged.id]);
+      } else {
+        if (!memoryStore.savedEmbeds) memoryStore.savedEmbeds = [];
+        const idx = memoryStore.savedEmbeds.findIndex(r => String(r.id) === merged.id);
+        if (idx >= 0) memoryStore.savedEmbeds[idx] = merged;
+        else memoryStore.savedEmbeds.unshift(merged);
+        saveLocalStore();
+      }
+      return merged;
+    },
+
+    async delete(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const sid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('DELETE FROM saved_embeds WHERE id = ?').run(sid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('DELETE FROM saved_embeds WHERE id = $1', [sid]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('DELETE FROM saved_embeds WHERE id = ?', [sid]);
+      } else if (memoryStore.savedEmbeds) {
+        memoryStore.savedEmbeds = memoryStore.savedEmbeds.filter(r => String(r.id) !== sid);
+        saveLocalStore();
+      }
       return true;
     }
   }

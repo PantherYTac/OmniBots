@@ -1,13 +1,9 @@
 /**
  * Centralized Branding & Embed Defaults (/config/branding.js)
- * Backed by environment variables and shared across OmniBots Free,
- * OmniBots Premium (with per-guild dashboard/DB overrides), and Aim Setu.
+ * Backed strictly by instance environment variables (zero hardcoded third-party domains).
  */
 
-const AIM_SETU_DEFAULT_URL = 'https://bot.aimsetu.com';
 const DEFAULT_AVATAR_URL = 'https://cdn.discordapp.com/embed/avatars/0.png';
-const DEFAULT_OMNIBOTS_BANNER_URL = 'https://bot.aimsetu.com/images/omnibots-banner.png';
-const DEFAULT_AIMSETU_BANNER_URL = 'https://bot.aimsetu.com/images/aimsetu-banner.png';
 
 function isValidHttpUrl(value) {
   if (typeof value !== 'string') return false;
@@ -15,7 +11,7 @@ function isValidHttpUrl(value) {
   return /^https?:\/\/\S+$/i.test(trimmed);
 }
 
-function pickValidUrl(candidates, fallback) {
+function pickValidUrl(candidates, fallback = null) {
   for (const c of candidates) {
     if (isValidHttpUrl(c)) return c.trim();
   }
@@ -37,28 +33,26 @@ function normalizeHex(input, fallback = '#6366F1') {
 }
 
 /**
- * Resolve current brand configuration from environment variables.
- * Set BRAND_PRESET=aimsetu to default branding and URLs directly to Aim Setu.
+ * Resolve current brand & instance base URL from environment variables.
+ * Never falls back to any hardcoded external domain.
  */
 function getBrandingConfig() {
-  const preset = String(process.env.BRAND_PRESET || '').trim().toLowerCase();
-  const isAimSetu = preset === 'aimsetu';
   const isPremium = String(process.env.OMNIBOTS_PREMIUM || '').trim().toLowerCase() === 'true';
 
   const name = String(
     process.env.BRAND_NAME ||
     process.env.APP_NAME ||
-    (isAimSetu ? 'Aim Setu' : (isPremium ? 'OmniBots Premium' : 'OmniBots'))
+    (isPremium ? 'OmniBots Premium' : 'OmniBots')
   ).trim() || 'OmniBots';
 
-  const dashboardUrl = pickValidUrl(
+  const baseUrl = pickValidUrl(
     [
-      isAimSetu ? (process.env.AIM_SETU_URL || AIM_SETU_DEFAULT_URL) : null,
+      process.env.BASE_URL,
       process.env.DASHBOARD_URL,
       process.env.PUBLIC_URL,
       process.env.APP_URL
     ],
-    AIM_SETU_DEFAULT_URL
+    null
   );
 
   const iconUrl = pickValidUrl(
@@ -79,20 +73,19 @@ function getBrandingConfig() {
   );
 
   const isPublicDashboardHost =
-    dashboardUrl &&
-    !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(dashboardUrl);
+    baseUrl &&
+    !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(baseUrl);
   const localHostedBanner = isPublicDashboardHost
-    ? `${dashboardUrl.replace(/\/+$/, '')}/images/default-embed-banner.png`
+    ? `${baseUrl.replace(/\/+$/, '')}/images/default-embed-banner.png`
     : null;
 
   const bannerUrl = pickValidUrl(
     [
       process.env.BRAND_BANNER_URL,
       process.env.EMBED_BANNER_URL,
-      localHostedBanner,
-      isAimSetu ? DEFAULT_AIMSETU_BANNER_URL : DEFAULT_OMNIBOTS_BANNER_URL
+      localHostedBanner
     ],
-    DEFAULT_OMNIBOTS_BANNER_URL
+    null
   );
 
   const footerIconUrl = pickValidUrl(
@@ -108,15 +101,15 @@ function getBrandingConfig() {
     '#6366F1'
   );
 
-  const hostLabel = dashboardUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  const footerText = String(process.env.BRAND_FOOTER_TEXT || `${name} • ${hostLabel}`).trim();
+  const hostLabel = baseUrl ? baseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : '';
+  const footerText = String(process.env.BRAND_FOOTER_TEXT || (hostLabel ? `${name} • ${hostLabel}` : name)).trim();
 
   return {
-    preset: isAimSetu ? 'aimsetu' : (isPremium ? 'omnibots-premium' : 'omnibots'),
-    isAimSetu,
+    preset: isPremium ? 'omnibots-premium' : 'omnibots',
     isPremium,
     name,
-    dashboardUrl,
+    baseUrl,
+    dashboardUrl: baseUrl,
     accentColor,
     colors: {
       brand: accentColor,
@@ -130,8 +123,7 @@ function getBrandingConfig() {
     thumbnailUrl,
     bannerUrl,
     footerText,
-    footerIconUrl,
-    aimSetuUrl: AIM_SETU_DEFAULT_URL
+    footerIconUrl
   };
 }
 
@@ -153,10 +145,7 @@ function extractPremiumOverrides(guildSettings = null, { isPremium = false } = {
 }
 
 module.exports = {
-  AIM_SETU_DEFAULT_URL,
   DEFAULT_AVATAR_URL,
-  DEFAULT_OMNIBOTS_BANNER_URL,
-  DEFAULT_AIMSETU_BANNER_URL,
   isValidHttpUrl,
   normalizeHex,
   getBrandingConfig,

@@ -97,10 +97,24 @@
           <input type="hidden" id="embed_fields_json" name="fieldsJson" value="[]">
         </div>
 
-        <button type="submit" class="w-full btn-primary py-2 text-xs">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i>
-          <span>Publish Embed to Channel</span>
-        </button>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <button type="submit" class="flex-1 btn-primary py-2 text-xs">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            <span>Publish Embed to Channel</span>
+          </button>
+          <% if (typeof isPremium !== 'undefined' && isPremium) { %>
+            <button type="button" id="save-to-library-btn" class="btn-secondary py-2 px-3.5 text-xs">
+              <i data-lucide="bookmark-plus" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+              <span>Save Embed</span>
+            </button>
+          <% } else { %>
+            <a href="/premium" class="btn-secondary py-2 px-3.5 text-xs inline-flex items-center justify-center gap-1.5" title="Upgrade to Premium to save reusable embeds">
+              <i data-lucide="lock" class="w-3.5 h-3.5 text-[var(--accent)]"></i>
+              <span>Save Embed</span>
+              <span class="badge-pro text-[9px] py-0 px-1.5 font-mono">Premium</span>
+            </a>
+          <% } %>
+        </div>
       </form>
 
       <div class="surface-card p-5 flex flex-col space-y-4">
@@ -148,7 +162,7 @@
 
     <!-- Saved & Sent Custom Embeds -->
     <%
-      const savedEmbeds = Array.isArray(settings?.customEmbeds) ? settings.customEmbeds : [];
+      const sentCustomEmbeds = Array.isArray(settings?.customEmbeds) ? settings.customEmbeds : [];
       const emChMap = new Map((channels || []).map(c => [c.id, c.name]));
     %>
     <section class="surface-card overflow-hidden">
@@ -157,14 +171,14 @@
           <h2 class="text-sm font-semibold text-[var(--text-primary)]">Sent Custom Embeds</h2>
           <p class="text-xs text-[var(--text-muted)] mt-0.5">Edit any previously sent embed message and update it live in Discord, or re-send if deleted.</p>
         </div>
-        <span class="badge font-mono tabular-nums"><%= savedEmbeds.length %> Total</span>
+        <span class="badge font-mono tabular-nums"><%= sentCustomEmbeds.length %> Total</span>
       </div>
 
-      <% if (savedEmbeds.length === 0) { %>
+      <% if (sentCustomEmbeds.length === 0) { %>
         <div class="p-8 text-center text-xs text-[var(--text-muted)]">No sent embeds recorded yet. Send an embed above to manage and edit it here.</div>
       <% } else { %>
         <div class="divide-y divide-[var(--border-subtle)]">
-          <% savedEmbeds.forEach(em => { %>
+          <% sentCustomEmbeds.forEach(em => { %>
             <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[var(--bg-elevated)]/40">
               <div class="space-y-1 min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
@@ -184,6 +198,90 @@
                   <span>Re-send</span>
                 </button>
                 <button type="button" class="del-em-btn btn-secondary p-1.5 hover:text-[#EF4444]" data-id="<%= em.id %>" title="Delete">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          <% }); %>
+        </div>
+      <% } %>
+    </section>
+
+    <!-- Saved Embeds Library Section -->
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Saved Embeds Library</h2>
+            <% if (typeof isPremium !== 'undefined' && isPremium) { %>
+              <span class="badge badge-success font-mono text-[10px]">Unlocked</span>
+            <% } else { %>
+              <span class="badge-pro font-mono text-[10px]">Premium</span>
+            <% } %>
+          </div>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Save reusable embed templates in your database and load, edit, or publish them to any channel anytime.</p>
+        </div>
+        <% if (typeof isPremium === 'undefined' || !isPremium) { %>
+          <a href="/premium" class="btn-primary text-xs px-3 py-1.5 flex-shrink-0">
+            <i data-lucide="crown" class="w-3.5 h-3.5"></i>
+            <span>Upgrade to Premium</span>
+          </a>
+        <% } else { %>
+          <span class="badge font-mono tabular-nums"><%= (typeof savedEmbeds !== 'undefined' ? savedEmbeds.length : 0) %> Saved</span>
+        <% } %>
+      </div>
+
+      <% if (typeof isPremium === 'undefined' || !isPremium) { %>
+        <div class="p-8 text-center space-y-2">
+          <i data-lucide="lock" class="w-6 h-6 text-[var(--text-muted)] mx-auto"></i>
+          <div class="text-xs font-medium text-[var(--text-primary)]">Saved Embeds Library is a Premium feature</div>
+          <p class="text-[11px] text-[var(--text-muted)] max-w-md mx-auto">Upgrade to OmniBots Premium to save unlimited embed templates, reuse them across channels, and update published messages in place.</p>
+          <a href="/premium" class="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:underline pt-1">
+            <span>Compare Normal vs. Premium</span>
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+      <% } else if (typeof savedEmbeds === 'undefined' || savedEmbeds.length === 0) { %>
+        <div class="p-8 text-center text-xs text-[var(--text-muted)]">No saved embed templates yet. Compose an embed above and click <strong>Save Embed</strong>.</div>
+      <% } else { %>
+        <div class="divide-y divide-[var(--border-subtle)]">
+          <% savedEmbeds.forEach(item => { %>
+            <div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: <%= item.embed?.color || '#6366F1' %>;"></span>
+                  <span class="text-xs font-semibold text-[var(--text-primary)] truncate"><%= item.name %></span>
+                  <% if (item.lastMessageId) { %>
+                    <span class="badge font-mono text-[9px]">Published</span>
+                  <% } %>
+                </div>
+                <div class="text-[11px] text-[var(--text-muted)] truncate"><%= item.embed?.title || 'Untitled' %> &middot; Updated <%= new Date(item.updatedAt).toLocaleString() %></div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 flex-shrink-0">
+                <select id="saved-em-ch-<%= item.id %>" class="px-2 py-1.5 text-[11px] max-w-[160px]">
+                  <% channels.forEach(ch => { %>
+                    <option value="<%= ch.id %>" <%= item.lastChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+                  <% }); %>
+                </select>
+                <% if (item.lastMessageId) { %>
+                  <label class="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] cursor-pointer select-none">
+                    <input type="checkbox" id="saved-em-eip-<%= item.id %>" checked class="accent-[var(--accent)]">
+                    <span>Edit in place</span>
+                  </label>
+                <% } %>
+                <button type="button" data-id="<%= item.id %>" class="saved-em-pub-btn btn-primary text-[11px] py-1 px-2.5">
+                  <i data-lucide="send" class="w-3 h-3"></i>
+                  <span>Publish</span>
+                </button>
+                <button type="button" data-saved='<%- JSON.stringify(item).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>' class="saved-em-load-btn btn-secondary text-[11px] py-1 px-2.5">
+                  <i data-lucide="download" class="w-3 h-3"></i>
+                  <span>Load</span>
+                </button>
+                <button type="button" data-saved='<%- JSON.stringify(item).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>' title="Edit template" class="saved-em-edit-btn btn-secondary p-1.5">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-id="<%= item.id %>" title="Delete template" class="saved-em-del-btn btn-secondary p-1.5 hover:text-[#EF4444]">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
@@ -385,5 +483,154 @@
     });
   });
 </script>
+<script>
+  const savedEmbedsGuildId = '<%= guild.id %>';
+  const savedEmbedsIsPrem = <%= (typeof isPremium !== 'undefined' && isPremium) ? 'true' : 'false' %>;
+
+  function readComposerEmbed() {
+    let fields = [];
+    try { fields = JSON.parse(document.getElementById('embed_fields_json')?.value || '[]'); } catch {}
+    return {
+      authorName: document.getElementById('embed_author_name')?.value.trim() || '',
+      authorIconUrl: document.getElementById('embed_author_icon')?.value.trim() || '',
+      authorUrl: document.getElementById('embed_author_url')?.value.trim() || '',
+      title: document.getElementById('embed_title')?.value.trim() || '',
+      titleUrl: document.getElementById('embed_title_url')?.value.trim() || '',
+      color: document.getElementById('embed_color')?.value || '#6366F1',
+      description: document.getElementById('embed_description')?.value || '',
+      thumbnailUrl: document.getElementById('embed_thumbnail')?.value.trim() || '',
+      imageUrl: document.getElementById('embed_image')?.value.trim() || '',
+      footerText: document.getElementById('embed_footer')?.value.trim() || '',
+      footerIconUrl: document.getElementById('embed_footer_icon')?.value.trim() || '',
+      timestamp: Boolean(document.getElementById('embed_timestamp')?.checked),
+      fields: Array.isArray(fields) ? fields : []
+    };
+  }
+
+  function loadEmbedIntoComposer(em) {
+    if (!em) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v || ''; el.dispatchEvent(new Event('input')); } };
+    set('embed_author_name', em.authorName);
+    set('embed_author_icon', em.authorIconUrl);
+    set('embed_author_url', em.authorUrl);
+    set('embed_title', em.title);
+    set('embed_title_url', em.titleUrl);
+    set('embed_color', /^#[0-9A-Fa-f]{6}$/.test(em.color || '') ? em.color : '#6366F1');
+    set('embed_description', em.description);
+    set('embed_thumbnail', em.thumbnailUrl);
+    set('embed_image', em.imageUrl);
+    set('embed_footer', em.footerText);
+    set('embed_footer_icon', em.footerIconUrl);
+    const ts = document.getElementById('embed_timestamp');
+    if (ts) ts.checked = em.timestamp !== false;
+    const fj = document.getElementById('embed_fields_json');
+    if (fj) fj.value = JSON.stringify(Array.isArray(em.fields) ? em.fields : []);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (window.showToast) showToast('Saved embed loaded into composer.', 'success');
+  }
+
+  document.getElementById('save-to-library-btn')?.addEventListener('click', async () => {
+    const embed = readComposerEmbed();
+    const name = prompt('Name for this saved embed template:', embed.title || 'New Embed');
+    if (!name || !name.trim()) return;
+    try {
+      const res = await fetch(`/api/guilds/${savedEmbedsGuildId}/embeds/saved`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), embed })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (window.showToast) showToast('Embed saved to library.', 'success');
+        setTimeout(() => location.reload(), 450);
+      } else if (window.showToast) {
+        showToast(data.error || 'Failed saving embed.', 'error');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error saving embed.', 'error');
+    }
+  });
+
+  document.querySelectorAll('.saved-em-load-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const item = JSON.parse(btn.getAttribute('data-saved'));
+      loadEmbedIntoComposer(item.embed);
+    });
+  });
+
+  document.querySelectorAll('.saved-em-edit-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const item = JSON.parse(btn.getAttribute('data-saved'));
+      const nextName = prompt('Rename template (or keep name and save composer changes):', item.name);
+      if (nextName === null || !nextName.trim()) return;
+      const updateFromComposer = confirm('Also overwrite this template content with what is currently in the Composer? (Click Cancel to rename only.)');
+      try {
+        const res = await fetch(`/api/guilds/${savedEmbedsGuildId}/embeds/saved/${encodeURIComponent(item.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: nextName.trim(),
+            ...(updateFromComposer ? { embed: readComposerEmbed() } : {})
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (window.showToast) showToast('Saved embed updated.', 'success');
+          setTimeout(() => location.reload(), 450);
+        } else if (window.showToast) {
+          showToast(data.error || 'Failed updating template.', 'error');
+        }
+      } catch {
+        if (window.showToast) showToast('Network error updating template.', 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('.saved-em-pub-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-id');
+      const sel = document.getElementById(`saved-em-ch-${id}`);
+      const editCb = document.getElementById(`saved-em-eip-${id}`);
+      const channelId = sel ? sel.value : '';
+      if (!channelId) return showToast('Select a target channel first.', 'error');
+      try {
+        const res = await fetch(`/api/guilds/${savedEmbedsGuildId}/embeds/saved/${encodeURIComponent(id)}/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channelId, editInPlace: editCb ? editCb.checked : true })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (window.showToast) showToast(data.message || 'Published.', 'success');
+          setTimeout(() => location.reload(), 450);
+        } else if (window.showToast) {
+          showToast(data.error || 'Publish failed.', 'error');
+        }
+      } catch {
+        if (window.showToast) showToast('Network error publishing saved embed.', 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('.saved-em-del-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this saved embed template?')) return;
+      const id = btn.getAttribute('data-id');
+      try {
+        const res = await fetch(`/api/guilds/${savedEmbedsGuildId}/embeds/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (window.showToast) showToast('Saved embed deleted.', 'success');
+          setTimeout(() => location.reload(), 350);
+        } else if (window.showToast) {
+          showToast(data.error || 'Delete failed.', 'error');
+        }
+      } catch {
+        if (window.showToast) showToast('Network error deleting template.', 'error');
+      }
+    });
+  });
+</script>
+
 <script src="/js/live-preview.js"></script>
 <%- include('partials/footer', { showSidebar: true }) %>

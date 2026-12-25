@@ -3840,4 +3840,180 @@ async function saveEconomyHandler(req, res) {
 router.post('/guilds/:guildId/economy', requireAdminAuth, canManageGuild, saveEconomyHandler);
 router.put('/guilds/:guildId/economy', requireAdminAuth, canManageGuild, saveEconomyHandler);
 
+// ==========================================================
+// 37. Saved Embeds Library API (Premium Only — saved_embeds)
+// ==========================================================
+async function requirePremiumForSavedEmbeds(req, res, next) {
+  try {
+    const active = await db.premiumStatus.isActive(req.params.guildId);
+    if (!active) {
+      return res.status(403).json({
+        success: false,
+        premiumRequired: true,
+        upgradeUrl: '/premium',
+        error: 'Saved Embeds Library is available exclusively in OmniBots Premium.'
+      });
+    }
+    next();
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed checking edition status.' });
+  }
+}
+
+function normalizeSavedEmbedPayload(body = {}) {
+  const src = (body.embed && typeof body.embed === 'object') ? body.embed : body;
+  let fields = [];
+  if (Array.isArray(src.fields)) {
+    fields = src.fields;
+  } else if (typeof src.fieldsJson === 'string' && src.fieldsJson.trim()) {
+    try { const parsed = JSON.parse(src.fieldsJson); if (Array.isArray(parsed)) fields = parsed; } catch {}
+  }
+  return {
+    authorName: String(src.authorName || '').trim(),
+    authorIconUrl: String(src.authorIconUrl || '').trim(),
+    authorUrl: String(src.authorUrl || '').trim(),
+    title: String(src.title || '').trim(),
+    titleUrl: String(src.titleUrl || src.url || '').trim(),
+    color: /^#[0-9A-Fa-f]{6}$/.test(String(src.color || '').trim()) ? String(src.color).trim().toUpperCase() : '#6366F1',
+    description: String(src.description || '').trim(),
+    thumbnailUrl: String(src.thumbnailUrl || '').trim(),
+    imageUrl: String(src.imageUrl || src.bannerUrl || '').trim(),
+    footerText: String(src.footerText || src.footer || '').trim(),
+    footerIconUrl: String(src.footerIconUrl || '').trim(),
+    timestamp: src.timestamp !== false && src.timestamp !== 'false',
+    fields: fields.slice(0, 25).filter(f => f && (f.name || f.value)).map(f => ({
+      name: String(f.name || '—').slice(0, 256),
+      value: String(f.value || '—').slice(0, 1024),
+      inline: Boolean(f.inline)
+    }))
+  };
+}
+
+router.get('/guilds/:guildId/embeds/saved', requireAdminAuth, canManageGuild, requirePremiumForSavedEmbeds, async (req, res) => {
+  try {
+    const items = await db.savedEmbeds.list(req.params.guildId);
+    return res.json({ success: true, savedEmbeds: items });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading saved embeds.' });
+  }
+});
+
+router.post('/guilds/:guildId/embeds/saved', requireAdminAuth, canManageGuild, requirePremiumForSavedEmbeds, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const name = String(body.name || '').trim();
+    const embed = normalizeSavedEmbedPayload(body);
+    if (!name) return res.status(400).json({ success: false, error: 'A template name is required.' });
+    if (!embed.title && !embed.description) return res.status(400).json({ success: false, error: 'Embed title or description is required.' });
+
+    const created = await db.savedEmbeds.create({
+      guildId: req.params.guildId,
+      name: name.slice(0, 120),
+      embed,
+      createdBy: req.session?.username || req.session?.user?.username || 'admin'
+    });
+    return res.json({ success: true, message: 'Embed saved to library.', savedEmbed: created });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving embed.' });
+  }
+});
+
+router.put('/guilds/:guildId/embeds/saved/:id', requireAdminAuth, canManageGuild, requirePremiumForSavedEmbeds, async (req, res) => {
+  try {
+    const existing = await db.savedEmbeds.get(req.params.id);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Saved embed not found.' });
+    }
+    const body = req.body || {};
+    const nextName = body.name !== undefined ? String(body.name || '').trim() : existing.name;
+    if (!nextName) return res.status(400).json({ success: false, error: 'Template name cannot be empty.' });
+    const nextEmbed = (body.embed || body.title !== undefined || body.description !== undefined)
+      ? normalizeSavedEmbedPayload({ ...existing.embed, ...(body.embed || body) })
+      : existing.embed;
+
+    const updated = await db.savedEmbeds.update(existing.id, {
+      name: nextName.slice(0, 120),
+      embed: nextEmbed
+    });
+    return res.json({ success: true, message: 'Saved embed updated.', savedEmbed: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating saved embed.' });
+  }
+});
+
+router.delete('/guilds/:guildId/embeds/saved/:id', requireAdminAuth, canManageGuild, requirePremiumForSavedEmbeds, async (req, res) => {
+  try {
+    const existing = await db.savedEmbeds.get(req.params.id);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Saved embed not found.' });
+    }
+    await db.savedEmbeds.delete(existing.id);
+    return res.json({ success: true, message: 'Saved embed deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting saved embed.' });
+  }
+});
+
+router.post('/guilds/:guildId/embeds/saved/:id/publish', requireAdminAuth, canManageGuild, requirePremiumForSavedEmbeds, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const saved = await db.savedEmbeds.get(req.params.id);
+    if (!saved || String(saved.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Saved embed not found.' });
+    }
+    const channelId = String(req.body?.channelId || saved.lastChannelId || '').trim();
+    if (!channelId) {
+      return res.status(400).json({ success: false, error: 'Select a target Discord channel.' });
+    }
+    const editInPlace = req.body?.editInPlace !== false && req.body?.editInPlace !== 'false';
+    const guildSettings = await db.guilds.get(guildId);
+    const { createRichEmbed } = require('../../bot/utils/embedBuilder');
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    if (!client) {
+      return res.status(503).json({ success: false, error: 'Bot is not connected to Discord yet.' });
+    }
+    const ch = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
+    if (!ch || !ch.isTextBased()) {
+      return res.status(404).json({ success: false, error: 'Target channel not found or is not text-based.' });
+    }
+
+    const richEmbed = createRichEmbed({
+      ...saved.embed,
+      guild: ch.guild || null,
+      client,
+      guildSettings,
+      isPremium: true
+    });
+
+    let sentMsg = null;
+    let mode = 'sent';
+    if (editInPlace && saved.lastMessageId && String(saved.lastChannelId) === channelId) {
+      const existingMsg = await ch.messages.fetch(saved.lastMessageId).catch(() => null);
+      if (existingMsg) {
+        sentMsg = await existingMsg.edit({ embeds: [richEmbed] });
+        mode = 'edited';
+      }
+    }
+    if (!sentMsg) {
+      sentMsg = await ch.send({ embeds: [richEmbed] });
+      mode = 'sent';
+    }
+
+    const updated = await db.savedEmbeds.update(saved.id, {
+      lastChannelId: channelId,
+      lastMessageId: sentMsg.id
+    });
+
+    return res.json({
+      success: true,
+      mode,
+      message: mode === 'edited' ? 'Published embed updated in place.' : 'Saved embed published to channel.',
+      savedEmbed: updated
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed publishing saved embed.' });
+  }
+});
+
 module.exports = router;

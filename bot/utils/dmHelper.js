@@ -29,6 +29,26 @@ function formatGreetingPlaceholders(template, member) {
     .replace(/\{member_count\}/g, memberCount);
 }
 
+const LEGACY_THIRD_PARTY_HOST_RE = /aim\s*setu|aimsetu\.com/i;
+const LEGACY_THIRD_PARTY_URL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*aimsetu\.com[^\s)"]*/gi;
+
+function sanitizeLegacyExternalText(text) {
+  if (!text || typeof text !== 'string') return '';
+  if (!LEGACY_THIRD_PARTY_HOST_RE.test(text)) return text;
+  return text
+    .replace(LEGACY_THIRD_PARTY_URL_RE, '')
+    .replace(/aim\s*setu/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function isLegacyBlockedButtonUrl(url) {
+  if (!url || typeof url !== 'string') return true;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return true;
+  return /aimsetu\.com/i.test(trimmed);
+}
+
 /**
  * Build DM message payload (text or custom embed + optional quick-link buttons)
  */
@@ -37,15 +57,17 @@ function buildGreetingDmPayload(cfg, member) {
 
   const dmType = cfg.dmType === 'embed' ? 'embed' : 'text';
   if (dmType === 'text') {
-    const content = formatGreetingPlaceholders(cfg.dmText || 'Welcome {user.name} to {server.name}.', member).trim();
+    const content = sanitizeLegacyExternalText(
+      formatGreetingPlaceholders(cfg.dmText || 'Welcome {user.name} to {server.name}.', member)
+    ).trim();
     if (!content) return null;
     return { content };
   }
 
   const embedCfg = cfg.dmEmbed || {};
-  const title = formatGreetingPlaceholders(embedCfg.title || 'Welcome to {server.name}', member).trim();
-  const description = formatGreetingPlaceholders(embedCfg.description || 'Glad to have you here, {user.name}.', member).trim();
-  const footerText = formatGreetingPlaceholders(embedCfg.footer || '', member).trim();
+  const title = sanitizeLegacyExternalText(formatGreetingPlaceholders(embedCfg.title || 'Welcome to {server.name}', member)).trim();
+  const description = sanitizeLegacyExternalText(formatGreetingPlaceholders(embedCfg.description || 'Glad to have you here, {user.name}.', member)).trim();
+  const footerText = sanitizeLegacyExternalText(formatGreetingPlaceholders(embedCfg.footer || '', member)).trim();
 
   let colorInt = 0x6366F1;
   if (embedCfg.color && typeof embedCfg.color === 'string') {
@@ -67,15 +89,15 @@ function buildGreetingDmPayload(cfg, member) {
 
   const payload = { embeds: [embed] };
 
-  // Up to 2 quick-link buttons
+  // Up to 2 quick-link buttons (strips any legacy third-party URLs automatically)
   const rawButtons = Array.isArray(embedCfg.buttons) ? embedCfg.buttons : [];
   const validButtons = rawButtons
-    .filter(b => b && b.label && b.url && /^https?:\/\//i.test(String(b.url).trim()))
+    .filter(b => b && b.label && b.url && !isLegacyBlockedButtonUrl(b.url))
     .slice(0, 2)
     .map(b =>
       new ButtonBuilder()
         .setStyle(ButtonStyle.Link)
-        .setLabel(String(b.label).trim().slice(0, 80))
+        .setLabel(sanitizeLegacyExternalText(String(b.label)).slice(0, 80) || 'Link')
         .setURL(String(b.url).trim())
     );
 

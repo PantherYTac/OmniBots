@@ -645,8 +645,8 @@
     <section class="surface-card overflow-hidden premium-stagger-3">
       <div class="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
         <div>
-          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Open-Source Core vs. OmniBots Premium</h2>
-          <p class="text-xs text-[var(--text-muted)] mt-0.5">Compare what stays free forever with what unlocks cleanly via one-time purchase.</p>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Normal (Free) vs. OmniBots Premium</h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Accurate side-by-side comparison matching the modules and tier gates implemented in this build.</p>
         </div>
         <span class="badge font-mono text-[10px]">Feature Matrix</span>
       </div>
@@ -655,64 +655,101 @@
         <table class="w-full text-left text-xs">
           <thead>
             <tr class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-              <th class="py-2.5 px-5 font-medium">Capability</th>
-              <th class="py-2.5 px-5 font-medium text-center">Open-Source Core (Free)</th>
-              <th class="py-2.5 px-5 font-medium text-center text-[var(--accent)]">OmniBots Premium (&#8377;<%= priceInr %> / $<%= priceUsd %> One-Time)</th>
+              <th class="py-2.5 px-5 font-medium">Feature</th>
+              <th class="py-2.5 px-5 font-medium text-center">Normal (Free)</th>
+              <th class="py-2.5 px-5 font-medium text-center text-[var(--accent)]">Premium (&#8377;<%= priceInr %> / $<%= priceUsd %> One-Time)</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--border-subtle)]">
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Multi-Bot Engine, Tickets, Applications &amp; Invites</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Core &amp; Multi-Bot Engine</td>
+              <td class="py-2.5 px-5 text-center"><span class="inline-flex items-center gap-1.5 text-[var(--text-secondary)]"><i data-lucide="check" class="w-3.5 h-3.5 text-[#10B981]"></i><span>Multi-bot + SQLite/MySQL/Postgres</span></span></td>
+              <td class="py-2.5 px-5 text-center"><span class="inline-flex items-center gap-1.5 text-[var(--text-primary)]"><i data-lucide="check" class="w-3.5 h-3.5 text-[#10B981]"></i><span>Included</span></span></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Dashboard Branding</td>
+              <td class="py-2.5 px-5 text-center text-[var(--text-secondary)] font-mono">OmniBots Branding</td>
+              <td class="py-2.5 px-5 text-center"><span class="inline-flex items-center gap-1.5 text-[var(--accent)] font-medium"><i data-lucide="check" class="w-3.5 h-3.5"></i><span>White-Label + PREMIUM Badge</span></span></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Saved Embeds Library <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="minus" class="w-4 h-4 text-[var(--text-muted)] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><span class="inline-flex items-center gap-1.5 text-[var(--accent)] font-medium"><i data-lucide="check" class="w-3.5 h-3.5"></i><span>Save, Load, Edit &amp; Publish</span></span></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Per-Guild Embed Branding Overrides <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="minus" class="w-4 h-4 text-[var(--text-muted)] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><span class="inline-flex items-center gap-1.5 text-[var(--accent)] font-medium"><i data-lucide="check" class="w-3.5 h-3.5"></i><span>Color, Banner, Thumb &amp; Footer</span></span></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Ticket System (Multi-panel, transcripts, claim/close &amp; live edit)</td>
               <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
               <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">SQLite / MySQL / PostgreSQL Setup &amp; Auto-Restore</td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Applications &amp; Forms (DM / Discord Modal / Branded Web Forms)</td>
+              <td class="py-2.5 px-5 text-center text-[var(--text-secondary)] font-mono">DM &amp; Modal only</td>
+              <td class="py-2.5 px-5 text-center"><span class="inline-flex items-center gap-1.5 text-[var(--accent)] font-medium"><i data-lucide="check" class="w-3.5 h-3.5"></i><span>DM, Modal + Web Forms (/apply)</span></span></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Staff Roster / LOA &amp; Silent Probation Gate</td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
-            </tr>
-            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Applications via DMs &amp; Discord Input Modals</td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
-            </tr>
-            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Custom Branded Website Forms &amp; Applications <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium)</span></td>
-              <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[var(--accent)] inline-block"></i></td>
-            </tr>
-            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Social &amp; Live Alerts (YouTube, Twitch, Kick &amp; RSS)</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Social &amp; Stream Alerts (YouTube, Twitch, Kick &amp; RSS)</td>
               <td class="py-2.5 px-5 text-center text-[var(--text-secondary)] font-mono">Up to 3 feeds</td>
-              <td class="py-2.5 px-5 text-center text-[var(--accent)] font-mono">Unlimited + Branding</td>
+              <td class="py-2.5 px-5 text-center text-[var(--accent)] font-mono font-medium">Unlimited Feeds</td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Custom Branded Bot Instance &amp; Extended Guild Analytics</td>
-              <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
-              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[var(--accent)] inline-block"></i></td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Live Server Stats (Auto-updating voice counters, 10-min safe sync)</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Priority Updates &amp; Archive Releases (<code class="font-mono">.zip</code> / <code class="font-mono">.tar.gz</code>)</td>
-              <td class="py-2.5 px-5 text-center text-[var(--text-secondary)] font-mono">Standard</td>
-              <td class="py-2.5 px-5 text-center text-[var(--accent)] font-mono">Priority</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Leveling &amp; Giveaways (XP, role rewards, leaderboard, edit/reroll)</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Voice Channel Music (<code class="font-mono">/play</code>, Queue &amp; Filters)</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Moderation Suite &amp; Staff Hierarchy (Warn/timeout/kick/ban/unban/purge)</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Diff-Based Event &amp; Audit Logs (27 events, before &rarr; after diffs)</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AutoRole &amp; Join-to-Create / Temp Voice (Multi-hub + 6 VC controls)</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Starboard, Suggestions, Counting &amp; Economy</td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="check" class="w-4 h-4 text-[#10B981] inline-block"></i></td>
+            </tr>
+            <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">Voice Channel Music</td>
               <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
               <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
             </tr>
             <tr class="hover:bg-[var(--bg-elevated)]/40 transition-colors">
-              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AI Assistant &amp; Smart Commands (<code class="font-mono">/ask</code>, <code class="font-mono">/summarise</code>) <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
-              <td class="py-2.5 px-5 text-center text-[var(--text-muted)] font-mono">&mdash;</td>
+              <td class="py-2.5 px-5 font-medium text-[var(--text-primary)]">AI Assistant &amp; Smart Commands <span class="text-[10px] font-mono text-[var(--accent)] ml-1">(Premium Only)</span></td>
+              <td class="py-2.5 px-5 text-center"><i data-lucide="minus" class="w-4 h-4 text-[var(--text-muted)] inline-block"></i></td>
               <td class="py-2.5 px-5 text-center"><span class="soon-pill-animated"><span class="soon-pill-dot"></span><span>Soon</span></span></td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Activation Info (Zero License Key Required) -->
+      <div class="px-5 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-0.5">
+          <div class="text-xs font-semibold text-[var(--text-primary)]">Instant Activation &mdash; Zero License Key Required</div>
+          <p class="text-[11px] text-[var(--text-muted)]">After purchase, download and deploy the Premium <code class="font-mono">.zip</code> / <code class="font-mono">.tar.gz</code> bundle — all Premium modules unlock automatically out of the box.</p>
+        </div>
+        <a href="<%= buyUrl %>" target="_blank" rel="noopener noreferrer" class="btn-primary text-xs px-4 py-2 flex-shrink-0">
+          <i data-lucide="crown" class="w-3.5 h-3.5"></i>
+          <span>Upgrade to Premium</span>
+        </a>
       </div>
     </section>
 
