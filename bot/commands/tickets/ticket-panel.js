@@ -66,6 +66,7 @@ module.exports = {
     const components = [];
 
     if (selectorStyle === 'dropdown' || categoryList.length > 5) {
+      const { toBuilderEmoji } = require('../../utils/emojiHelper');
       const selectMenu = new StringSelectMenuBuilder()
         .setCustomId('ticket_select_category')
         .setPlaceholder('Select a support department to open a ticket...')
@@ -74,12 +75,13 @@ module.exports = {
             label: cat.name.substring(0, 100),
             description: (cat.description || `Open a ${cat.name} ticket`).substring(0, 100),
             value: cat.id,
-            emoji: cat.emoji || undefined
+            emoji: toBuilderEmoji(cat.emoji, interaction.guild) || undefined
           }))
         );
 
       components.push(new ActionRowBuilder().addComponents(selectMenu));
     } else {
+      const { toBuilderEmoji } = require('../../utils/emojiHelper');
       const styleMap = {
         'Primary': ButtonStyle.Primary,
         'Secondary': ButtonStyle.Secondary,
@@ -93,7 +95,8 @@ module.exports = {
           .setLabel(cat.name)
           .setStyle(styleMap[cat.buttonColor] || ButtonStyle.Primary);
 
-        if (cat.emoji) btn.setEmoji(cat.emoji);
+        const safeEmoji = cat.emoji ? toBuilderEmoji(cat.emoji, interaction.guild) : undefined;
+        if (safeEmoji) btn.setEmoji(safeEmoji);
         return btn;
       });
 

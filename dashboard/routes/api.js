@@ -21,8 +21,10 @@ const {
   updateTicketPanelMessage,
   publishApplicationPanel,
   updateApplicationPanelMessage,
-  getClientForGuild
+  getClientForGuild,
+  getGuildEmojis
 } = require('../middleware/botClient');
+const { formatEmojiForStorage } = require('../../bot/utils/emojiHelper');
 const { applySettings } = require('../../bot/utils/presenceManager');
 const { botManager } = require('../../bot/BotManager');
 const { reviewLeaveRequest } = require('../../bot/utils/staffManager');
@@ -608,14 +610,24 @@ router.post('/guilds/:guildId/tickets/publish-panel', requireAdminAuth, canManag
   }
 });
 
-// 6. Publish / Edit / Delete Reaction & Button Role Panels
+// 6. Server Emojis & Publish / Edit / Delete Reaction & Button Role Panels
+router.get('/guilds/:guildId/emojis', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const emojis = await getGuildEmojis(req.params.guildId);
+    return res.json({ success: true, emojis });
+  } catch (err) {
+    logger.error('Failed to fetch server emojis', err, 'API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed to fetch server emojis.' });
+  }
+});
+
 function parseReactionButtons(body) {
   if (Array.isArray(body?.roles)) {
     return body.roles
       .filter(r => r && r.roleId)
       .map(r => ({
         label: String(r.label || 'Role').trim().slice(0, 80),
-        emoji: r.emoji ? String(r.emoji).trim() : undefined,
+        emoji: formatEmojiForStorage(r.emoji),
         roleId: String(r.roleId).trim()
       }));
   }
@@ -627,7 +639,7 @@ function parseReactionButtons(body) {
     if (roleIds[i]) {
       buttons.push({
         label: String(labels[i] || 'Role').trim().slice(0, 80),
-        emoji: emojis[i] ? String(emojis[i]).trim() : undefined,
+        emoji: formatEmojiForStorage(emojis[i]),
         roleId: String(roleIds[i]).trim()
       });
     }

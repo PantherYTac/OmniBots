@@ -2,20 +2,48 @@
 <%- include('partials/navbar', { showSidebar: true }) %>
 <%- include('partials/sidebar', { tab: 'reaction-roles', guild }) %>
 
+<%
+  function parseEmojiMetaEjs(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const t = raw.trim();
+    const m = t.match(/^<(a?):([a-zA-Z0-9_~]{1,64}):(\d{15,22})>$/);
+    if (m) {
+      const animated = m[1] === 'a';
+      const id = m[3];
+      return {
+        isCustom: true,
+        animated,
+        name: m[2],
+        id,
+        formatted: t,
+        url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=48&quality=lossless`
+      };
+    }
+    return { isCustom: false, animated: false, name: t, id: null, formatted: t, url: null };
+  }
+  const previewBotName = (typeof bot !== 'undefined' && bot?.name) ? bot.name : guild.name;
+%>
+
 <main class="lg:pl-60 flex-1">
   <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
-    <div class="border-b border-[#27272A] pb-5">
-      <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Reaction &amp; Button Roles</h1>
-      <p class="text-sm text-[#A1A1AA] mt-1">Publish interactive self-assignable role button panels directly into any text channel.</p>
+    <div class="border-b border-[var(--border-subtle)] pb-5">
+      <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Reaction &amp; Button Roles</h1>
+      <p class="text-sm text-[var(--text-secondary)] mt-1">Publish interactive self-assignable role button panels or classic message reactions using custom server emojis (static or animated) and Unicode emojis.</p>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <form id="rr-builder-form" action="/api/guilds/<%= guild.id %>/publish-reaction-panel" method="POST" class="surface-card p-5 space-y-4">
-        <h2 class="text-sm font-semibold text-[#FAFAFA]">Panel Configuration</h2>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Panel Configuration</h2>
+          <button type="button" id="rr-refresh-emojis-btn" class="btn-secondary text-[11px] px-2.5 py-1 inline-flex items-center gap-1.5" title="Reload custom emojis from server">
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+            <span>Sync Emojis</span>
+          </button>
+        </div>
 
         <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Target Channel</label>
-          <select name="channelId" required class="w-full px-3 py-2 text-xs">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Target Channel</label>
+          <select id="rr_channel_id" name="channelId" required class="w-full px-3 py-2 text-xs">
             <% channels.forEach(ch => { %>
               <option value="<%= ch.id %>"># <%= ch.name %></option>
             <% }); %>
@@ -23,90 +51,72 @@
         </div>
 
         <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Panel Title</label>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Panel Title</label>
           <input type="text" id="panel_title" name="title" value="Select Your Roles" required class="w-full px-3 py-2 text-xs">
         </div>
 
         <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Description</label>
-          <textarea id="panel_desc" name="description" rows="3" class="w-full p-3 text-xs">Use the buttons below to toggle server notification and interest roles.</textarea>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Description</label>
+          <textarea id="panel_desc" name="description" rows="3" class="w-full p-3 text-xs">Use the controls below to toggle server notification and interest roles.</textarea>
         </div>
 
         <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Assignment Mode</label>
-          <select name="mode" class="w-full px-3 py-2 text-xs">
-            <option value="normal">Normal (Click to add or remove)</option>
-            <option value="unique">Unique (Single selection per panel)</option>
-            <option value="verify">Verify (Add-only role gate)</option>
-            <option value="temp">Temporary (1-hour auto-expiry)</option>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Assignment Mode</label>
+          <select id="rr_mode" name="mode" class="w-full px-3 py-2 text-xs">
+            <option value="normal">Normal Buttons (Click to add or remove)</option>
+            <option value="unique">Unique Buttons (Single selection per panel)</option>
+            <option value="verify">Verify Button (Add-only role gate)</option>
+            <option value="temp">Temporary Buttons (1-hour auto-expiry)</option>
+            <option value="reaction">Classic Message Reactions (React with emoji)</option>
           </select>
         </div>
 
-        <div class="space-y-3 pt-3 border-t border-[#27272A]">
-          <div class="text-xs font-medium text-[#FAFAFA]">Role Buttons</div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <div>
-              <label class="text-[11px] text-[#71717A] mb-1 block">Button Label</label>
-              <input type="text" name="roleLabel[]" value="Announcements" class="w-full px-2.5 py-1.5 text-xs">
+        <div class="space-y-3 pt-3 border-t border-[var(--border-subtle)]">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-medium text-[var(--text-primary)]">
+              Role Options <span id="create-rr-limit-hint" class="text-[11px] font-normal text-[var(--text-muted)]">(max 5 buttons)</span>
             </div>
-            <div>
-              <label class="text-[11px] text-[#71717A] mb-1 block">Discord Role</label>
-              <select name="roleId[]" class="w-full px-2.5 py-1.5 text-xs">
-                <% roles.forEach(r => { %>
-                  <option value="<%= r.id %>">@ <%= r.name %></option>
-                <% }); %>
-              </select>
-            </div>
+            <button type="button" id="add-create-rr-row" class="text-xs font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Add Option</span>
+            </button>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <div>
-              <label class="text-[11px] text-[#71717A] mb-1 block">Button Label</label>
-              <input type="text" name="roleLabel[]" value="Community Events" class="w-full px-2.5 py-1.5 text-xs">
-            </div>
-            <div>
-              <label class="text-[11px] text-[#71717A] mb-1 block">Discord Role</label>
-              <select name="roleId[]" class="w-full px-2.5 py-1.5 text-xs">
-                <% roles.forEach(r => { %>
-                  <option value="<%= r.id %>">@ <%= r.name %></option>
-                <% }); %>
-              </select>
-            </div>
-          </div>
+          <div id="create-rr-buttons" class="space-y-2.5"></div>
         </div>
 
-        <button type="submit" class="w-full btn-primary py-2 text-xs">
+        <button type="submit" id="rr-publish-submit" class="w-full btn-primary py-2 text-xs">
           <i data-lucide="send" class="w-3.5 h-3.5"></i>
           <span>Publish Role Panel</span>
         </button>
       </form>
 
       <div class="surface-card p-5 flex flex-col space-y-4">
-        <h2 class="text-sm font-semibold text-[#FAFAFA]">Panel Preview</h2>
-        <div class="bg-[#09090B] rounded-md p-5 flex-1 space-y-3 border border-[#27272A]">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Panel Preview</h2>
+          <span id="preview_rr_mode_badge" class="badge font-mono text-[10px] uppercase">NORMAL</span>
+        </div>
+        <div class="bg-[var(--bg-canvas)] rounded-md p-5 flex-1 space-y-3 border border-[var(--border-subtle)]">
           <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-full bg-[#18181B] border border-[#27272A] flex items-center justify-center text-[#FAFAFA]">
+            <div class="w-8 h-8 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-primary)]">
               <i data-lucide="bot" class="w-4 h-4"></i>
             </div>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="font-medium text-[#FAFAFA] text-xs">OmniBots</span>
+                <span class="font-medium text-[var(--text-primary)] text-xs"><%= previewBotName %></span>
                 <span class="badge-pro">APP</span>
               </div>
-              <div class="text-[10px] text-[#71717A] font-mono">Today</div>
+              <div class="text-[10px] text-[var(--text-muted)] font-mono">Today</div>
             </div>
           </div>
 
-          <div class="discord-embed-preview space-y-1.5">
-            <div id="preview_rr_title" class="font-semibold text-[#FAFAFA] text-sm">Select Your Roles</div>
-            <div id="preview_rr_desc" class="text-[#A1A1AA] text-xs whitespace-pre-wrap">Use the buttons below to toggle server notification and interest roles.</div>
+          <div class="discord-embed-preview space-y-2">
+            <div id="preview_rr_title" class="font-semibold text-[var(--text-primary)] text-sm">Select Your Roles</div>
+            <div id="preview_rr_desc" class="text-[var(--text-secondary)] text-xs whitespace-pre-wrap">Use the controls below to toggle server notification and interest roles.</div>
+            <div id="preview_rr_reaction_lines" class="hidden space-y-1 pt-1 text-xs text-[var(--text-secondary)]"></div>
           </div>
 
-          <div class="flex flex-wrap gap-2 pt-1">
-            <span class="btn-secondary text-xs py-1.5 px-3 cursor-default">Announcements</span>
-            <span class="btn-secondary text-xs py-1.5 px-3 cursor-default">Community Events</span>
-          </div>
+          <div id="preview_rr_controls" class="flex flex-wrap gap-2 pt-1"></div>
         </div>
       </div>
     </div>
@@ -121,7 +131,7 @@
       <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
         <div>
           <h2 class="text-sm font-semibold text-[var(--text-primary)]">Published Role Menus</h2>
-          <p class="text-xs text-[var(--text-muted)] mt-0.5">Edit titles, descriptions, modes, or role buttons and update the live Discord message in place.</p>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Edit titles, descriptions, modes, roles, or custom emojis and update the live Discord message in place.</p>
         </div>
         <span class="badge font-mono tabular-nums"><%= rrList.length %> Total</span>
       </div>
@@ -140,16 +150,21 @@
                 </div>
                 <p class="text-xs text-[var(--text-secondary)] truncate max-w-xl"><%= panel.description || '' %></p>
                 <div class="flex flex-wrap gap-1.5">
-                  <% (panel.roles || []).forEach(r => { %>
-                    <span class="px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)]">
-                      <%= r.label %> (@<%= rrRoleMap.get(r.roleId) || r.roleId %>)
+                  <% (panel.roles || []).forEach(r => { const em = parseEmojiMetaEjs(r.emoji); %>
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)]">
+                      <% if (em && em.isCustom) { %>
+                        <img src="<%= em.url %>" alt=":<%= em.name %>:" class="w-3.5 h-3.5 object-contain rounded-sm flex-shrink-0" loading="lazy">
+                      <% } else if (em && em.formatted) { %>
+                        <span class="text-xs leading-none"><%= em.formatted %></span>
+                      <% } %>
+                      <span><%= r.label %> (@<%= rrRoleMap.get(r.roleId) || r.roleId %>)</span>
                     </span>
                   <% }); %>
                 </div>
               </div>
 
               <div class="flex items-center gap-2 flex-shrink-0">
-                <button type="button" class="edit-rr-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-panel='<%- JSON.stringify(panel).replace(/\x27/g, "&apos;") %>'>
+                <button type="button" class="edit-rr-btn btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1" data-panel='<%- JSON.stringify(panel).replace(/\x27/g, "&apos;").replace(/</g, "&lt;").replace(/>/g, "&gt;") %>'>
                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                   <span>Edit</span>
                 </button>
@@ -171,13 +186,13 @@
 
 <!-- Edit Role Menu Modal -->
 <div id="edit-rr-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
-  <div class="surface-card w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+  <div class="surface-card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
     <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
       <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
         <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
         <span>Edit Role Menu Panel</span>
       </h3>
-      <button type="button" id="close-edit-rr-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+      <button type="button" id="close-edit-rr-modal" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Close modal">
         <i data-lucide="x" class="w-4 h-4"></i>
       </button>
     </div>
@@ -196,10 +211,11 @@
         <div>
           <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Mode</label>
           <select id="edit-rr-mode" class="w-full px-3 py-2 text-xs">
-            <option value="normal">Normal (Toggle)</option>
-            <option value="unique">Unique (Single Choice)</option>
-            <option value="verify">Verify (Add-Only)</option>
-            <option value="temp">Temporary (1h)</option>
+            <option value="normal">Normal Buttons (Toggle)</option>
+            <option value="unique">Unique Buttons (Single Choice)</option>
+            <option value="verify">Verify Button (Add-Only)</option>
+            <option value="temp">Temporary Buttons (1h)</option>
+            <option value="reaction">Classic Message Reactions</option>
           </select>
         </div>
       </div>
@@ -215,10 +231,13 @@
 
       <div class="space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-[var(--text-secondary)]">Role Buttons (max 5)</span>
-          <button type="button" id="add-rr-btn-row" class="text-xs text-[var(--accent)] hover:underline">+ Add Button</button>
+          <span class="text-xs font-medium text-[var(--text-secondary)]">Role Options <span id="edit-rr-limit-hint" class="text-[11px] font-normal text-[var(--text-muted)]">(max 5 buttons)</span></span>
+          <button type="button" id="add-rr-btn-row" class="text-xs font-medium text-[var(--accent)] hover:underline inline-flex items-center gap-1">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Option</span>
+          </button>
         </div>
-        <div id="edit-rr-buttons" class="space-y-2"></div>
+        <div id="edit-rr-buttons" class="space-y-2.5"></div>
       </div>
 
       <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
@@ -229,36 +248,525 @@
   </div>
 </div>
 
+<!-- Shared Server Emoji Picker Popover -->
+<div id="server-emoji-popover" class="hidden fixed z-[80] w-72 sm:w-80 surface-card shadow-xl border border-[var(--border-subtle)] rounded-lg overflow-hidden">
+  <div class="p-2.5 border-b border-[var(--border-subtle)] flex items-center gap-2 bg-[var(--bg-elevated)]/60">
+    <div class="relative flex-1">
+      <i data-lucide="search" class="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      <input type="text" id="emoji-picker-search" placeholder="Search server emojis..." class="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[var(--bg-surface)]">
+    </div>
+    <button type="button" id="emoji-picker-refresh" class="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]" title="Refresh server emojis" aria-label="Refresh server emojis">
+      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+    </button>
+    <button type="button" id="emoji-picker-close" class="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]" title="Close picker" aria-label="Close emoji picker">
+      <i data-lucide="x" class="w-3.5 h-3.5"></i>
+    </button>
+  </div>
+  <div id="emoji-picker-status" class="hidden px-3 py-5 text-center text-[11px] text-[var(--text-muted)]"></div>
+  <div id="emoji-picker-grid" class="p-2.5 max-h-60 overflow-y-auto grid grid-cols-6 gap-1.5"></div>
+  <div class="px-3 py-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+    <span>Click a custom emoji or paste Unicode</span>
+    <span id="emoji-picker-count" class="font-mono tabular-nums">0</span>
+  </div>
+</div>
+
 <script>
+  const RR_GUILD_ID = '<%= guild.id %>';
   const RR_GUILD_ROLES = <%- JSON.stringify((roles || []).map(r => ({ id: r.id, name: r.name }))) %>;
+  const CUSTOM_EMOJI_RE = /^<(a?):([a-zA-Z0-9_~]{1,64}):(\d{15,22})>$/;
+
+  let serverEmojis = [];
+  let serverEmojisLoaded = false;
+  let serverEmojisLoading = false;
+  let serverEmojisError = null;
+  let activeEmojiTarget = null; // { rows, idx, rerender, onAfterSelect }
+
+  let createRrRows = [
+    { label: 'Announcements', roleId: RR_GUILD_ROLES[0]?.id || '', emoji: '' },
+    { label: 'Community Events', roleId: RR_GUILD_ROLES[1]?.id || RR_GUILD_ROLES[0]?.id || '', emoji: '' }
+  ];
   let editRrRows = [];
 
-  function renderEditRrRows() {
-    const container = document.getElementById('edit-rr-buttons');
+  function escAttr(v) {
+    return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function parseEmojiClient(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    const t = raw.trim();
+    if (!t) return null;
+    const m = t.match(CUSTOM_EMOJI_RE);
+    if (m) {
+      const animated = m[1] === 'a';
+      const name = m[2];
+      const id = m[3];
+      return {
+        isCustom: true,
+        animated,
+        name,
+        id,
+        formatted: t,
+        url: `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=48&quality=lossless`
+      };
+    }
+    return { isCustom: false, animated: false, name: t, id: null, formatted: t, url: null };
+  }
+
+  function createEmojiPreviewNode(rawEmoji, sizeClass = 'w-5 h-5') {
+    const parsed = parseEmojiClient(rawEmoji);
+    const wrap = document.createElement('span');
+    wrap.className = 'inline-flex items-center justify-center flex-shrink-0';
+    if (!parsed) {
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', 'smile');
+      icon.className = 'w-3.5 h-3.5 text-[var(--text-muted)]';
+      wrap.appendChild(icon);
+      return wrap;
+    }
+    if (parsed.isCustom) {
+      const img = document.createElement('img');
+      img.src = parsed.url;
+      img.alt = `:${parsed.name}:`;
+      img.className = `${sizeClass} object-contain rounded-sm`;
+      img.loading = 'lazy';
+      wrap.appendChild(img);
+      return wrap;
+    }
+    const span = document.createElement('span');
+    span.className = 'text-sm leading-none';
+    span.textContent = parsed.formatted;
+    wrap.appendChild(span);
+    return wrap;
+  }
+
+  function getMaxForMode(mode) {
+    return mode === 'reaction' ? 20 : 5;
+  }
+
+  function updateLimitHint(elId, mode) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.textContent = mode === 'reaction' ? '(max 20 reactions)' : '(max 5 buttons)';
+  }
+
+  function getRoleNameById(roleId) {
+    const found = RR_GUILD_ROLES.find(r => String(r.id) === String(roleId));
+    return found ? found.name : 'role';
+  }
+
+  function renderCreatePreview() {
+    const titleEl = document.getElementById('preview_rr_title');
+    const descEl = document.getElementById('preview_rr_desc');
+    const modeSel = document.getElementById('rr_mode');
+    const modeBadge = document.getElementById('preview_rr_mode_badge');
+    const controls = document.getElementById('preview_rr_controls');
+    const reactionLines = document.getElementById('preview_rr_reaction_lines');
+
+    const mode = modeSel ? modeSel.value : 'normal';
+    const isReaction = mode === 'reaction';
+    if (titleEl) titleEl.textContent = document.getElementById('panel_title')?.value || 'Select Your Roles';
+    if (descEl) descEl.textContent = document.getElementById('panel_desc')?.value || 'Use the controls below to toggle roles.';
+    if (modeBadge) modeBadge.textContent = mode.toUpperCase();
+    updateLimitHint('create-rr-limit-hint', mode);
+
+    if (reactionLines) {
+      reactionLines.innerHTML = '';
+      reactionLines.classList.toggle('hidden', !isReaction);
+      if (isReaction) {
+        createRrRows.slice(0, 20).forEach(r => {
+          const line = document.createElement('div');
+          line.className = 'flex items-center gap-1.5';
+          const parsed = parseEmojiClient(r.emoji);
+          if (parsed) line.appendChild(createEmojiPreviewNode(r.emoji, 'w-4 h-4'));
+          const text = document.createElement('span');
+          text.textContent = `@${getRoleNameById(r.roleId)} — ${r.label || 'Role'}`;
+          line.appendChild(text);
+          reactionLines.appendChild(line);
+        });
+      }
+    }
+
+    if (controls) {
+      controls.innerHTML = '';
+      const limit = getMaxForMode(mode);
+      createRrRows.slice(0, limit).forEach(r => {
+        const chip = document.createElement('span');
+        chip.className = isReaction
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]'
+          : 'btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5 cursor-default';
+        const parsed = parseEmojiClient(r.emoji);
+        if (parsed) chip.appendChild(createEmojiPreviewNode(r.emoji, 'w-4 h-4'));
+        const label = document.createElement('span');
+        label.textContent = isReaction ? '1' : (r.label || 'Role');
+        chip.appendChild(label);
+        controls.appendChild(chip);
+      });
+    }
+
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function buildOptionRows(containerId, rows, scope) {
+    const container = document.getElementById(containerId);
     if (!container) return;
     container.innerHTML = '';
-    editRrRows.forEach((row, idx) => {
-      const div = document.createElement('div');
-      div.className = 'grid grid-cols-12 gap-2 items-center';
-      const opts = RR_GUILD_ROLES.map(r =>
-        `<option value="${r.id}" ${r.id === row.roleId ? 'selected' : ''}>@${r.name}</option>`
+
+    rows.forEach((row, idx) => {
+      const card = document.createElement('div');
+      card.className = 'p-3 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-2.5';
+
+      // Top row: Label, Role, Remove
+      const top = document.createElement('div');
+      top.className = 'grid grid-cols-12 gap-2 items-end';
+
+      const labelCol = document.createElement('div');
+      labelCol.className = 'col-span-5';
+      labelCol.innerHTML = `<label class="text-[11px] text-[var(--text-muted)] mb-1 block">Label</label>`;
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.className = 'w-full px-2.5 py-1.5 text-xs';
+      labelInput.placeholder = 'Button / Option Label';
+      labelInput.value = row.label || '';
+      labelInput.addEventListener('input', () => {
+        row.label = labelInput.value;
+        if (scope === 'create') renderCreatePreview();
+      });
+      labelCol.appendChild(labelInput);
+
+      const roleCol = document.createElement('div');
+      roleCol.className = 'col-span-6';
+      roleCol.innerHTML = `<label class="text-[11px] text-[var(--text-muted)] mb-1 block">Discord Role</label>`;
+      const roleSelect = document.createElement('select');
+      roleSelect.className = 'w-full px-2.5 py-1.5 text-xs';
+      roleSelect.innerHTML = RR_GUILD_ROLES.map(r =>
+        `<option value="${escAttr(r.id)}" ${String(r.id) === String(row.roleId) ? 'selected' : ''}>@ ${escAttr(r.name)}</option>`
       ).join('');
-      div.innerHTML = `
-        <input type="text" class="col-span-5 px-2.5 py-1.5 text-xs" placeholder="Button Label" value="${(row.label || '').replace(/"/g, '&quot;')}" onchange="editRrRows[${idx}].label = this.value">
-        <select class="col-span-6 px-2.5 py-1.5 text-xs" onchange="editRrRows[${idx}].roleId = this.value">${opts}</select>
-        <button type="button" class="col-span-1 text-[var(--text-muted)] hover:text-[#EF4444] text-xs" onclick="editRrRows.splice(${idx},1);renderEditRrRows();">X</button>
-      `;
-      container.appendChild(div);
+      roleSelect.addEventListener('change', () => {
+        row.roleId = roleSelect.value;
+        if (scope === 'create') renderCreatePreview();
+      });
+      roleCol.appendChild(roleSelect);
+
+      const delCol = document.createElement('div');
+      delCol.className = 'col-span-1 flex justify-end';
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'p-1.5 rounded text-[var(--text-muted)] hover:text-[#EF4444] hover:bg-[var(--bg-elevated)]';
+      delBtn.title = 'Remove option';
+      delBtn.setAttribute('aria-label', 'Remove option');
+      delBtn.innerHTML = `<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>`;
+      delBtn.addEventListener('click', () => {
+        rows.splice(idx, 1);
+        buildOptionRows(containerId, rows, scope);
+        if (scope === 'create') renderCreatePreview();
+      });
+      delCol.appendChild(delBtn);
+
+      top.appendChild(labelCol);
+      top.appendChild(roleCol);
+      top.appendChild(delCol);
+
+      // Bottom row: Live Emoji Preview + Emoji Input + Server Emoji Picker Button + Clear Button
+      const bottom = document.createElement('div');
+      bottom.className = 'space-y-1';
+      bottom.innerHTML = `<label class="text-[11px] text-[var(--text-muted)] block">Emoji (Optional — Server Custom or Unicode)</label>`;
+
+      const emojiBar = document.createElement('div');
+      emojiBar.className = 'flex items-center gap-1.5';
+
+      const previewBox = document.createElement('div');
+      previewBox.className = 'w-8 h-8 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center flex-shrink-0';
+      previewBox.title = 'Selected emoji preview';
+      previewBox.appendChild(createEmojiPreviewNode(row.emoji, 'w-5 h-5'));
+
+      const emojiInput = document.createElement('input');
+      emojiInput.type = 'text';
+      emojiInput.className = 'flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono';
+      emojiInput.placeholder = 'Unicode or <:name:id> / <a:name:id>';
+      emojiInput.value = row.emoji || '';
+
+      const refreshPreview = () => {
+        previewBox.innerHTML = '';
+        previewBox.appendChild(createEmojiPreviewNode(row.emoji, 'w-5 h-5'));
+        if (window.lucide) window.lucide.createIcons();
+        if (scope === 'create') renderCreatePreview();
+      };
+
+      emojiInput.addEventListener('input', () => {
+        row.emoji = emojiInput.value.trim();
+        refreshPreview();
+      });
+
+      const pickBtn = document.createElement('button');
+      pickBtn.type = 'button';
+      pickBtn.className = 'btn-secondary text-[11px] px-2.5 py-1.5 inline-flex items-center gap-1.5 flex-shrink-0';
+      pickBtn.title = 'Pick from server emojis';
+      pickBtn.innerHTML = `<i data-lucide="smile-plus" class="w-3.5 h-3.5"></i><span>Server Emoji</span>`;
+      pickBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openEmojiPicker(pickBtn, {
+          rows,
+          idx,
+          onSelect: (formatted) => {
+            row.emoji = formatted;
+            emojiInput.value = formatted;
+            refreshPreview();
+          }
+        });
+      });
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn-secondary p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] flex-shrink-0';
+      clearBtn.title = 'Clear emoji';
+      clearBtn.setAttribute('aria-label', 'Clear emoji');
+      clearBtn.innerHTML = `<i data-lucide="x" class="w-3.5 h-3.5"></i>`;
+      clearBtn.addEventListener('click', () => {
+        row.emoji = '';
+        emojiInput.value = '';
+        refreshPreview();
+      });
+
+      emojiBar.appendChild(previewBox);
+      emojiBar.appendChild(emojiInput);
+      emojiBar.appendChild(pickBtn);
+      emojiBar.appendChild(clearBtn);
+
+      bottom.appendChild(emojiBar);
+      card.appendChild(top);
+      card.appendChild(bottom);
+      container.appendChild(card);
+    });
+
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  // --- Server Emoji Picker Popover ---
+  const popover = document.getElementById('server-emoji-popover');
+  const pickerSearch = document.getElementById('emoji-picker-search');
+  const pickerGrid = document.getElementById('emoji-picker-grid');
+  const pickerStatus = document.getElementById('emoji-picker-status');
+  const pickerCount = document.getElementById('emoji-picker-count');
+
+  async function loadServerEmojis(force = false) {
+    if (serverEmojisLoading) return;
+    if (serverEmojisLoaded && !force) return;
+    serverEmojisLoading = true;
+    serverEmojisError = null;
+    renderEmojiPickerGrid();
+    try {
+      const res = await fetch(`/api/guilds/${encodeURIComponent(RR_GUILD_ID)}/emojis`);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        serverEmojisError = data.error || 'Could not load server emojis.';
+        serverEmojis = [];
+      } else {
+        serverEmojis = Array.isArray(data.emojis) ? data.emojis : [];
+        serverEmojisLoaded = true;
+      }
+    } catch {
+      serverEmojisError = 'Network error loading server emojis.';
+      serverEmojis = [];
+    } finally {
+      serverEmojisLoading = false;
+      renderEmojiPickerGrid();
+    }
+  }
+
+  function renderEmojiPickerGrid() {
+    if (!pickerGrid || !pickerStatus || !pickerCount) return;
+    const query = (pickerSearch?.value || '').trim().toLowerCase();
+    pickerGrid.innerHTML = '';
+
+    if (serverEmojisLoading) {
+      pickerGrid.classList.add('hidden');
+      pickerStatus.classList.remove('hidden');
+      pickerStatus.textContent = 'Loading server emojis...';
+      pickerCount.textContent = '...';
+      return;
+    }
+
+    if (serverEmojisError) {
+      pickerGrid.classList.add('hidden');
+      pickerStatus.classList.remove('hidden');
+      pickerStatus.textContent = serverEmojisError;
+      pickerCount.textContent = '0';
+      return;
+    }
+
+    const filtered = query
+      ? serverEmojis.filter(e => String(e.name || '').toLowerCase().includes(query))
+      : serverEmojis;
+
+    pickerCount.textContent = String(filtered.length);
+
+    if (filtered.length === 0) {
+      pickerGrid.classList.add('hidden');
+      pickerStatus.classList.remove('hidden');
+      pickerStatus.textContent = serverEmojis.length === 0
+        ? 'No custom emojis found on this server. Paste a Unicode emoji directly into the input.'
+        : 'No server emojis match your search.';
+      return;
+    }
+
+    pickerStatus.classList.add('hidden');
+    pickerGrid.classList.remove('hidden');
+
+    filtered.forEach(em => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'relative w-10 h-10 rounded-md flex items-center justify-center hover:bg-[var(--bg-elevated)] border border-transparent hover:border-[var(--border-subtle)] transition-colors';
+      btn.title = `${em.formatted}${em.animated ? ' (animated)' : ''}`;
+
+      const img = document.createElement('img');
+      img.src = em.url;
+      img.alt = `:${em.name}:`;
+      img.className = 'w-7 h-7 object-contain';
+      img.loading = 'lazy';
+      btn.appendChild(img);
+
+      if (em.animated) {
+        const badge = document.createElement('span');
+        badge.className = 'absolute bottom-0 right-0 px-0.5 rounded text-[7px] font-mono font-bold bg-[var(--bg-canvas)] text-[var(--accent)] border border-[var(--border-subtle)] leading-tight';
+        badge.textContent = 'GIF';
+        btn.appendChild(badge);
+      }
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (activeEmojiTarget && typeof activeEmojiTarget.onSelect === 'function') {
+          activeEmojiTarget.onSelect(em.formatted);
+        }
+        closeEmojiPicker();
+      });
+
+      pickerGrid.appendChild(btn);
     });
   }
 
-  document.getElementById('add-rr-btn-row')?.addEventListener('click', () => {
-    if (editRrRows.length >= 5) return showToast('Discord allows up to 5 buttons per row.', 'error');
-    editRrRows.push({ label: 'Role', roleId: RR_GUILD_ROLES[0]?.id || '' });
-    renderEditRrRows();
+  function positionPopover(anchorEl) {
+    if (!popover || !anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = Math.min(320, window.innerWidth - 24);
+    const popH = 320;
+    let left = rect.right - popW;
+    if (left < 12) left = 12;
+    if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+    let top = rect.bottom + 6;
+    if (top + popH > window.innerHeight - 12 && rect.top > popH) {
+      top = rect.top - popH - 6;
+    }
+    popover.style.left = `${left}px`;
+    popover.style.top = `${Math.max(12, top)}px`;
+  }
+
+  function openEmojiPicker(anchorEl, target) {
+    activeEmojiTarget = target;
+    if (!popover) return;
+    popover.classList.remove('hidden');
+    positionPopover(anchorEl);
+    if (pickerSearch) {
+      pickerSearch.value = '';
+      setTimeout(() => pickerSearch.focus(), 20);
+    }
+    loadServerEmojis(false);
+    renderEmojiPickerGrid();
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function closeEmojiPicker() {
+    if (popover) popover.classList.add('hidden');
+    activeEmojiTarget = null;
+  }
+
+  pickerSearch?.addEventListener('input', renderEmojiPickerGrid);
+  document.getElementById('emoji-picker-close')?.addEventListener('click', closeEmojiPicker);
+  document.getElementById('emoji-picker-refresh')?.addEventListener('click', () => loadServerEmojis(true));
+  document.getElementById('rr-refresh-emojis-btn')?.addEventListener('click', async () => {
+    await loadServerEmojis(true);
+    if (window.showToast) {
+      showToast(serverEmojisError ? serverEmojisError : `Loaded ${serverEmojis.length} server emoji(s).`, serverEmojisError ? 'error' : 'success');
+    }
+  });
+  popover?.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => { if (popover && !popover.classList.contains('hidden')) closeEmojiPicker(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEmojiPicker(); });
+
+  // --- Create Form Wiring ---
+  buildOptionRows('create-rr-buttons', createRrRows, 'create');
+  renderCreatePreview();
+  loadServerEmojis(false);
+
+  document.getElementById('panel_title')?.addEventListener('input', renderCreatePreview);
+  document.getElementById('panel_desc')?.addEventListener('input', renderCreatePreview);
+  document.getElementById('rr_mode')?.addEventListener('change', renderCreatePreview);
+
+  document.getElementById('add-create-rr-row')?.addEventListener('click', () => {
+    const mode = document.getElementById('rr_mode')?.value || 'normal';
+    const max = getMaxForMode(mode);
+    if (createRrRows.length >= max) {
+      return showToast(mode === 'reaction' ? 'Discord allows up to 20 reactions per message.' : 'Discord allows up to 5 buttons per row.', 'error');
+    }
+    createRrRows.push({ label: 'Role', roleId: RR_GUILD_ROLES[0]?.id || '', emoji: '' });
+    buildOptionRows('create-rr-buttons', createRrRows, 'create');
+    renderCreatePreview();
   });
 
+  document.getElementById('rr-builder-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const roles = createRrRows
+      .filter(r => r && r.roleId)
+      .map(r => ({
+        label: String(r.label || 'Role').trim(),
+        roleId: String(r.roleId).trim(),
+        emoji: String(r.emoji || '').trim() || undefined
+      }));
+    if (roles.length === 0) return showToast('Add at least one role option.', 'error');
+
+    const submitBtn = document.getElementById('rr-publish-submit');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/guilds/${encodeURIComponent(RR_GUILD_ID)}/publish-reaction-panel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channelId: document.getElementById('rr_channel_id')?.value || '',
+          title: document.getElementById('panel_title')?.value.trim() || 'Select Your Roles',
+          description: document.getElementById('panel_desc')?.value.trim() || '',
+          mode: document.getElementById('rr_mode')?.value || 'normal',
+          roles
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (window.showToast) showToast(data.message || 'Role panel published!', 'success');
+        setTimeout(() => location.reload(), 450);
+      } else {
+        if (window.showToast) showToast(data.error || 'Failed publishing role panel.', 'error');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error publishing role panel.', 'error');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  // --- Edit Modal Wiring ---
   const editRrModal = document.getElementById('edit-rr-modal');
+  document.getElementById('edit-rr-mode')?.addEventListener('change', (e) => {
+    updateLimitHint('edit-rr-limit-hint', e.target.value);
+  });
+
+  document.getElementById('add-rr-btn-row')?.addEventListener('click', () => {
+    const mode = document.getElementById('edit-rr-mode')?.value || 'normal';
+    const max = getMaxForMode(mode);
+    if (editRrRows.length >= max) {
+      return showToast(mode === 'reaction' ? 'Discord allows up to 20 reactions per message.' : 'Discord allows up to 5 buttons per row.', 'error');
+    }
+    editRrRows.push({ label: 'Role', roleId: RR_GUILD_ROLES[0]?.id || '', emoji: '' });
+    buildOptionRows('edit-rr-buttons', editRrRows, 'edit');
+  });
+
   document.querySelectorAll('.edit-rr-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const p = JSON.parse(btn.getAttribute('data-panel'));
@@ -267,20 +775,24 @@
       document.getElementById('edit-rr-mode').value = p.mode || 'normal';
       document.getElementById('edit-rr-title').value = p.title || '';
       document.getElementById('edit-rr-desc').value = p.description || '';
-      editRrRows = Array.isArray(p.roles) ? JSON.parse(JSON.stringify(p.roles)) : [];
-      renderEditRrRows();
+      updateLimitHint('edit-rr-limit-hint', p.mode || 'normal');
+      editRrRows = Array.isArray(p.roles)
+        ? p.roles.map(r => ({ label: r.label || 'Role', roleId: r.roleId || '', emoji: r.emoji || '' }))
+        : [];
+      buildOptionRows('edit-rr-buttons', editRrRows, 'edit');
       editRrModal.classList.remove('hidden');
+      loadServerEmojis(false);
     });
   });
 
-  document.getElementById('close-edit-rr-modal')?.addEventListener('click', () => editRrModal.classList.add('hidden'));
-  document.getElementById('cancel-edit-rr-btn')?.addEventListener('click', () => editRrModal.classList.add('hidden'));
+  document.getElementById('close-edit-rr-modal')?.addEventListener('click', () => { closeEmojiPicker(); editRrModal.classList.add('hidden'); });
+  document.getElementById('cancel-edit-rr-btn')?.addEventListener('click', () => { closeEmojiPicker(); editRrModal.classList.add('hidden'); });
 
   document.getElementById('edit-rr-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = document.getElementById('edit-rr-id').value;
     try {
-      const res = await fetch(`/api/guilds/<%= guild.id %>/reaction-panels/${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/guilds/${encodeURIComponent(RR_GUILD_ID)}/reaction-panels/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -288,7 +800,13 @@
           mode: document.getElementById('edit-rr-mode').value,
           title: document.getElementById('edit-rr-title').value.trim(),
           description: document.getElementById('edit-rr-desc').value.trim(),
-          roles: editRrRows.filter(r => r.roleId)
+          roles: editRrRows
+            .filter(r => r && r.roleId)
+            .map(r => ({
+              label: String(r.label || 'Role').trim(),
+              roleId: String(r.roleId).trim(),
+              emoji: String(r.emoji || '').trim() || undefined
+            }))
         })
       });
       const data = await res.json();
@@ -305,7 +823,7 @@
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-id');
       try {
-        const res = await fetch(`/api/guilds/<%= guild.id %>/reaction-panels/${encodeURIComponent(id)}`, {
+        const res = await fetch(`/api/guilds/${encodeURIComponent(RR_GUILD_ID)}/reaction-panels/${encodeURIComponent(id)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ resend: true })
@@ -326,7 +844,7 @@
       if (!confirm('Delete this saved role menu?')) return;
       const id = btn.getAttribute('data-id');
       try {
-        const res = await fetch(`/api/guilds/<%= guild.id %>/reaction-panels/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const res = await fetch(`/api/guilds/${encodeURIComponent(RR_GUILD_ID)}/reaction-panels/${encodeURIComponent(id)}`, { method: 'DELETE' });
         const data = await res.json();
         if (res.ok && data.success) {
           showToast('Role menu deleted.');
@@ -338,5 +856,4 @@
     });
   });
 </script>
-<script src="/js/live-preview.js"></script>
 <%- include('partials/footer', { showSidebar: true }) %>

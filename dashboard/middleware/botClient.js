@@ -255,6 +255,73 @@ async function getGuildRoles(guildId) {
 }
 
 /**
+ * Fetch custom static & animated emojis for a guild from the active bot instance
+ * (with REST fallback if gateway cache isn't ready).
+ */
+async function getGuildEmojis(guildId) {
+  const { getEmojiImageUrl } = require('../../bot/utils/emojiHelper');
+  const gid = String(guildId ?? '').trim();
+  const client = getClientForGuild(gid);
+
+  if (client?.guilds?.cache) {
+    const guild = client.guilds.cache.get(gid) ||
+      (typeof client.guilds.fetch === 'function' ? await withFetchTimeout(client.guilds.fetch(gid).catch(() => null), 5000) : null);
+    if (guild && guild.emojis) {
+      let collection = guild.emojis.cache;
+      if (!collection || collection.size === 0) {
+        if (typeof guild.emojis.fetch === 'function') {
+          const fetched = await withFetchTimeout(guild.emojis.fetch().catch(() => null), 5000);
+          if (fetched) collection = fetched;
+          else collection = guild.emojis.cache;
+        }
+      }
+      if (collection && typeof collection.values === 'function') {
+        const list = [];
+        for (const e of collection.values()) {
+          if (!e || e.available === false) continue;
+          const animated = Boolean(e.animated);
+          const id = String(e.id);
+          const name = String(e.name || 'emoji');
+          list.push({
+            id,
+            name,
+            animated,
+            url: typeof e.imageURL === 'function' ? e.imageURL({ size: 48 }) : getEmojiImageUrl(id, animated, 48),
+            formatted: typeof e.toString === 'function' ? e.toString() : `<${animated ? 'a' : ''}:${name}:${id}>`
+          });
+        }
+        return list.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    }
+  }
+
+  try {
+    const rest = getRest();
+    if (!rest) return [];
+    const emojis = await rest.get(Routes.guildEmojis(gid), { signal: discordSignal() });
+    if (!Array.isArray(emojis)) return [];
+    return emojis
+      .filter(e => e && e.available !== false && e.id)
+      .map(e => {
+        const animated = Boolean(e.animated);
+        const id = String(e.id);
+        const name = String(e.name || 'emoji');
+        return {
+          id,
+          name,
+          animated,
+          url: getEmojiImageUrl(id, animated, 48),
+          formatted: `<${animated ? 'a' : ''}:${name}:${id}>`
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    logger.warn(`Error fetching emojis for guild ${gid}: ${err.message}`, 'DASHBOARD_API');
+    return [];
+  }
+}
+
+/**
  * Return bot role hierarchy & ManageRoles permission status for a guild
  */
 function getBotRoleInfo(guildId) {
@@ -418,31 +485,52 @@ async function editDiscordMessage({ guildId, channelId, messageId, gatewayPayloa
   }
 }
 
-function buildReactionPanelPayload(guildId, title, description, buttons, mode, { guildSettings = null, isPremium = false } = {}) {
+function buildReactionPanelPayload(guildId, title, description, buttons, mode, { guildSettings = null, isPremium = false, liveGuild = null } = {}) {
   const { createRichEmbed } = require('../../bot/utils/embedBuilder');
+  const { parseDiscordEmoji, toComponentEmoji } = require('../../bot/utils/emojiHelper');
   const client = getClientForGuild(guildId);
-  const liveGuild = client?.guilds?.cache?.get(String(guildId)) || null;
+  const resolvedGuild = liveGuild || client?.guilds?.cache?.get(String(guildId)) || null;
+  const resolvedMode = String(mode || 'normal');
+  const isClassicReaction = resolvedMode === 'reaction';
+
+  let embedDesc = String(description || '').trim();
+  if (isClassicReaction && Array.isArray(buttons) && buttons.length > 0) {
+    const lines = buttons.slice(0, 20).map(b => {
+      const parsed = b.emoji ? parseDiscordEmoji(b.emoji, resolvedGuild) : null;
+      const prefix = parsed ? `${parsed.formatted} ` : '';
+      return `${prefix}<@&${b.roleId}> — ${String(b.label || 'Role').slice(0, 80)}`;
+    });
+    embedDesc = `${embedDesc ? `${embedDesc}\n\n` : ''}${lines.join('\n')}`;
+  }
 
   const embed = createRichEmbed({
-    guild: liveGuild,
+    guild: resolvedGuild,
     client,
     guildSettings,
     isPremium,
     title,
-    description,
+    description: embedDesc,
     color: '#5865F2',
     module: 'Reaction Roles',
     action: 'Role Panel',
-    footer: `Mode: ${String(mode || 'normal').toUpperCase()} • Click to assign`
+    footer: isClassicReaction
+      ? 'React below to assign or remove roles'
+      : `Mode: ${resolvedMode.toUpperCase()} • Click to assign`
   });
 
-  const actionComponents = (buttons || []).slice(0, 5).map(b => ({
-    type: 2, // BUTTON
-    style: 2, // Secondary (Gray)
-    label: String(b.label || 'Role').slice(0, 80),
-    emoji: b.emoji ? { name: b.emoji } : undefined,
-    custom_id: `rr:${b.roleId}:${mode || 'normal'}:panel`
-  }));
+  const actionComponents = isClassicReaction
+    ? []
+    : (buttons || []).slice(0, 5).map(b => {
+        const comp = {
+          type: 2, // BUTTON
+          style: 2, // Secondary (Gray)
+          label: String(b.label || 'Role').slice(0, 80),
+          custom_id: `rr:${b.roleId}:${resolvedMode}:panel`
+        };
+        const safeEmoji = b.emoji ? toComponentEmoji(b.emoji, resolvedGuild) : undefined;
+        if (safeEmoji) comp.emoji = safeEmoji;
+        return comp;
+      });
 
   const components = actionComponents.length > 0 ? [{ type: 1, components: actionComponents }] : [];
   return {
@@ -451,32 +539,69 @@ function buildReactionPanelPayload(guildId, title, description, buttons, mode, {
   };
 }
 
+async function applyClassicReactions(msg, buttons, liveGuild) {
+  if (!msg || typeof msg.react !== 'function' || !Array.isArray(buttons)) return;
+  const { parseDiscordEmoji } = require('../../bot/utils/emojiHelper');
+  for (const b of buttons.slice(0, 20)) {
+    const parsed = b?.emoji ? parseDiscordEmoji(b.emoji, liveGuild) : null;
+    if (!parsed || !parsed.reactionKey) continue;
+    try {
+      await msg.react(parsed.reactionKey);
+    } catch (err) {
+      logger.warn(`Skipped reaction emoji "${b.emoji}" on message ${msg.id}: ${err.message}`, 'REACTION_ROLE');
+    }
+  }
+}
+
 /**
  * Publish a reaction / button role panel to Discord
  */
 async function publishReactionPanel(guildId, channelId, title, description, buttons, mode, options = {}) {
+  const { ensureGuildEmojisFetched } = require('../../bot/utils/emojiHelper');
   const client = guildId ? getClientForGuild(guildId) : null;
-  const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, options);
-  if (client?.guilds?.cache) {
-    const guild = client.guilds.cache.get(String(guildId));
-    const channel = guild?.channels.cache.get(String(channelId)) ||
-      (guild && typeof guild.channels.fetch === 'function' ? await guild.channels.fetch(String(channelId)).catch(() => null) : null);
+  const liveGuild = client?.guilds?.cache?.get(String(guildId)) || null;
+  if (liveGuild) {
+    await ensureGuildEmojisFetched(liveGuild, buttons);
+  }
+  const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, { ...options, liveGuild });
+  if (liveGuild) {
+    const channel = liveGuild.channels.cache.get(String(channelId)) ||
+      (typeof liveGuild.channels.fetch === 'function' ? await liveGuild.channels.fetch(String(channelId)).catch(() => null) : null);
     if (channel && channel.isTextBased()) {
       const msg = await channel.send(body);
+      if (String(mode || 'normal') === 'reaction') {
+        await applyClassicReactions(msg, buttons, liveGuild);
+      }
       return { id: msg.id, channelId: channel.id };
     }
   }
   const rest = getRest();
   if (!rest) throw new Error('Bot token is not configured.');
-  return rest.post(Routes.channelMessages(channelId), { body, signal: discordSignal() });
+  const sent = await rest.post(Routes.channelMessages(channelId), { body, signal: discordSignal() });
+  if (String(mode || 'normal') === 'reaction' && sent?.id) {
+    const { parseDiscordEmoji } = require('../../bot/utils/emojiHelper');
+    for (const b of (buttons || []).slice(0, 20)) {
+      const parsed = b?.emoji ? parseDiscordEmoji(b.emoji, null) : null;
+      if (!parsed) continue;
+      const reactionStr = parsed.isCustom ? `${parsed.name}:${parsed.id}` : parsed.unicode;
+      await rest.put(Routes.channelMessageOwnReaction(channelId, sent.id, reactionStr), { signal: discordSignal() }).catch(() => {});
+    }
+  }
+  return sent;
 }
 
 /**
  * Update an existing live reaction / button role panel in Discord (with deleted-message auto re-send fallback)
  */
 async function updateReactionPanelMessage(guildId, channelId, messageId, title, description, buttons, mode, options = {}) {
-  const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, options);
-  return editDiscordMessage({
+  const { ensureGuildEmojisFetched } = require('../../bot/utils/emojiHelper');
+  const client = guildId ? getClientForGuild(guildId) : null;
+  const liveGuild = client?.guilds?.cache?.get(String(guildId)) || null;
+  if (liveGuild) {
+    await ensureGuildEmojisFetched(liveGuild, buttons);
+  }
+  const body = buildReactionPanelPayload(guildId, title, description, buttons, mode, { ...options, liveGuild });
+  const result = await editDiscordMessage({
     guildId,
     channelId,
     messageId,
@@ -484,6 +609,15 @@ async function updateReactionPanelMessage(guildId, channelId, messageId, title, 
     restBody: body,
     resendFn: () => publishReactionPanel(guildId, channelId, title, description, buttons, mode, options)
   });
+  if (result?.updated && !result?.resent && String(mode || 'normal') === 'reaction' && liveGuild) {
+    const channel = liveGuild.channels.cache.get(String(channelId)) ||
+      (typeof liveGuild.channels.fetch === 'function' ? await liveGuild.channels.fetch(String(channelId)).catch(() => null) : null);
+    if (channel && channel.isTextBased()) {
+      const existingMsg = await channel.messages.fetch(String(messageId)).catch(() => null);
+      if (existingMsg) await applyClassicReactions(existingMsg, buttons, liveGuild);
+    }
+  }
+  return result;
 }
 
 function buildEmbedAnnouncementPayload(guildId, embedData, { guildSettings = null, isPremium = false } = {}) {
@@ -668,17 +802,20 @@ async function buildTicketPanelPayload(guildId, panelData, categories = [], { gu
             label: String(c.name || 'Support').substring(0, 100),
             description: (c.description || `Open a ${c.name} ticket`).substring(0, 100),
             value: c.id,
-            emoji: c.emoji || undefined
+            emoji: require('../../bot/utils/emojiHelper').toBuilderEmoji(c.emoji, getClientForGuild(guildId)?.guilds?.cache?.get(String(guildId)) || null) || undefined
           }))
         );
       components.push(new ActionRowBuilder().addComponents(select));
     } else {
+      const { toBuilderEmoji } = require('../../bot/utils/emojiHelper');
+      const liveGuild = getClientForGuild(guildId)?.guilds?.cache?.get(String(guildId)) || null;
       const buttons = categories.slice(0, 5).map(cat => {
         const btn = new ButtonBuilder()
           .setCustomId(`ticket_create:${cat.id}`)
           .setLabel(String(cat.name || 'Support').slice(0, 80))
           .setStyle(styleMap[cat.buttonColor] || ButtonStyle.Primary);
-        if (cat.emoji) btn.setEmoji(cat.emoji);
+        const safeEmoji = cat.emoji ? toBuilderEmoji(cat.emoji, liveGuild) : undefined;
+        if (safeEmoji) btn.setEmoji(safeEmoji);
         return btn;
       });
       components.push(new ActionRowBuilder().addComponents(buttons));
@@ -932,6 +1069,7 @@ module.exports = {
   getGuildChannels,
   getGuildCategories,
   getGuildRoles,
+  getGuildEmojis,
   getBotRoleInfo,
   getGuildDetails,
   publishReactionPanel,
