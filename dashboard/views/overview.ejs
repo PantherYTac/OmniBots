@@ -68,11 +68,16 @@
     <%
       const ovIsPrem = Boolean((typeof isPremiumEdition !== 'undefined' && isPremiumEdition) || (typeof premiumConfig !== 'undefined' && premiumConfig && premiumConfig.isActive));
       const ovModules = [
+        { href: `/dashboard/${guild.id}/tickets`, icon: 'ticket', label: 'Ticket System', desc: 'Multi-panel tickets, claim/close & HTML transcripts', badge: 'Active', badgeClass: 'badge-success' },
+        { href: `/dashboard/${guild.id}/giveaways`, icon: 'gift', label: 'Giveaways', desc: 'Create, edit, end early & reroll w/ rich embeds', badge: 'Active', badgeClass: 'badge-success' },
+        { href: `/dashboard/${guild.id}/leveling`, icon: 'award', label: 'Leveling & Rewards', desc: 'Message/voice XP, cooldowns, role rewards & leaderboard', badge: 'Active', badgeClass: 'badge-success' },
+        { href: `/dashboard/${guild.id}/moderation`, icon: 'gavel', label: 'Moderation Suite', desc: 'Warn, timeout, kick, ban, unban, slowmode & purge', badge: 'Active', badgeClass: 'badge-success' },
+        { href: `/dashboard/${guild.id}/server-stats`, icon: 'bar-chart-3', label: 'Live Server Stats', desc: 'Auto-updating voice counters (10-min safe sync)', badge: 'Active', badgeClass: 'badge-success' },
         { href: `/dashboard/${guild.id}/applications`, icon: 'globe', label: 'Branded Website Forms', desc: 'Custom web application portals & server branding', badge: ovIsPrem ? 'Active' : 'Premium', badgeClass: ovIsPrem ? 'badge-success' : 'badge-accent' },
         { href: `/dashboard/${guild.id}/social-alerts`, icon: 'radio', label: ovIsPrem ? 'Unlimited Social Alerts' : 'Social & Live Alerts', desc: ovIsPrem ? 'Unlimited YouTube, Twitch, Kick & RSS feeds' : 'YouTube, Twitch, Kick & RSS (3 free feeds)', badge: ovIsPrem ? 'Unlimited' : 'Active', badgeClass: ovIsPrem ? 'badge-success' : 'badge-neutral' },
         { href: `/dashboard/${guild.id}/custom-applications`, icon: 'file-plus-2', label: 'Custom Applications', desc: 'Builder, Creator, Event Team & Whitelist flows', badge: 'Active', badgeClass: 'badge-success' },
         { href: `/dashboard/${guild.id}/modules/staff`, icon: 'users', label: 'Staff Hierarchy', desc: 'Ordered roles, LOA queue, shifts & promotions', badge: 'Active', badgeClass: 'badge-success' },
-        { href: `/dashboard/${guild.id}/logs`, icon: 'scroll-text', label: 'Audit & Event Logs', desc: '26 independent event toggles & channel routes', badge: 'Active', badgeClass: 'badge-success' },
+        { href: `/dashboard/${guild.id}/logs`, icon: 'scroll-text', label: 'Audit & Event Logs', desc: '27 independent event toggles & before/after diffs', badge: 'Active', badgeClass: 'badge-success' },
         { href: `/dashboard/premium-preview/ai-assistant`, icon: 'bot', label: 'AI Assistant', desc: 'Smart commands & server assistance', badge: 'Soon', badgeClass: 'badge-neutral' },
         { href: `/dashboard/${guild.id}/voice-music`, icon: 'music', label: 'Voice Music', desc: 'Dedicated voice channel playback engine', badge: 'Soon', badgeClass: 'badge-neutral' }
       ];

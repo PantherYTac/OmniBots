@@ -220,7 +220,14 @@
         <a href="/dashboard/<%= gid %>/leveling" class="<%= navClass('leveling') %>">
           <span class="flex items-center gap-2">
             <i data-lucide="award" class="w-4 h-4 flex-shrink-0"></i>
-            <span>Leveling &amp; Shop</span>
+            <span>Leveling &amp; XP</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/economy" class="<%= navClass('economy') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="coins" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Economy &amp; Shop</span>
           </span>
         </a>
 
@@ -228,6 +235,48 @@
           <span class="flex items-center gap-2">
             <i data-lucide="code-2" class="w-4 h-4 flex-shrink-0"></i>
             <span>Custom Commands</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/temp-voice" class="<%= navClass('temp-voice') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="mic" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Join-to-Create Voice</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/starboard" class="<%= navClass('starboard') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="star" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Starboard</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/suggestions" class="<%= navClass('suggestions') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="lightbulb" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Suggestions</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/counting" class="<%= navClass('counting') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="hash" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Counting</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/giveaways" class="<%= navClass('giveaways') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="gift" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Giveaways</span>
+          </span>
+        </a>
+
+        <a href="/dashboard/<%= gid %>/server-stats" class="<%= navClass('server-stats') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="bar-chart-3" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Live Server Stats</span>
           </span>
         </a>
 
@@ -250,6 +299,13 @@
       <!-- Group 3: MODERATION & STAFF -->
       <div class="space-y-0.5">
         <div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">Moderation &amp; Staff</div>
+
+        <a href="/dashboard/<%= gid %>/moderation" class="<%= navClass('moderation') %>">
+          <span class="flex items-center gap-2">
+            <i data-lucide="gavel" class="w-4 h-4 flex-shrink-0"></i>
+            <span>Moderation Suite</span>
+          </span>
+        </a>
 
         <a href="/dashboard/<%= gid %>/automod" class="<%= navClass('automod') %>">
           <span class="flex items-center gap-2">
@@ -317,46 +373,6 @@
         <span class="flex items-center gap-2 min-w-0">
           <i data-lucide="bot" class="w-4 h-4 flex-shrink-0 text-[var(--accent)]"></i>
           <span class="truncate">AI Assistant</span>
-        </span>
-        <span class="badge-pro flex-shrink-0">Soon</span>
-      </a>
-
-      <a href="/dashboard/premium-preview/visual-card-studio" class="<%= navClass('preview:visual-card-studio') %>">
-        <span class="flex items-center gap-2 min-w-0">
-          <i data-lucide="image" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
-          <span class="truncate">Visual Card Studio</span>
-        </span>
-        <span class="badge-pro flex-shrink-0">Soon</span>
-      </a>
-
-      <a href="/dashboard/premium-preview/staff-auto-promotion" class="<%= navClass('preview:staff-auto-promotion') %>">
-        <span class="flex items-center gap-2 min-w-0">
-          <i data-lucide="trending-up" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
-          <span class="truncate">Auto-Promotion</span>
-        </span>
-        <span class="badge-pro flex-shrink-0">Soon</span>
-      </a>
-
-      <a href="/dashboard/premium-preview/server-snapshots" class="<%= navClass('preview:server-snapshots') %>">
-        <span class="flex items-center gap-2 min-w-0">
-          <i data-lucide="history" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
-          <span class="truncate">Server Snapshots</span>
-        </span>
-        <span class="badge-pro flex-shrink-0">Soon</span>
-      </a>
-
-      <a href="/dashboard/premium-preview/ticket-faq-deflector" class="<%= navClass('preview:ticket-faq-deflector') %>">
-        <span class="flex items-center gap-2 min-w-0">
-          <i data-lucide="sparkles" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
-          <span class="truncate">FAQ Deflector</span>
-        </span>
-        <span class="badge-pro flex-shrink-0">Soon</span>
-      </a>
-
-      <a href="/dashboard/premium-preview/invite-retention" class="<%= navClass('preview:invite-retention') %>">
-        <span class="flex items-center gap-2 min-w-0">
-          <i data-lucide="bar-chart-3" class="w-4 h-4 flex-shrink-0 text-[#71717A]"></i>
-          <span class="truncate">7-Day Retention</span>
         </span>
         <span class="badge-pro flex-shrink-0">Soon</span>
       </a>

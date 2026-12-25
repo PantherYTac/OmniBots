@@ -3,6 +3,9 @@
  */
 
 const { SlashCommandBuilder, PermissionsBitField, ChannelType } = require('discord.js');
+const { createRichEmbed } = require('../../utils/embedBuilder');
+const { db } = require('../../../shared');
+const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -28,10 +31,34 @@ module.exports = {
 
     await targetChannel.setRateLimitPerUser(seconds);
 
-    if (seconds === 0) {
-      return interaction.reply({ content: `✅ Slowmode disabled in ${targetChannel}.` });
-    } else {
-      return interaction.reply({ content: `⏱️ Slowmode set to **${seconds}s** per message in ${targetChannel}.` });
-    }
+    await db.auditLogs.log(interaction.guild.id, 'CHANNEL_SLOWMODE', `Slowmode set to ${seconds}s in #${targetChannel.name} by ${interaction.user.tag}`, {
+      channelId: targetChannel.id,
+      moderatorId: interaction.user.id,
+      seconds
+    });
+
+    await dispatchLogEvent({
+      guild: interaction.guild,
+      eventKey: 'channel_update',
+      title: 'Channel Slowmode Updated',
+      fields: [
+        { name: 'Channel', value: `${targetChannel} (\`${targetChannel.id}\`)`, inline: true },
+        { name: 'Slowmode', value: seconds === 0 ? 'Disabled' : `${seconds}s`, inline: true },
+        { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true }
+      ],
+      footer: `Channel ID: ${targetChannel.id}`
+    }).catch(() => {});
+
+    const embed = createRichEmbed({
+      guild: interaction.guild,
+      client: interaction.client,
+      color: seconds === 0 ? '#10B981' : '#6366F1',
+      title: 'Slowmode Updated',
+      description: seconds === 0
+        ? `Slowmode disabled in ${targetChannel}.`
+        : `Slowmode set to **${seconds}s** per message in ${targetChannel}.`,
+      module: 'Moderation'
+    });
+    return interaction.reply({ embeds: [embed] });
   }
 };

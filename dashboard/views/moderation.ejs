@@ -1,0 +1,294 @@
+<%- include('partials/head', { title: `${guild.name} - Moderation Suite` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'moderation', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Moderation Suite</h1>
+          <span class="badge badge-success font-mono text-[10px]">Active</span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Manage warnings, execute quick moderation actions, and configure mod-log routing and auto-escalation.</p>
+      </div>
+      <div class="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+        <span class="badge font-mono">/warn</span>
+        <span class="badge font-mono">/timeout</span>
+        <span class="badge font-mono">/kick</span>
+        <span class="badge font-mono">/ban</span>
+        <span class="badge font-mono">/unban</span>
+        <span class="badge font-mono">/slowmode</span>
+        <span class="badge font-mono">/purge</span>
+      </div>
+    </div>
+
+    <!-- Quick Moderation Action & Mod-Log Settings -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <section class="surface-card p-5 space-y-4">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Issue Moderation Action</h2>
+          <p class="text-xs text-[var(--text-muted)]">Execute warn, timeout, kick, ban, or unban directly and record in warning history.</p>
+        </div>
+
+        <form id="mod-action-form" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="mod-action-type" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Action</label>
+              <select id="mod-action-type" class="w-full px-3 py-2 text-xs">
+                <option value="warn">Warn</option>
+                <option value="timeout">Timeout</option>
+                <option value="kick">Kick</option>
+                <option value="ban">Ban</option>
+                <option value="unban">Unban</option>
+              </select>
+            </div>
+            <div>
+              <label for="mod-user-id" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Discord User ID</label>
+              <input type="text" id="mod-user-id" required placeholder="123456789012345678" class="w-full px-3 py-2 text-xs font-mono">
+            </div>
+          </div>
+
+          <div id="mod-duration-wrap" class="hidden">
+            <label for="mod-duration" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Timeout Duration (e.g. 10m, 1h, 1d)</label>
+            <input type="text" id="mod-duration" value="10m" class="w-full px-3 py-2 text-xs font-mono">
+          </div>
+
+          <div>
+            <label for="mod-reason" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Reason</label>
+            <input type="text" id="mod-reason" placeholder="Reason for moderation action" class="w-full px-3 py-2 text-xs">
+          </div>
+
+          <div class="flex justify-end">
+            <button type="submit" class="btn-primary text-xs px-4 py-2">
+              <i data-lucide="gavel" class="w-3.5 h-3.5"></i>
+              <span>Execute Action</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="surface-card p-5 space-y-4">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Mod-Log Channel &amp; Auto-Escalation</h2>
+          <p class="text-xs text-[var(--text-muted)]">Route moderation actions and automatically escalate repeat warnings.</p>
+        </div>
+
+        <form id="mod-settings-form" class="space-y-3">
+          <div>
+            <label for="mod-log-channel" class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Default Mod-Log Channel</label>
+            <select id="mod-log-channel" class="w-full px-3 py-2 text-xs">
+              <option value="">Use Audit &amp; Event Logs defaults</option>
+              <% channels.forEach(ch => { %>
+                <option value="<%= ch.id %>" <%= settings?.logging?.splitChannels?.modLogs === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+              <% }); %>
+            </select>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-medium text-[var(--text-secondary)]">Auto-Escalation Thresholds</span>
+              <button type="button" onclick="addEscalationRow()" class="text-[11px] text-[var(--accent)] hover:underline">+ Add Rule</button>
+            </div>
+            <div id="escalation-rows" class="space-y-2">
+              <% const escRules = (settings?.automod?.escalation || []); %>
+              <% escRules.forEach((r, idx) => { %>
+                <div class="esc-row grid grid-cols-12 gap-2 items-center">
+                  <input type="number" min="1" value="<%= r.warns %>" class="esc-warns col-span-3 px-2 py-1.5 text-xs font-mono" placeholder="Warns">
+                  <select class="esc-action col-span-4 px-2 py-1.5 text-xs">
+                    <option value="timeout" <%= r.action === 'timeout' ? 'selected' : '' %>>Timeout</option>
+                    <option value="kick" <%= r.action === 'kick' ? 'selected' : '' %>>Kick</option>
+                    <option value="ban" <%= r.action === 'ban' ? 'selected' : '' %>>Ban</option>
+                  </select>
+                  <input type="text" value="<%= r.duration || '1h' %>" class="esc-duration col-span-4 px-2 py-1.5 text-xs font-mono" placeholder="1h">
+                  <button type="button" onclick="this.closest('.esc-row').remove()" class="col-span-1 text-[var(--text-muted)] hover:text-[#EF4444]">
+                    <i data-lucide="x" class="w-3.5 h-3.5 mx-auto"></i>
+                  </button>
+                </div>
+              <% }); %>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="submit" class="btn-secondary text-xs px-4 py-2">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              <span>Save Moderation Settings</span>
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Warning & Infraction History -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Warning &amp; Infraction History</h2>
+          <p class="text-xs text-[var(--text-muted)]">Search by Discord User ID, edit reasons inline, or remove entries.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input type="text" id="mod-filter-user" oninput="filterInfractions()" placeholder="Filter by User ID..." class="px-2.5 py-1.5 text-xs font-mono w-44">
+          <select id="mod-filter-type" onchange="filterInfractions()" class="px-2.5 py-1.5 text-xs">
+            <option value="">All Types</option>
+            <option value="warn">Warn</option>
+            <option value="timeout">Timeout</option>
+            <option value="kick">Kick</option>
+            <option value="ban">Ban</option>
+            <option value="unban">Unban</option>
+          </select>
+        </div>
+      </div>
+
+      <% if (!infractions || infractions.length === 0) { %>
+        <div class="p-10 text-center text-xs text-[var(--text-muted)]">No infractions recorded for this server yet.</div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+                <th class="py-2.5 px-4 font-medium">Type</th>
+                <th class="py-2.5 px-4 font-medium">Target User ID</th>
+                <th class="py-2.5 px-4 font-medium">Reason</th>
+                <th class="py-2.5 px-4 font-medium">Moderator</th>
+                <th class="py-2.5 px-4 font-medium">Date</th>
+                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="infractions-tbody" class="divide-y divide-[var(--border-subtle)] tabular-nums">
+              <% infractions.forEach(inf => { %>
+                <tr class="inf-row hover:bg-[var(--bg-elevated)]/40" data-user="<%= inf.userId || inf.targetId || '' %>" data-type="<%= (inf.type || 'warn').toLowerCase() %>">
+                  <td class="py-2.5 px-4">
+                    <span class="badge font-mono text-[10px] uppercase <%= inf.type === 'ban' ? 'bg-red-500/15 text-red-400 border-red-500/30' : (inf.type === 'unban' ? 'badge-success' : 'badge-neutral') %>"><%= inf.type || 'warn' %></span>
+                  </td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-primary)]"><%= inf.userId || inf.targetId || '—' %></td>
+                  <td class="py-2.5 px-4 text-[var(--text-secondary)] max-w-xs break-words"><%= inf.reason || 'No reason provided' %></td>
+                  <td class="py-2.5 px-4 font-mono text-[11px] text-[var(--text-muted)]"><%= inf.moderatorId || '—' %></td>
+                  <td class="py-2.5 px-4 font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap"><%= inf.timestamp ? new Date(inf.timestamp).toLocaleString() : '—' %></td>
+                  <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick="editInfraction('<%= inf.id %>', '<%= String(inf.reason || '').replace(/'/g, '\\\'').replace(/\n/g, ' ') %>')" title="Edit reason" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteInfraction('<%= inf.id %>')" title="Delete infraction" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+
+  </div>
+</main>
+
+<script>
+  const modGuildId = '<%= guild.id %>';
+
+  document.getElementById('mod-action-type').addEventListener('change', (e) => {
+    document.getElementById('mod-duration-wrap').classList.toggle('hidden', e.target.value !== 'timeout');
+  });
+
+  document.getElementById('mod-action-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+      action: document.getElementById('mod-action-type').value,
+      userId: document.getElementById('mod-user-id').value.trim(),
+      duration: document.getElementById('mod-duration').value.trim(),
+      reason: document.getElementById('mod-reason').value.trim()
+    };
+    const res = await fetch(`/api/guilds/${modGuildId}/moderation/actions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast(data.message || 'Action executed.', 'success');
+      setTimeout(() => location.reload(), 500);
+    } else if (window.showToast) showToast(data.error || 'Action failed.', 'error');
+  });
+
+  function addEscalationRow() {
+    const wrap = document.getElementById('escalation-rows');
+    const div = document.createElement('div');
+    div.className = 'esc-row grid grid-cols-12 gap-2 items-center';
+    div.innerHTML = `
+      <input type="number" min="1" value="3" class="esc-warns col-span-3 px-2 py-1.5 text-xs font-mono" placeholder="Warns">
+      <select class="esc-action col-span-4 px-2 py-1.5 text-xs">
+        <option value="timeout">Timeout</option>
+        <option value="kick">Kick</option>
+        <option value="ban">Ban</option>
+      </select>
+      <input type="text" value="1h" class="esc-duration col-span-4 px-2 py-1.5 text-xs font-mono" placeholder="1h">
+      <button type="button" onclick="this.closest('.esc-row').remove()" class="col-span-1 text-[var(--text-muted)] hover:text-[#EF4444]">
+        <i data-lucide="x" class="w-3.5 h-3.5 mx-auto"></i>
+      </button>
+    `;
+    wrap.appendChild(div);
+    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+  }
+
+  document.getElementById('mod-settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const escalation = Array.from(document.querySelectorAll('#escalation-rows .esc-row')).map(row => ({
+      warns: parseInt(row.querySelector('.esc-warns').value, 10) || 1,
+      action: row.querySelector('.esc-action').value,
+      duration: row.querySelector('.esc-duration').value.trim() || '1h'
+    }));
+    const res = await fetch(`/api/guilds/${modGuildId}/moderation/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        modLogsChannelId: document.getElementById('mod-log-channel').value,
+        escalation
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Moderation settings saved.', 'success');
+    } else if (window.showToast) showToast(data.error || 'Failed saving settings.', 'error');
+  });
+
+  function filterInfractions() {
+    const uid = document.getElementById('mod-filter-user').value.trim();
+    const type = document.getElementById('mod-filter-type').value;
+    document.querySelectorAll('#infractions-tbody .inf-row').forEach(tr => {
+      const matchU = !uid || tr.dataset.user.includes(uid);
+      const matchT = !type || tr.dataset.type === type;
+      tr.classList.toggle('hidden', !(matchU && matchT));
+    });
+  }
+
+  async function editInfraction(id, currentReason) {
+    const nextReason = prompt('Update reason for this infraction:', currentReason);
+    if (nextReason === null || !nextReason.trim()) return;
+    const res = await fetch(`/api/guilds/${modGuildId}/moderation/warnings/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: nextReason.trim() })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Warning reason updated.', 'success');
+      setTimeout(() => location.reload(), 400);
+    } else if (window.showToast) showToast(data.error || 'Update failed.', 'error');
+  }
+
+  async function deleteInfraction(id) {
+    if (!confirm('Remove this infraction from history?')) return;
+    const res = await fetch(`/api/guilds/${modGuildId}/moderation/warnings/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Infraction removed.', 'success');
+      setTimeout(() => location.reload(), 400);
+    } else if (window.showToast) showToast(data.error || 'Delete failed.', 'error');
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

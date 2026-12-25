@@ -1,0 +1,98 @@
+<%- include('partials/head', { title: `${guild.name} - Counting Channel` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'counting', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-4xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Counting Channel</h1>
+          <span class="badge badge-success font-mono text-[10px]">Active</span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Configure the sequential counting validator channel, rules, and current count.</p>
+      </div>
+      <button type="button" onclick="resetCounter()" class="btn-secondary text-xs px-3.5 py-2 flex-shrink-0">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        <span>Reset to 0</span>
+      </button>
+    </div>
+
+    <% const ct = settings.counting || {}; %>
+    <form id="counting-form" class="surface-card p-6 space-y-5">
+      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">Validator Settings</h2>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="ct-enabled" <%= ct.enabled ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Enabled</span>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label for="ct-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Counting Channel</label>
+          <select id="ct-channel" class="w-full px-3 py-2 text-xs">
+            <option value="">Select a channel</option>
+            <% channels.forEach(ch => { %>
+              <option value="<%= ch.id %>" <%= ct.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div>
+          <label for="ct-current" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Current Number</label>
+          <input type="number" id="ct-current" min="0" value="<%= ct.currentNumber || 0 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-6">
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="ct-reset" <%= ct.resetOnMistake ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Reset count to 0 on mistake</span>
+        </label>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="ct-sameuser" <%= ct.allowSameUser ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Allow same user to count twice in a row</span>
+        </label>
+      </div>
+
+      <div class="flex justify-end pt-3 border-t border-[var(--border-subtle)]">
+        <button type="submit" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Counting Settings</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<script>
+  document.getElementById('counting-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/guilds/<%= guild.id %>/counting', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: document.getElementById('ct-enabled').checked,
+        channelId: document.getElementById('ct-channel').value,
+        currentNumber: parseInt(document.getElementById('ct-current').value, 10) || 0,
+        resetOnMistake: document.getElementById('ct-reset').checked,
+        allowSameUser: document.getElementById('ct-sameuser').checked
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) showToast('Counting settings saved.', 'success');
+    else showToast(data.error || 'Failed saving settings.', 'error');
+  });
+
+  async function resetCounter() {
+    if (!confirm('Reset the server counting progress back to 0?')) return;
+    const res = await fetch('/api/guilds/<%= guild.id %>/counting/reset', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      document.getElementById('ct-current').value = 0;
+      showToast('Counter reset to 0.', 'success');
+    } else showToast(data.error || 'Failed resetting counter.', 'error');
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

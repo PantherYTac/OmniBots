@@ -1,0 +1,88 @@
+<%- include('partials/head', { title: `${guild.name} - Starboard` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'starboard', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-4xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+    <div class="border-b border-[var(--border-subtle)] pb-5">
+      <div class="flex items-center gap-2">
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Starboard Highlights</h1>
+        <span class="badge badge-success font-mono text-[10px]">Active</span>
+      </div>
+      <p class="text-sm text-[var(--text-secondary)] mt-1">Automatically showcase popular community messages when they cross a reaction threshold.</p>
+    </div>
+
+    <% const sb = settings.starboard || {}; %>
+    <form id="starboard-form" class="surface-card p-6 space-y-5">
+      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">Starboard Configuration</h2>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="sb-enabled" <%= sb.enabled !== false ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Enabled</span>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label for="sb-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Starboard Channel</label>
+          <select id="sb-channel" class="w-full px-3 py-2 text-xs">
+            <option value="">Select a channel</option>
+            <% channels.forEach(ch => { %>
+              <option value="<%= ch.id %>" <%= sb.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div>
+          <label for="sb-threshold" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Required Reactions</label>
+          <input type="number" id="sb-threshold" min="1" max="50" value="<%= sb.threshold || 3 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label for="sb-emoji" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Trigger Reaction Emoji</label>
+          <input type="text" id="sb-emoji" value="<%= sb.emoji || '\u2B50' %>" maxlength="32" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div>
+          <label for="sb-color" class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Embed Accent Color</label>
+          <input type="text" id="sb-color" value="<%= sb.color || '#F59E0B' %>" placeholder="#F59E0B" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+        <input type="checkbox" id="sb-selfstar" <%= sb.selfStar ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <span>Allow message authors to star their own messages</span>
+      </label>
+
+      <div class="flex justify-end pt-3 border-t border-[var(--border-subtle)]">
+        <button type="submit" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Starboard Settings</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<script>
+  document.getElementById('starboard-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/guilds/<%= guild.id %>/starboard', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: document.getElementById('sb-enabled').checked,
+        channelId: document.getElementById('sb-channel').value,
+        threshold: parseInt(document.getElementById('sb-threshold').value, 10) || 3,
+        emoji: document.getElementById('sb-emoji').value.trim(),
+        color: document.getElementById('sb-color').value.trim(),
+        selfStar: document.getElementById('sb-selfstar').checked
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) showToast('Starboard settings saved.', 'success');
+    else showToast(data.error || 'Failed saving settings.', 'error');
+  });
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

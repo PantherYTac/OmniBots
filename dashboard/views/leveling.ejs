@@ -3,85 +3,154 @@
 <%- include('partials/sidebar', { tab: 'leveling', guild }) %>
 
 <main class="lg:pl-60 flex-1">
-  <div class="max-w-5xl mx-auto p-6 sm:p-8 space-y-6">
-    <div class="border-b border-[#27272A] pb-5">
-      <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Leveling &amp; Server Shop</h1>
-      <p class="text-sm text-[#A1A1AA] mt-1">Configure XP multipliers, milestone role rewards, and economy shop items.</p>
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Leveling &amp; Server Shop</h1>
+          <span class="badge badge-success font-mono text-[10px]">Active</span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Configure XP cooldowns, multipliers, ignored channels, milestone role rewards, shop items, and inspect the server leaderboard.</p>
+      </div>
+      <a href="/leaderboard/<%= guild.id %>" target="_blank" class="btn-secondary text-xs px-3 py-1.5 flex-shrink-0">
+        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        <span>Public Leaderboard</span>
+      </a>
     </div>
 
-    <% const leveling = settings.leveling || {}; %>
-    <form action="/api/guilds/<%= guild.id %>/leveling" method="POST" class="ajax-save-form surface-card p-5 space-y-4">
-      <h2 class="text-sm font-semibold text-[#FAFAFA]">XP &amp; Progression</h2>
+    <%
+      const leveling = settings.leveling || {};
+      const ignoredCh = Array.isArray(leveling.ignoredChannels) ? leveling.ignoredChannels : [];
+      const levelRoles = leveling.levelRoles || [];
+    %>
+    <form id="leveling-settings-form" class="surface-card p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">XP &amp; Progression</h2>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="lv_enabled" <%= leveling.enabled !== false ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Enabled</span>
+        </label>
+      </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">XP Multiplier Rate</label>
-          <input type="number" step="0.1" name="xpRate" value="<%= leveling.xpRate || 1.0 %>" min="0.1" max="10.0" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">XP Multiplier</label>
+          <input type="number" step="0.1" id="lv_xpRate" value="<%= leveling.xpRate || 1.0 %>" min="0.1" max="10.0" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
         </div>
         <div>
-          <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Announcement Channel</label>
-          <select name="announcementChannelId" class="w-full px-3 py-2 text-xs">
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Cooldown (seconds)</label>
+          <input type="number" id="lv_cooldown" value="<%= leveling.cooldownSeconds || 60 %>" min="5" max="3600" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Min XP / Msg</label>
+          <input type="number" id="lv_minXp" value="<%= leveling.minXp || 15 %>" min="1" max="500" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Max XP / Msg</label>
+          <input type="number" id="lv_maxXp" value="<%= leveling.maxXp || 25 %>" min="1" max="500" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Announcement Channel</label>
+          <select id="lv_announceChannel" class="w-full px-3 py-2 text-xs">
             <option value="">Same channel where member spoke</option>
             <% channels.forEach(ch => { %>
               <option value="<%= ch.id %>" <%= leveling.announcementChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
             <% }); %>
           </select>
         </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Voice XP / Minute</label>
+          <input type="number" id="lv_voiceXp" value="<%= leveling.voiceXpPerMinute || 10 %>" min="1" max="200" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div class="flex items-end pb-2">
+          <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+            <input type="checkbox" id="lv_voiceEnabled" <%= leveling.voiceXpEnabled !== false ? 'checked' : '' %> class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <span>Award Voice Channel XP</span>
+          </label>
+        </div>
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-[#A1A1AA] mb-1.5">Level-Up Template</label>
-        <input type="text" name="levelMessage" value="<%= leveling.message || 'Congratulations {user}, you reached Level {level}.' %>" class="w-full px-3 py-2 text-xs font-mono">
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Level-Up Template <span class="text-[var(--text-muted)]">(variables: <code>{user}</code>, <code>{username}</code>, <code>{level}</code>, <code>{xp}</code>, <code>{server}</code>)</span></label>
+        <input type="text" id="lv_message" value="<%= leveling.message || 'Congratulations {user}, you reached Level {level}.' %>" class="w-full px-3 py-2 text-xs font-mono">
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Ignored Channels (no XP gained)</label>
+        <div class="flex flex-wrap gap-2 p-2.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] max-h-32 overflow-y-auto">
+          <% channels.forEach(ch => { %>
+            <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-secondary)] cursor-pointer">
+              <input type="checkbox" class="lv-ignored-ch" value="<%= ch.id %>" <%= ignoredCh.includes(ch.id) ? 'checked' : '' %>>
+              <span>#<%= ch.name %></span>
+            </label>
+          <% }); %>
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+        <button type="submit" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Leveling Settings</span>
+        </button>
       </div>
     </form>
 
     <!-- Level Role Rewards -->
     <div class="surface-card p-5 space-y-4">
-      <h2 class="text-sm font-semibold text-[#FAFAFA]">Level Role Rewards</h2>
+      <h2 class="text-sm font-semibold text-[var(--text-primary)]">Level Role Rewards</h2>
       <form id="add-level-role-form" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <input type="hidden" id="lr_editing_level" value="">
         <div>
-          <label class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Target Level</label>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Target Level</label>
           <input type="number" id="lr_level" min="1" max="1000" placeholder="5" required class="w-full px-3 py-2 text-xs font-mono tabular-nums">
         </div>
         <div>
-          <label class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Role Awarded</label>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Role Awarded</label>
           <select id="lr_role" required class="w-full px-3 py-2 text-xs">
             <% roles.forEach(r => { %>
               <option value="<%= r.id %>">@ <%= r.name %></option>
             <% }); %>
           </select>
         </div>
-        <div class="flex items-end">
-          <button type="submit" class="w-full btn-primary py-2 text-xs">
+        <div class="flex items-end gap-2">
+          <button type="submit" id="lr_submit_btn" class="w-full btn-primary py-2 text-xs">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             <span>Add Level Reward</span>
           </button>
+          <button type="button" id="lr_cancel_btn" onclick="resetLevelRoleForm()" class="hidden btn-secondary py-2 px-3 text-xs">Cancel</button>
         </div>
       </form>
 
-      <div class="overflow-x-auto border border-[#27272A] rounded-md">
+      <div class="overflow-x-auto border border-[var(--border-subtle)] rounded-md">
         <table class="w-full text-left text-xs">
           <thead>
-            <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+            <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
               <th class="py-2 px-3 font-medium">Level</th>
               <th class="py-2 px-3 font-medium">Role</th>
-              <th class="py-2 px-3 font-medium text-right">Action</th>
+              <th class="py-2 px-3 font-medium text-right">Actions</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-[#27272A]">
-            <% const levelRoles = leveling.levelRoles || []; %>
+          <tbody class="divide-y divide-[var(--border-subtle)]">
             <% if (levelRoles.length === 0) { %>
-              <tr><td colspan="3" class="py-5 text-center text-[#71717A]">No level rewards configured.</td></tr>
+              <tr><td colspan="3" class="py-5 text-center text-[var(--text-muted)]">No level rewards configured.</td></tr>
             <% } else { %>
               <% levelRoles.forEach(lr => { %>
                 <% const r = roles.find(role => role.id === lr.roleId); %>
                 <tr>
-                  <td class="py-2.5 px-3 font-mono tabular-nums text-[#FAFAFA]">Level <%= lr.level %></td>
-                  <td class="py-2.5 px-3 text-[#A1A1AA]">@<%= r ? r.name : lr.roleId %></td>
-                  <td class="py-2.5 px-3 text-right">
-                    <button onclick="deleteLevelRole('<%= lr.level %>')" class="btn-secondary p-1 hover:text-[#EF4444]">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
+                  <td class="py-2.5 px-3 font-mono tabular-nums text-[var(--text-primary)]">Level <%= lr.level %></td>
+                  <td class="py-2.5 px-3 text-[var(--text-secondary)]">@<%= r ? r.name : lr.roleId %></td>
+                  <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick="editLevelRole('<%= lr.level %>', '<%= lr.roleId %>')" title="Edit reward" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteLevelRole('<%= lr.level %>')" title="Delete reward" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               <% }); %>
@@ -91,20 +160,62 @@
       </div>
     </div>
 
+    <!-- Server Leaderboard -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Server XP Leaderboard</h2>
+          <p class="text-xs text-[var(--text-muted)]">Top 50 active members ranked by total XP.</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= (typeof leaderboard !== 'undefined' ? leaderboard.length : 0) %> Ranked</span>
+      </div>
+      <% if (typeof leaderboard === 'undefined' || leaderboard.length === 0) { %>
+        <div class="p-8 text-center text-xs text-[var(--text-muted)]">No XP recorded yet. Members earn XP as they chat or join voice channels.</div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs tabular-nums">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+                <th class="py-2.5 px-4 font-medium">Rank</th>
+                <th class="py-2.5 px-4 font-medium">Member</th>
+                <th class="py-2.5 px-4 font-medium">Level</th>
+                <th class="py-2.5 px-4 font-medium">Total XP</th>
+                <th class="py-2.5 px-4 font-medium">Messages</th>
+                <th class="py-2.5 px-4 font-medium">Voice (min)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)]">
+              <% leaderboard.forEach(row => { %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40">
+                  <td class="py-2.5 px-4 font-mono text-[var(--accent)]">#<%= row.rank %></td>
+                  <td class="py-2.5 px-4 font-medium text-[var(--text-primary)]"><%= row.username %> <span class="text-[10px] font-mono text-[var(--text-muted)]">(<%= row.userId %>)</span></td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-primary)]">Lv. <%= row.level %></td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-secondary)]"><%= row.xp.toLocaleString() %></td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-muted)]"><%= row.messages.toLocaleString() %></td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-muted)]"><%= row.voiceMinutes.toLocaleString() %></td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+
     <!-- Server Shop -->
     <div class="surface-card p-5 space-y-4">
-      <h2 class="text-sm font-semibold text-[#FAFAFA]">Server Economy Shop</h2>
+      <h2 class="text-sm font-semibold text-[var(--text-primary)]">Server Economy Shop</h2>
       <form id="add-shop-item-form" class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <input type="hidden" id="shop_editing_id" value="">
         <div>
-          <label class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Item Name</label>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Item Name</label>
           <input type="text" id="shop_name" placeholder="VIP Access" required class="w-full px-3 py-2 text-xs">
         </div>
         <div>
-          <label class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Price (Coins)</label>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Price (Coins)</label>
           <input type="number" id="shop_price" min="1" placeholder="1000" required class="w-full px-3 py-2 text-xs font-mono tabular-nums">
         </div>
         <div>
-          <label class="block text-[11px] font-medium text-[#A1A1AA] mb-1">Role Granted</label>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Role Granted</label>
           <select id="shop_role" class="w-full px-3 py-2 text-xs">
             <option value="">None</option>
             <% roles.forEach(r => { %>
@@ -112,38 +223,44 @@
             <% }); %>
           </select>
         </div>
-        <div class="flex items-end">
-          <button type="submit" class="w-full btn-primary py-2 text-xs">
+        <div class="flex items-end gap-2">
+          <button type="submit" id="shop_submit_btn" class="w-full btn-primary py-2 text-xs">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             <span>Add Item</span>
           </button>
+          <button type="button" id="shop_cancel_btn" onclick="resetShopForm()" class="hidden btn-secondary py-2 px-3 text-xs">Cancel</button>
         </div>
       </form>
 
-      <div class="overflow-x-auto border border-[#27272A] rounded-md">
+      <div class="overflow-x-auto border border-[var(--border-subtle)] rounded-md">
         <table class="w-full text-left text-xs">
           <thead>
-            <tr class="border-b border-[#27272A] text-[#71717A] bg-[#18181B]/50">
+            <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
               <th class="py-2 px-3 font-medium">Item</th>
               <th class="py-2 px-3 font-medium">Price</th>
               <th class="py-2 px-3 font-medium">Role</th>
-              <th class="py-2 px-3 font-medium text-right">Action</th>
+              <th class="py-2 px-3 font-medium text-right">Actions</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-[#27272A] tabular-nums">
+          <tbody class="divide-y divide-[var(--border-subtle)] tabular-nums">
             <% if (shopItems.length === 0) { %>
-              <tr><td colspan="4" class="py-5 text-center text-[#71717A]">No shop items created yet.</td></tr>
+              <tr><td colspan="4" class="py-5 text-center text-[var(--text-muted)]">No shop items created yet.</td></tr>
             <% } else { %>
               <% shopItems.forEach(item => { %>
                 <% const r = roles.find(role => role.id === item.roleId); %>
                 <tr>
-                  <td class="py-2.5 px-3 font-medium text-[#FAFAFA]"><%= item.name %></td>
-                  <td class="py-2.5 px-3 font-mono text-[#A1A1AA]"><%= item.price.toLocaleString() %> Coins</td>
-                  <td class="py-2.5 px-3 text-[#71717A]"><%= r ? `@${r.name}` : 'None' %></td>
-                  <td class="py-2.5 px-3 text-right">
-                    <button onclick="deleteShopItem('<%= item.id %>')" class="btn-secondary p-1 hover:text-[#EF4444]">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
+                  <td class="py-2.5 px-3 font-medium text-[var(--text-primary)]"><%= item.name %></td>
+                  <td class="py-2.5 px-3 font-mono text-[var(--text-secondary)]"><%= item.price.toLocaleString() %> Coins</td>
+                  <td class="py-2.5 px-3 text-[var(--text-muted)]"><%= r ? `@${r.name}` : 'None' %></td>
+                  <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick="editShopItem('<%= item.id %>', '<%= String(item.name || '').replace(/'/g, '\\\'') %>', '<%= item.price %>', '<%= item.roleId || '' %>')" title="Edit item" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteShopItem('<%= item.id %>')" title="Delete item" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               <% }); %>
@@ -156,53 +273,115 @@
 </main>
 
 <script>
-  document.getElementById('add-level-role-form')?.addEventListener('submit', async (e) => {
+  const lvGuildId = '<%= guild.id %>';
+
+  document.getElementById('leveling-settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const ignoredChannels = Array.from(document.querySelectorAll('.lv-ignored-ch:checked')).map(el => el.value);
+    const payload = {
+      enabled: document.getElementById('lv_enabled').checked,
+      xpRate: parseFloat(document.getElementById('lv_xpRate').value) || 1.0,
+      cooldownSeconds: parseInt(document.getElementById('lv_cooldown').value, 10) || 60,
+      minXp: parseInt(document.getElementById('lv_minXp').value, 10) || 15,
+      maxXp: parseInt(document.getElementById('lv_maxXp').value, 10) || 25,
+      voiceXpEnabled: document.getElementById('lv_voiceEnabled').checked,
+      voiceXpPerMinute: parseInt(document.getElementById('lv_voiceXp').value, 10) || 10,
+      announcementChannelId: document.getElementById('lv_announceChannel').value,
+      levelMessage: document.getElementById('lv_message').value,
+      ignoredChannels
+    };
+    const res = await fetch(`/api/guilds/${lvGuildId}/leveling`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) showToast('Leveling settings saved.', 'success');
+    else showToast(data.error || 'Failed saving leveling settings.', 'error');
+  });
+
+  function editLevelRole(level, roleId) {
+    document.getElementById('lr_editing_level').value = level;
+    document.getElementById('lr_level').value = level;
+    document.getElementById('lr_role').value = roleId;
+    document.getElementById('lr_submit_btn').querySelector('span').textContent = 'Save Reward';
+    document.getElementById('lr_cancel_btn').classList.remove('hidden');
+  }
+
+  function resetLevelRoleForm() {
+    document.getElementById('lr_editing_level').value = '';
+    document.getElementById('lr_level').value = '';
+    document.getElementById('lr_submit_btn').querySelector('span').textContent = 'Add Level Reward';
+    document.getElementById('lr_cancel_btn').classList.add('hidden');
+  }
+
+  document.getElementById('add-level-role-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const editingLevel = document.getElementById('lr_editing_level').value;
     const level = parseInt(document.getElementById('lr_level').value, 10);
     const roleId = document.getElementById('lr_role').value;
-    try {
-      const res = await fetch('/api/guilds/<%= guild.id %>/level-roles', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ level, roleId })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) { showToast('Level reward added.'); setTimeout(() => location.reload(), 500); }
-      else showToast(data.error || 'Failed', 'error');
-    } catch { showToast('Network error', 'error'); }
+    const url = editingLevel
+      ? `/api/guilds/${lvGuildId}/level-roles/${editingLevel}`
+      : `/api/guilds/${lvGuildId}/level-roles`;
+    const res = await fetch(url, {
+      method: editingLevel ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level, roleId })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) { showToast(editingLevel ? 'Level reward updated.' : 'Level reward added.'); setTimeout(() => location.reload(), 400); }
+    else showToast(data.error || 'Failed', 'error');
   });
 
   async function deleteLevelRole(level) {
     if (!confirm(`Delete reward for Level ${level}?`)) return;
-    try {
-      const res = await fetch(`/api/guilds/<%= guild.id %>/level-roles/${level}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (res.ok && data.success) { showToast('Reward removed.'); setTimeout(() => location.reload(), 500); }
-    } catch { showToast('Network error', 'error'); }
+    const res = await fetch(`/api/guilds/${lvGuildId}/level-roles/${level}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) { showToast('Reward removed.'); setTimeout(() => location.reload(), 400); }
   }
 
-  document.getElementById('add-shop-item-form')?.addEventListener('submit', async (e) => {
+  function editShopItem(id, name, price, roleId) {
+    document.getElementById('shop_editing_id').value = id;
+    document.getElementById('shop_name').value = name;
+    document.getElementById('shop_price').value = price;
+    document.getElementById('shop_role').value = roleId;
+    document.getElementById('shop_submit_btn').querySelector('span').textContent = 'Save Item';
+    document.getElementById('shop_cancel_btn').classList.remove('hidden');
+  }
+
+  function resetShopForm() {
+    document.getElementById('shop_editing_id').value = '';
+    document.getElementById('shop_name').value = '';
+    document.getElementById('shop_price').value = '';
+    document.getElementById('shop_role').value = '';
+    document.getElementById('shop_submit_btn').querySelector('span').textContent = 'Add Item';
+    document.getElementById('shop_cancel_btn').classList.add('hidden');
+  }
+
+  document.getElementById('add-shop-item-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editingId = document.getElementById('shop_editing_id').value;
     const name = document.getElementById('shop_name').value.trim();
     const price = parseInt(document.getElementById('shop_price').value, 10);
     const roleId = document.getElementById('shop_role').value;
-    try {
-      const res = await fetch('/api/guilds/<%= guild.id %>/shop-items', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, price, roleId })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) { showToast('Shop item added.'); setTimeout(() => location.reload(), 500); }
-      else showToast(data.error || 'Failed', 'error');
-    } catch { showToast('Network error', 'error'); }
+    const url = editingId
+      ? `/api/guilds/${lvGuildId}/shop-items/${editingId}`
+      : `/api/guilds/${lvGuildId}/shop-items`;
+    const res = await fetch(url, {
+      method: editingId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, price, roleId })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) { showToast(editingId ? 'Shop item updated.' : 'Shop item added.'); setTimeout(() => location.reload(), 400); }
+    else showToast(data.error || 'Failed', 'error');
   });
 
   async function deleteShopItem(id) {
     if (!confirm('Delete this shop item?')) return;
-    try {
-      const res = await fetch(`/api/guilds/<%= guild.id %>/shop-items/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (res.ok && data.success) { showToast('Shop item deleted.'); setTimeout(() => location.reload(), 500); }
-    } catch { showToast('Network error', 'error'); }
+    const res = await fetch(`/api/guilds/${lvGuildId}/shop-items/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) { showToast('Shop item deleted.'); setTimeout(() => location.reload(), 400); }
   }
 </script>
 

@@ -6,6 +6,7 @@ const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
 const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
 const { parseDuration, formatDuration } = require('../../../shared/utils/helpers');
+const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -68,10 +69,26 @@ module.exports = {
         reason
       });
 
-      const embed = createRichEmbed({ title: '🔇 Member Timed Out', color: '#FFA500', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      await dispatchLogEvent({
+        guild: interaction.guild,
+        eventKey: 'member_timeout',
+        title: 'Member Timed Out',
+        author: { name: targetUser.tag, iconURL: targetUser.displayAvatarURL?.() },
+        fields: [
+          { name: 'Target', value: `${targetUser.tag} (\`${targetUser.id}\`)`, inline: true },
+          { name: 'Duration', value: formatDuration(durationMs), inline: true },
+          { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true },
+          { name: 'Reason', value: reason, inline: false }
+        ],
+        footer: `User ID: ${targetUser.id}`,
+        auditSummary: `${targetUser.tag} timed out for ${durationStr} by ${interaction.user.tag}`,
+        auditMeta: { userId: targetUser.id, moderatorId: interaction.user.id, duration: durationStr, reason }
+      }).catch(() => {});
+
+      const embed = createRichEmbed({ guild: interaction.guild, client: interaction.client, title: 'Member Timed Out', color: '#F59E0B', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Duration', value: formatDuration(durationMs), inline: true },
           { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
+          { name: 'Reason', value: reason, inline: false }], module: 'Moderation' });
 
       return interaction.reply({ embeds: [embed] });
     }

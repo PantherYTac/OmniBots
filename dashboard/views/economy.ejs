@@ -1,0 +1,244 @@
+<%- include('partials/head', { title: `${guild.name} - Economy & Shop` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'economy', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+    <div class="border-b border-[var(--border-subtle)] pb-5">
+      <div class="flex items-center gap-2">
+        <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Economy &amp; Shop</h1>
+        <span class="badge badge-success font-mono text-[10px]">Active</span>
+      </div>
+      <p class="text-sm text-[var(--text-secondary)] mt-1">Configure server currency, daily/work payouts, cooldowns, shop items, and view the wealth leaderboard.</p>
+    </div>
+
+    <% const ec = settings.economy || {}; %>
+    <form id="economy-form" class="surface-card p-6 space-y-4">
+      <h2 class="text-sm font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-3">Currency &amp; Reward Payouts</h2>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Currency Name</label>
+          <input type="text" id="ec-name" value="<%= ec.currencyName || 'Coins' %>" class="w-full px-3 py-2 text-xs">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Currency Symbol</label>
+          <input type="text" id="ec-symbol" value="<%= ec.currencySymbol || '$' %>" maxlength="8" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Work Cooldown (min)</label>
+          <input type="number" id="ec-cooldown" min="1" max="1440" value="<%= ec.workCooldownMinutes || 30 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Daily Min</label>
+          <input type="number" id="ec-daily-min" min="1" value="<%= ec.dailyMin || 100 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Daily Max</label>
+          <input type="number" id="ec-daily-max" min="1" value="<%= ec.dailyMax || 250 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Work Min</label>
+          <input type="number" id="ec-work-min" min="1" value="<%= ec.workMin || 50 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">Work Max</label>
+          <input type="number" id="ec-work-max" min="1" value="<%= ec.workMax || 150 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-2 border-t border-[var(--border-subtle)]">
+        <button type="submit" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Economy Settings</span>
+        </button>
+      </div>
+    </form>
+
+    <!-- Server Shop -->
+    <div class="surface-card p-5 space-y-4">
+      <h2 class="text-sm font-semibold text-[var(--text-primary)]">Server Shop Items</h2>
+      <form id="ec-shop-form" class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <input type="hidden" id="ec-shop-edit-id" value="">
+        <div>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Item Name</label>
+          <input type="text" id="ec-shop-name" required placeholder="VIP Role" class="w-full px-3 py-2 text-xs">
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Price</label>
+          <input type="number" id="ec-shop-price" required min="1" placeholder="1000" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">Role Granted</label>
+          <select id="ec-shop-role" class="w-full px-3 py-2 text-xs">
+            <option value="">None</option>
+            <% roles.forEach(r => { %>
+              <option value="<%= r.id %>">@ <%= r.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div class="flex items-end gap-2">
+          <button type="submit" id="ec-shop-submit" class="w-full btn-primary py-2 text-xs">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Item</span>
+          </button>
+          <button type="button" id="ec-shop-cancel" onclick="resetEcoShop()" class="hidden btn-secondary py-2 px-3 text-xs">Cancel</button>
+        </div>
+      </form>
+
+      <div class="overflow-x-auto border border-[var(--border-subtle)] rounded-md">
+        <table class="w-full text-left text-xs tabular-nums">
+          <thead>
+            <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+              <th class="py-2 px-3 font-medium">Item</th>
+              <th class="py-2 px-3 font-medium">Price</th>
+              <th class="py-2 px-3 font-medium">Role</th>
+              <th class="py-2 px-3 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border-subtle)]">
+            <% if (!shopItems || shopItems.length === 0) { %>
+              <tr><td colspan="4" class="py-5 text-center text-[var(--text-muted)]">No shop items configured yet.</td></tr>
+            <% } else { %>
+              <% shopItems.forEach(item => { const r = roles.find(role => role.id === item.roleId); %>
+                <tr>
+                  <td class="py-2.5 px-3 font-medium text-[var(--text-primary)]"><%= item.name %></td>
+                  <td class="py-2.5 px-3 font-mono text-[var(--text-secondary)]"><%= Number(item.price || 0).toLocaleString() %> <%= ec.currencyName || 'Coins' %></td>
+                  <td class="py-2.5 px-3 text-[var(--text-muted)]"><%= r ? `@${r.name}` : 'None' %></td>
+                  <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick="editEcoShop('<%= item.id %>', '<%= String(item.name || '').replace(/'/g, '\\\'') %>', '<%= item.price %>', '<%= item.roleId || '' %>')" title="Edit item" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteEcoShop('<%= item.id %>')" title="Delete item" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Economy Leaderboard -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Wealth Leaderboard</h2>
+          <p class="text-xs text-[var(--text-muted)]">Top 50 members by combined wallet and bank balance.</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= (leaderboard || []).length %> Ranked</span>
+      </div>
+      <% if (!leaderboard || leaderboard.length === 0) { %>
+        <div class="p-8 text-center text-xs text-[var(--text-muted)]">No economy balances recorded yet.</div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs tabular-nums">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+                <th class="py-2.5 px-4 font-medium">Rank</th>
+                <th class="py-2.5 px-4 font-medium">Member</th>
+                <th class="py-2.5 px-4 font-medium">Wallet</th>
+                <th class="py-2.5 px-4 font-medium">Bank</th>
+                <th class="py-2.5 px-4 font-medium text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)]">
+              <% leaderboard.forEach(row => { %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40">
+                  <td class="py-2.5 px-4 font-mono text-[var(--accent)]">#<%= row.rank %></td>
+                  <td class="py-2.5 px-4 font-medium text-[var(--text-primary)]"><%= row.username %> <span class="text-[10px] font-mono text-[var(--text-muted)]">(<%= row.userId %>)</span></td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-secondary)]"><%= row.wallet.toLocaleString() %></td>
+                  <td class="py-2.5 px-4 font-mono text-[var(--text-secondary)]"><%= row.bank.toLocaleString() %></td>
+                  <td class="py-2.5 px-4 font-mono text-right text-[var(--text-primary)]"><%= row.total.toLocaleString() %></td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+  </div>
+</main>
+
+<script>
+  const ecGuildId = '<%= guild.id %>';
+
+  document.getElementById('economy-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch(`/api/guilds/${ecGuildId}/economy`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        currencyName: document.getElementById('ec-name').value.trim(),
+        currencySymbol: document.getElementById('ec-symbol').value.trim(),
+        workCooldownMinutes: parseInt(document.getElementById('ec-cooldown').value, 10) || 30,
+        dailyMin: parseInt(document.getElementById('ec-daily-min').value, 10) || 100,
+        dailyMax: parseInt(document.getElementById('ec-daily-max').value, 10) || 250,
+        workMin: parseInt(document.getElementById('ec-work-min').value, 10) || 50,
+        workMax: parseInt(document.getElementById('ec-work-max').value, 10) || 150
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) showToast('Economy settings saved.', 'success');
+    else showToast(data.error || 'Failed saving economy settings.', 'error');
+  });
+
+  function editEcoShop(id, name, price, roleId) {
+    document.getElementById('ec-shop-edit-id').value = id;
+    document.getElementById('ec-shop-name').value = name;
+    document.getElementById('ec-shop-price').value = price;
+    document.getElementById('ec-shop-role').value = roleId;
+    document.getElementById('ec-shop-submit').querySelector('span').textContent = 'Save Item';
+    document.getElementById('ec-shop-cancel').classList.remove('hidden');
+  }
+
+  function resetEcoShop() {
+    document.getElementById('ec-shop-edit-id').value = '';
+    document.getElementById('ec-shop-name').value = '';
+    document.getElementById('ec-shop-price').value = '';
+    document.getElementById('ec-shop-role').value = '';
+    document.getElementById('ec-shop-submit').querySelector('span').textContent = 'Add Item';
+    document.getElementById('ec-shop-cancel').classList.add('hidden');
+  }
+
+  document.getElementById('ec-shop-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const editingId = document.getElementById('ec-shop-edit-id').value;
+    const url = editingId
+      ? `/api/guilds/${ecGuildId}/shop-items/${editingId}`
+      : `/api/guilds/${ecGuildId}/shop-items`;
+    const res = await fetch(url, {
+      method: editingId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('ec-shop-name').value.trim(),
+        price: parseInt(document.getElementById('ec-shop-price').value, 10),
+        roleId: document.getElementById('ec-shop-role').value
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(editingId ? 'Item updated.' : 'Item added.', 'success');
+      setTimeout(() => location.reload(), 400);
+    } else showToast(data.error || 'Failed saving item.', 'error');
+  });
+
+  async function deleteEcoShop(id) {
+    if (!confirm('Delete this shop item?')) return;
+    const res = await fetch(`/api/guilds/${ecGuildId}/shop-items/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast('Item deleted.', 'success');
+      setTimeout(() => location.reload(), 300);
+    } else showToast(data.error || 'Failed deleting item.', 'error');
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

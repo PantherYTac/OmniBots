@@ -318,8 +318,15 @@ function createDefaultGuildSettings(guildId) {
     leveling: {
       enabled: true,
       xpRate: 1.0,
+      cooldownSeconds: 60,
+      minXp: 15,
+      maxXp: 25,
+      ignoredChannels: [],
+      ignoredRoles: [],
+      voiceXpEnabled: true,
+      voiceXpPerMinute: 10,
       announcementChannelId: '',
-      message: 'Congratulations {user}, you leveled up to **Level {level}**! 🚀',
+      message: 'Congratulations {user}, you leveled up to **Level {level}**.',
       levelRoles: []
     },
     economy: {
@@ -355,7 +362,8 @@ function createDefaultGuildSettings(guildId) {
     statChannels: {
       enabled: false,
       memberCountChannelId: '',
-      onlineCountChannelId: ''
+      onlineCountChannelId: '',
+      counters: []
     },
     inviteTracking: {
       enabled: true,
@@ -1740,6 +1748,23 @@ const db = {
       return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     },
 
+    async get(id) {
+      return colGet('infractions', id, 'infractions');
+    },
+
+    async update(id, partial) {
+      const current = await this.get(id);
+      if (!current) return null;
+      const updated = { ...current, ...partial, id: current.id, updatedAt: Date.now() };
+      await colSet('infractions', current.id, updated, 'infractions');
+      return updated;
+    },
+
+    async delete(id) {
+      await colDelete('infractions', id, 'infractions');
+      return true;
+    },
+
     async clear(guildId, userId) {
       const items = await this.list(guildId, userId);
       for (const item of items) {
@@ -2504,6 +2529,16 @@ const db = {
       return colGet('suggestions', id, 'suggestions');
     },
 
+    async list(guildId) {
+      const items = await colList('suggestions', s => s && String(s.guildId) === String(guildId), 'suggestions');
+      return items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+
+    async delete(id) {
+      await colDelete('suggestions', id, 'suggestions');
+      return true;
+    },
+
     async update(id, updateData) {
       const current = await this.get(id);
       if (!current) return null;
@@ -2533,6 +2568,16 @@ const db = {
 
     async getActive() {
       return colList('giveaways', g => g && !g.ended, 'giveaways');
+    },
+
+    async list(guildId) {
+      const items = await colList('giveaways', g => g && String(g.guildId) === String(guildId), 'giveaways');
+      return items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    },
+
+    async delete(messageId) {
+      await colDelete('giveaways', String(messageId), 'giveaways');
+      return true;
     },
 
     async update(messageId, updateData) {

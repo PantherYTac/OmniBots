@@ -9,6 +9,9 @@ const { db } = require('../../shared');
 const { initPresenceManager } = require('../utils/presenceManager');
 const { initInvitesCache } = require('../utils/inviteTracker');
 const { processExpiredLeaves } = require('../utils/staffManager');
+const { startGiveawayScheduler } = require('../../modules/giveaways');
+const { startServerStatsScheduler } = require('../../modules/serverStats');
+const { createRichEmbed } = require('../utils/embedBuilder');
 
 module.exports = {
   name: 'ready',
@@ -47,16 +50,18 @@ module.exports = {
       try {
         for (const guild of client.guilds.cache.values()) {
           const settings = await db.guilds.get(guild.id);
-          if (!settings.modules?.leveling || !settings.leveling?.enabled) continue;
+          if (!settings.modules?.leveling || settings.leveling?.enabled === false) continue;
+          if (settings.leveling?.voiceXpEnabled === false) continue;
+          const voiceXpGain = Math.max(1, parseInt(settings.leveling?.voiceXpPerMinute, 10) || 10);
 
           for (const voiceState of guild.voiceStates.cache.values()) {
             if (!voiceState.member || voiceState.member.user.bot) continue;
             // Only reward if not self/server deafened and not in AFK channel
             if (voiceState.deaf || voiceState.selfDeaf || voiceState.channelId === guild.afkChannelId) continue;
 
-            const res = await db.levels.addVoiceMinutes(guild.id, voiceState.member.id, 1, 10);
+            const res = await db.levels.addVoiceMinutes(guild.id, voiceState.member.id, 1, voiceXpGain);
             if (res.leveledUp) {
-              handleLevelUp(guild, voiceState.member, res.newLevel, settings);
+              handleLevelUp(guild, voiceState.member, res.newLevel, res.data?.xp || 0, settings, client);
             }
           }
         }
@@ -65,30 +70,15 @@ module.exports = {
       }
     }, 60 * 1000);
 
-    // 2. Server Stat Voice Channels Updater (every 10 minutes)
-    setInterval(async () => {
-      try {
-        for (const guild of client.guilds.cache.values()) {
-          const settings = await db.guilds.get(guild.id);
-          if (!settings.statChannels?.enabled) continue;
+    // 4. Restart-safe Giveaways Expiry Scheduler (every 30s)
+    startGiveawayScheduler(client);
 
-          const memberChanId = settings.statChannels.memberCountChannelId;
-          if (memberChanId) {
-            const chan = guild.channels.cache.get(memberChanId);
-            if (chan) {
-              const name = `👥 Members: ${guild.memberCount.toLocaleString()}`;
-              if (chan.name !== name) await chan.setName(name).catch(() => {});
-            }
-          }
-        }
-      } catch (err) {
-        logger.error('Error updating stat channels', err, 'STATS');
-      }
-    }, 10 * 60 * 1000);
+    // 5. Live Server Stats Voice Channels Updater (safe 10-minute interval w/ dirty-checking)
+    startServerStatsScheduler(client);
   }
 };
 
-async function handleLevelUp(guild, member, newLevel, settings) {
+async function handleLevelUp(guild, member, newLevel, totalXp, settings, client) {
   // Check and grant level roles
   const levelRoles = settings.leveling?.levelRoles || [];
   for (const lr of levelRoles) {
@@ -98,13 +88,32 @@ async function handleLevelUp(guild, member, newLevel, settings) {
     }
   }
 
-  // Announcement message
+  // Announcement message via unified createRichEmbed()
   const announceChanId = settings.leveling?.announcementChannelId;
   const targetChannel = announceChanId ? guild.channels.cache.get(announceChanId) : null;
 
   if (targetChannel && targetChannel.isTextBased()) {
-    const rawMsg = settings.leveling.message || 'Congratulations {user}, you reached **Level {level}**! 🎉';
-    const msg = rawMsg.replace(/\{user\}/g, `${member}`).replace(/\{level\}/g, `${newLevel}`);
-    targetChannel.send({ content: msg }).catch(() => {});
+    const rawMsg = settings.leveling.message || 'Congratulations {user}, you reached **Level {level}**.';
+    const msg = rawMsg
+      .replace(/\{user\}/g, `${member}`)
+      .replace(/\{username\}/g, member.user?.username || member.displayName)
+      .replace(/\{level\}/g, `${newLevel}`)
+      .replace(/\{xp\}/g, `${Number(totalXp || 0).toLocaleString()}`)
+      .replace(/\{server\}/g, guild.name);
+    const embed = createRichEmbed({
+      guild,
+      client,
+      color: settings.embedColor || '#6366F1',
+      title: 'Level Up',
+      description: msg,
+      thumbnail: member.user?.displayAvatarURL?.({ size: 256 }),
+      fields: [
+        { name: 'Member', value: `${member}`, inline: true },
+        { name: 'New Level', value: `${newLevel}`, inline: true },
+        { name: 'Total XP', value: `${Number(totalXp || 0).toLocaleString()}`, inline: true }
+      ],
+      module: 'Leveling'
+    });
+    targetChannel.send({ embeds: [embed] }).catch(() => {});
   }
 }

@@ -276,16 +276,40 @@ router.post('/guilds/:guildId/welcomer/test', requireAdminAuth, canManageGuild, 
 router.post('/guilds/:guildId/leveling', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
   const current = await db.guilds.get(guildId);
+  const body = req.body || {};
+
+  const parseIdList = (val) => {
+    if (Array.isArray(val)) return val.map(String).filter(Boolean);
+    if (typeof val === 'string' && val.trim()) return val.split(',').map(s => s.trim()).filter(Boolean);
+    return [];
+  };
+
+  const minXp = Math.max(1, parseInt(body.minXp, 10) || current.leveling?.minXp || 15);
+  const maxXp = Math.max(minXp, parseInt(body.maxXp, 10) || current.leveling?.maxXp || 25);
 
   const leveling = {
     ...current.leveling,
-    xpRate: parseFloat(req.body.xpRate) || 1.0,
-    announcementChannelId: req.body.announcementChannelId || '',
-    message: req.body.levelMessage || ''
+    enabled: body.enabled !== undefined ? Boolean(body.enabled === true || body.enabled === 'true' || body.enabled === 'on') : (current.leveling?.enabled !== false),
+    xpRate: Math.max(0.1, Math.min(10, parseFloat(body.xpRate) || 1.0)),
+    cooldownSeconds: Math.max(5, Math.min(3600, parseInt(body.cooldownSeconds, 10) || 60)),
+    minXp,
+    maxXp,
+    voiceXpEnabled: body.voiceXpEnabled !== undefined ? Boolean(body.voiceXpEnabled === true || body.voiceXpEnabled === 'true' || body.voiceXpEnabled === 'on') : (current.leveling?.voiceXpEnabled !== false),
+    voiceXpPerMinute: Math.max(1, Math.min(200, parseInt(body.voiceXpPerMinute, 10) || 10)),
+    ignoredChannels: body.ignoredChannels !== undefined ? parseIdList(body.ignoredChannels) : (current.leveling?.ignoredChannels || []),
+    ignoredRoles: body.ignoredRoles !== undefined ? parseIdList(body.ignoredRoles) : (current.leveling?.ignoredRoles || []),
+    announcementChannelId: body.announcementChannelId !== undefined ? String(body.announcementChannelId || '') : (current.leveling?.announcementChannelId || ''),
+    message: body.levelMessage !== undefined ? String(body.levelMessage) : (current.leveling?.message || '')
   };
 
   await db.guilds.update(guildId, { leveling });
-  return res.json({ success: true, message: 'Leveling settings updated successfully!' });
+  return res.json({ success: true, message: 'Leveling settings updated successfully!', leveling });
+});
+
+router.get('/guilds/:guildId/leveling/leaderboard', requireAdminAuth, canManageGuild, async (req, res) => {
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const items = await db.levels.getLeaderboard(req.params.guildId, limit);
+  return res.json({ success: true, leaderboard: items });
 });
 
 // 5. Ticket Configuration Save
@@ -927,6 +951,23 @@ router.post('/guilds/:guildId/level-roles', requireAdminAuth, canManageGuild, as
   return res.json({ success: true, message: 'Level role reward added!' });
 });
 
+router.put('/guilds/:guildId/level-roles/:level', requireAdminAuth, canManageGuild, async (req, res) => {
+  const oldLevel = parseInt(req.params.level, 10);
+  const newLevel = parseInt(req.body?.level, 10);
+  const roleId = String(req.body?.roleId || '').trim();
+  if (isNaN(oldLevel) || isNaN(newLevel) || newLevel < 1 || !roleId) {
+    return res.status(400).json({ success: false, error: 'Valid Level and Role are required.' });
+  }
+  const current = await db.guilds.get(req.params.guildId);
+  const leveling = current.leveling || {};
+  let levelRoles = (leveling.levelRoles || []).filter(r => r.level !== oldLevel && r.level !== newLevel);
+  levelRoles.push({ level: newLevel, roleId });
+  levelRoles.sort((a, b) => a.level - b.level);
+  leveling.levelRoles = levelRoles;
+  await db.guilds.update(req.params.guildId, { leveling });
+  return res.json({ success: true, message: 'Level role reward updated!', levelRoles });
+});
+
 router.delete('/guilds/:guildId/level-roles/:level', requireAdminAuth, canManageGuild, async (req, res) => {
   const level = parseInt(req.params.level, 10);
   const current = await db.guilds.get(req.params.guildId);
@@ -953,6 +994,28 @@ router.post('/guilds/:guildId/shop-items', requireAdminAuth, canManageGuild, asy
   });
 
   return res.json({ success: true, message: 'Shop item created!' });
+});
+
+router.put('/guilds/:guildId/shop-items/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  const { name, price, roleId, description } = req.body || {};
+  if (!name || isNaN(parseInt(price, 10))) {
+    return res.status(400).json({ success: false, error: 'Item Name and Price are required.' });
+  }
+  const existing = await db.shop.list(req.params.guildId);
+  const target = existing.find(i => i.id === req.params.id);
+  if (!target) {
+    return res.status(404).json({ success: false, error: 'Shop item not found.' });
+  }
+  const updated = await db.shop.add({
+    ...target,
+    id: req.params.id,
+    guildId: req.params.guildId,
+    name: String(name).trim(),
+    price: parseInt(price, 10),
+    roleId: roleId || null,
+    description: description || ''
+  });
+  return res.json({ success: true, message: 'Shop item updated!', item: updated });
 });
 
 router.delete('/guilds/:guildId/shop-items/:id', requireAdminAuth, canManageGuild, async (req, res) => {
@@ -2955,5 +3018,826 @@ router.delete('/guilds/:guildId/autorole/:ruleId', requireAdminAuth, canManageGu
     return res.status(500).json({ success: false, error: err.message || 'Failed deleting autorole rule.' });
   }
 });
+
+// ==========================================================
+// 29. Giveaways API (Create, Edit w/ Live Sync, End, Reroll, Delete)
+// ==========================================================
+router.get('/guilds/:guildId/giveaways', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const list = await db.giveaways.list(req.params.guildId);
+    return res.json({ success: true, giveaways: list });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading giveaways.' });
+  }
+});
+
+router.post('/guilds/:guildId/giveaways', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { publishGiveaway } = require('../../modules/giveaways');
+    const { parseDuration } = require('../../shared/utils/helpers');
+    const guildId = req.params.guildId;
+    const body = req.body || {};
+    const prize = String(body.prize || '').trim();
+    const channelId = String(body.channelId || '').trim();
+    const winnersCount = Math.max(1, Math.min(20, parseInt(body.winnersCount, 10) || 1));
+    const roleRequired = body.roleRequired ? String(body.roleRequired).trim() : null;
+    const durationStr = String(body.duration || '').trim();
+    const ms = durationStr ? parseDuration(durationStr) : (parseInt(body.durationMinutes, 10) || 60) * 60 * 1000;
+
+    if (!prize || !channelId) {
+      return res.status(400).json({ success: false, error: 'Prize and target Discord channel are required.' });
+    }
+    if (!ms || ms < 5000) {
+      return res.status(400).json({ success: false, error: 'Provide a valid duration (e.g. 10m, 1h, 1d).' });
+    }
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    if (!client) {
+      return res.status(503).json({ success: false, error: 'Bot is not connected to Discord yet.' });
+    }
+
+    const saved = await publishGiveaway(client, {
+      guildId,
+      channelId,
+      prize,
+      winnersCount,
+      roleRequired,
+      hostId: req.session?.user?.id && /^\d{17,20}$/.test(String(req.session.user.id)) ? req.session.user.id : client.user?.id,
+      endsAt: Date.now() + ms,
+      embedConfig: body.embedConfig || {}
+    });
+
+    return res.json({ success: true, message: 'Giveaway published to Discord.', giveaway: saved });
+  } catch (err) {
+    logger.error('Failed creating giveaway', err, 'GIVEAWAYS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed creating giveaway.' });
+  }
+});
+
+async function updateGiveawayHandler(req, res) {
+  try {
+    const { syncGiveawayMessage } = require('../../modules/giveaways');
+    const { parseDuration } = require('../../shared/utils/helpers');
+    const guildId = req.params.guildId;
+    const messageId = req.params.messageId;
+    const existing = await db.giveaways.get(messageId);
+    if (!existing || String(existing.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Giveaway not found for this server.' });
+    }
+
+    const body = req.body || {};
+    const patch = {};
+    if (body.prize !== undefined) patch.prize = String(body.prize || '').trim() || existing.prize;
+    if (body.winnersCount !== undefined) patch.winnersCount = Math.max(1, Math.min(20, parseInt(body.winnersCount, 10) || 1));
+    if (body.roleRequired !== undefined) patch.roleRequired = body.roleRequired ? String(body.roleRequired).trim() : null;
+    if (body.channelId !== undefined && String(body.channelId).trim()) patch.channelId = String(body.channelId).trim();
+    if (body.embedConfig && typeof body.embedConfig === 'object') patch.embedConfig = body.embedConfig;
+    if (body.duration && String(body.duration).trim()) {
+      const ms = parseDuration(String(body.duration).trim());
+      if (ms && ms >= 5000) patch.endsAt = Date.now() + ms;
+    }
+
+    let updated = await db.giveaways.update(messageId, patch);
+    let warning = null;
+    let syncMode = null;
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    if (client) {
+      try {
+        const syncRes = await syncGiveawayMessage(client, updated);
+        if (syncRes.ok) {
+          syncMode = syncRes.mode;
+          if (syncRes.messageId && syncRes.messageId !== messageId) {
+            await db.giveaways.delete(messageId);
+            updated = await db.giveaways.create({ ...updated, id: syncRes.messageId, messageId: syncRes.messageId, channelId: syncRes.channelId });
+          }
+        } else {
+          warning = syncRes.error;
+        }
+      } catch (syncErr) {
+        warning = syncErr.message;
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: warning ? `Saved to DB (Discord sync warning: ${warning})` : `Giveaway updated (${syncMode === 'resent' ? 're-posted' : 'edited in place'}).`,
+      warning,
+      giveaway: updated
+    });
+  } catch (err) {
+    logger.error('Failed updating giveaway', err, 'GIVEAWAYS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating giveaway.' });
+  }
+}
+
+router.put('/guilds/:guildId/giveaways/:messageId', requireAdminAuth, canManageGuild, updateGiveawayHandler);
+router.patch('/guilds/:guildId/giveaways/:messageId', requireAdminAuth, canManageGuild, updateGiveawayHandler);
+
+router.post('/guilds/:guildId/giveaways/:messageId/end', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { endGiveaway } = require('../../modules/giveaways');
+    const existing = await db.giveaways.get(req.params.messageId);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Giveaway not found.' });
+    }
+    const client = getClientForGuild(req.params.guildId) || getInProcessClient();
+    const result = await endGiveaway(client, req.params.messageId);
+    if (!result.ok) return res.status(400).json({ success: false, error: result.error });
+    return res.json({ success: true, message: 'Giveaway ended.', giveaway: result.giveaway, winners: result.winners || [] });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed ending giveaway.' });
+  }
+});
+
+router.post('/guilds/:guildId/giveaways/:messageId/reroll', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { rerollGiveaway } = require('../../modules/giveaways');
+    const existing = await db.giveaways.get(req.params.messageId);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Giveaway not found.' });
+    }
+    const client = getClientForGuild(req.params.guildId) || getInProcessClient();
+    const result = await rerollGiveaway(client, req.params.messageId, req.body?.winnersCount || null);
+    if (!result.ok) return res.status(400).json({ success: false, error: result.error });
+    return res.json({ success: true, message: 'Giveaway rerolled.', giveaway: result.giveaway, winners: result.winners || [] });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed rerolling giveaway.' });
+  }
+});
+
+router.delete('/guilds/:guildId/giveaways/:messageId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const existing = await db.giveaways.get(req.params.messageId);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Giveaway not found.' });
+    }
+    const client = getClientForGuild(req.params.guildId) || getInProcessClient();
+    if (client && existing.channelId) {
+      const ch = client.channels.cache.get(String(existing.channelId)) || await client.channels.fetch(String(existing.channelId)).catch(() => null);
+      if (ch && ch.isTextBased()) {
+        const m = await ch.messages.fetch(String(req.params.messageId)).catch(() => null);
+        if (m) await m.delete().catch(() => {});
+      }
+    }
+    await db.giveaways.delete(req.params.messageId);
+    return res.json({ success: true, message: 'Giveaway deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting giveaway.' });
+  }
+});
+
+// ==========================================================
+// 30. Moderation Suite API (Warnings CRUD, Quick Actions, Escalation)
+// ==========================================================
+router.get('/guilds/:guildId/moderation/warnings', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const userId = req.query.userId ? String(req.query.userId).trim() : null;
+    const list = await db.infractions.list(req.params.guildId, userId || null);
+    return res.json({ success: true, warnings: list });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading warnings.' });
+  }
+});
+
+router.post('/guilds/:guildId/moderation/warn', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { dispatchLogEvent } = require('../../modules/eventLogger');
+    const guildId = req.params.guildId;
+    const userId = String(req.body?.userId || '').trim();
+    const reason = String(req.body?.reason || '').trim() || 'No reason provided';
+    if (!/^\d{17,20}$/.test(userId)) {
+      return res.status(400).json({ success: false, error: 'Please provide a valid Discord User ID (17-20 digits).' });
+    }
+    const entry = await db.infractions.add({
+      guildId,
+      userId,
+      moderatorId: req.session?.user?.id || 'dashboard_admin',
+      type: 'warn',
+      reason
+    });
+    await db.auditLogs.log(guildId, 'MEMBER_WARN', `User ${userId} warned via dashboard: ${reason}`, { userId, reason });
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (guild) {
+      await dispatchLogEvent({
+        guild,
+        eventKey: 'mod_warn',
+        title: 'Member Warned (Dashboard)',
+        fields: [
+          { name: 'Target', value: `<@${userId}> (\`${userId}\`)`, inline: true },
+          { name: 'Moderator', value: req.session?.username || 'Admin', inline: true },
+          { name: 'Reason', value: reason, inline: false }
+        ]
+      }).catch(() => {});
+    }
+    return res.json({ success: true, message: 'Warning issued.', warning: entry });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed issuing warning.' });
+  }
+});
+
+router.put('/guilds/:guildId/moderation/warnings/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const existing = await db.infractions.get(req.params.id);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Infraction not found.' });
+    }
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return res.status(400).json({ success: false, error: 'Reason cannot be empty.' });
+    const updated = await db.infractions.update(existing.id, { reason });
+    return res.json({ success: true, message: 'Warning updated.', warning: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating warning.' });
+  }
+});
+
+router.delete('/guilds/:guildId/moderation/warnings/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const existing = await db.infractions.get(req.params.id);
+    if (!existing || String(existing.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Infraction not found.' });
+    }
+    await db.infractions.delete(existing.id);
+    return res.json({ success: true, message: 'Infraction removed.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting infraction.' });
+  }
+});
+
+router.delete('/guilds/:guildId/moderation/users/:userId/warnings', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    await db.infractions.clear(req.params.guildId, req.params.userId);
+    return res.json({ success: true, message: 'All infractions cleared for user.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed clearing warnings.' });
+  }
+});
+
+router.post('/guilds/:guildId/moderation/actions', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { parseDuration } = require('../../shared/utils/helpers');
+    const { dispatchLogEvent } = require('../../modules/eventLogger');
+    const guildId = req.params.guildId;
+    const action = String(req.body?.action || '').toLowerCase();
+    const userId = String(req.body?.userId || '').trim();
+    const reason = String(req.body?.reason || '').trim() || 'Dashboard moderation action';
+    const duration = String(req.body?.duration || '10m').trim();
+
+    if (!['warn', 'timeout', 'kick', 'ban', 'unban'].includes(action)) {
+      return res.status(400).json({ success: false, error: 'Unsupported moderation action.' });
+    }
+    if (!/^\d{17,20}$/.test(userId)) {
+      return res.status(400).json({ success: false, error: 'Please provide a valid Discord User ID.' });
+    }
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+
+    if (action !== 'warn' && !guild) {
+      return res.status(503).json({ success: false, error: 'Bot must be connected to Discord to execute this action.' });
+    }
+
+    if (action === 'timeout') {
+      const ms = parseDuration(duration);
+      if (!ms || ms < 1000 || ms > 28 * 24 * 60 * 60 * 1000) {
+        return res.status(400).json({ success: false, error: 'Duration must be between 1s and 28d (e.g. 10m, 1h, 1d).' });
+      }
+      const member = await guild.members.fetch(userId).catch(() => null);
+      if (!member) return res.status(404).json({ success: false, error: 'Member not found in server.' });
+      await member.timeout(ms, reason);
+      await dispatchLogEvent({ guild, eventKey: 'member_timeout', title: 'Member Timed Out (Dashboard)', fields: [{ name: 'Target', value: `<@${userId}>`, inline: true }, { name: 'Duration', value: duration, inline: true }, { name: 'Reason', value: reason, inline: false }] }).catch(() => {});
+    } else if (action === 'kick') {
+      const member = await guild.members.fetch(userId).catch(() => null);
+      if (!member) return res.status(404).json({ success: false, error: 'Member not found in server.' });
+      await member.kick(reason);
+      await dispatchLogEvent({ guild, eventKey: 'mod_kick', title: 'Member Kicked (Dashboard)', fields: [{ name: 'Target', value: `<@${userId}>`, inline: true }, { name: 'Reason', value: reason, inline: false }] }).catch(() => {});
+    } else if (action === 'ban') {
+      await guild.members.ban(userId, { reason });
+      await dispatchLogEvent({ guild, eventKey: 'member_ban', title: 'Member Banned (Dashboard)', fields: [{ name: 'Target', value: `<@${userId}> (\`${userId}\`)`, inline: true }, { name: 'Reason', value: reason, inline: false }] }).catch(() => {});
+    } else if (action === 'unban') {
+      await guild.bans.remove(userId, reason);
+      await dispatchLogEvent({ guild, eventKey: 'member_unban', title: 'User Unbanned (Dashboard)', fields: [{ name: 'User ID', value: `\`${userId}\``, inline: true }, { name: 'Reason', value: reason, inline: false }] }).catch(() => {});
+    }
+
+    const entry = await db.infractions.add({
+      guildId,
+      userId,
+      moderatorId: req.session?.user?.id || 'dashboard_admin',
+      type: action,
+      duration: action === 'timeout' ? duration : undefined,
+      reason
+    });
+    await db.auditLogs.log(guildId, `MOD_${action.toUpperCase()}`, `${action.toUpperCase()} executed on ${userId}: ${reason}`, { userId, reason });
+    return res.json({ success: true, message: `${action.toUpperCase()} action executed.`, infraction: entry });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Moderation action failed.' });
+  }
+});
+
+router.post('/guilds/:guildId/moderation/settings', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const current = await db.guilds.get(req.params.guildId);
+    const body = req.body || {};
+    const logging = {
+      ...(current.logging || {}),
+      splitChannels: {
+        ...(current.logging?.splitChannels || {}),
+        modLogs: body.modLogsChannelId !== undefined ? String(body.modLogsChannelId || '') : (current.logging?.splitChannels?.modLogs || '')
+      }
+    };
+    const automod = { ...(current.automod || {}) };
+    if (Array.isArray(body.escalation)) {
+      automod.escalation = body.escalation
+        .map(r => ({
+          warns: Math.max(1, parseInt(r.warns, 10) || 1),
+          action: ['timeout', 'kick', 'ban'].includes(r.action) ? r.action : 'timeout',
+          duration: String(r.duration || '1h').trim()
+        }))
+        .sort((a, b) => a.warns - b.warns);
+    }
+    await db.guilds.update(req.params.guildId, { logging, automod });
+    return res.json({ success: true, message: 'Moderation settings saved.', logging, automod });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving moderation settings.' });
+  }
+});
+
+// ==========================================================
+// 31. Live Server Stats API (CRUD + Edit + Manual Sync)
+// ==========================================================
+router.get('/guilds/:guildId/server-stats', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeCounters } = require('../../modules/serverStats');
+    const settings = await db.guilds.get(req.params.guildId);
+    return res.json({ success: true, counters: normalizeCounters(settings) });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading server stats.' });
+  }
+});
+
+router.post('/guilds/:guildId/server-stats', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { STAT_TYPES, normalizeCounters, computeGuildMetrics, formatCounterName, createLockedStatVoiceChannel, syncGuildStats } = require('../../modules/serverStats');
+    const guildId = req.params.guildId;
+    const body = req.body || {};
+    const type = STAT_TYPES[body.type] ? body.type : 'total_members';
+    const template = String(body.template || STAT_TYPES[type].defaultTemplate).trim().slice(0, 100);
+    const enabled = body.enabled !== false && body.enabled !== 'false';
+    let channelId = String(body.channelId || '').trim();
+    const autoCreate = Boolean(body.autoCreate === true || body.autoCreate === 'true');
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+
+    if (autoCreate) {
+      if (!guild) {
+        return res.status(503).json({ success: false, error: 'Bot must be online in this server to auto-create a voice channel.' });
+      }
+      const metrics = await computeGuildMetrics(guild);
+      const initialName = formatCounterName(template, metrics[type] ?? 0);
+      const ch = await createLockedStatVoiceChannel(guild, initialName);
+      channelId = ch.id;
+    }
+
+    if (!channelId) {
+      return res.status(400).json({ success: false, error: 'Select a voice channel or enable auto-create.' });
+    }
+
+    const settings = await db.guilds.get(guildId);
+    const counters = normalizeCounters(settings);
+    const entry = {
+      id: `stat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      channelId,
+      template,
+      enabled,
+      lastName: '',
+      lastSyncedAt: 0,
+      lastRenamedAt: 0,
+      lastError: ''
+    };
+    counters.push(entry);
+
+    await db.guilds.update(guildId, {
+      statChannels: { ...(settings.statChannels || {}), enabled: counters.some(c => c.enabled), counters }
+    });
+
+    if (guild && enabled && !autoCreate) {
+      await syncGuildStats(guild).catch(() => {});
+    }
+
+    return res.json({ success: true, message: 'Server stat counter created.', counter: entry });
+  } catch (err) {
+    logger.error('Failed creating server stat counter', err, 'STATS_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed creating counter.' });
+  }
+});
+
+async function updateServerStatHandler(req, res) {
+  try {
+    const { STAT_TYPES, normalizeCounters, syncGuildStats } = require('../../modules/serverStats');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const counters = normalizeCounters(settings);
+    const idx = counters.findIndex(c => c.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ success: false, error: 'Counter not found.' });
+
+    const body = req.body || {};
+    const cur = counters[idx];
+    const nextType = body.type && STAT_TYPES[body.type] ? body.type : cur.type;
+    counters[idx] = {
+      ...cur,
+      type: nextType,
+      channelId: body.channelId !== undefined ? String(body.channelId || '').trim() : cur.channelId,
+      template: body.template !== undefined ? (String(body.template || '').trim().slice(0, 100) || STAT_TYPES[nextType].defaultTemplate) : cur.template,
+      enabled: body.enabled !== undefined ? Boolean(body.enabled === true || body.enabled === 'true') : cur.enabled
+    };
+
+    await db.guilds.update(guildId, {
+      statChannels: { ...(settings.statChannels || {}), enabled: counters.some(c => c.enabled), counters }
+    });
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (guild && counters[idx].enabled) {
+      await syncGuildStats(guild).catch(() => {});
+    }
+
+    return res.json({ success: true, message: 'Counter updated.', counter: counters[idx] });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating counter.' });
+  }
+}
+
+router.put('/guilds/:guildId/server-stats/:id', requireAdminAuth, canManageGuild, updateServerStatHandler);
+router.patch('/guilds/:guildId/server-stats/:id', requireAdminAuth, canManageGuild, updateServerStatHandler);
+
+router.delete('/guilds/:guildId/server-stats/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeCounters } = require('../../modules/serverStats');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const counters = normalizeCounters(settings);
+    const target = counters.find(c => c.id === req.params.id);
+    if (!target) return res.status(404).json({ success: false, error: 'Counter not found.' });
+
+    const remaining = counters.filter(c => c.id !== req.params.id);
+    await db.guilds.update(guildId, {
+      statChannels: { ...(settings.statChannels || {}), enabled: remaining.some(c => c.enabled), counters: remaining }
+    });
+
+    if (req.query.deleteChannel === 'true' && target.channelId) {
+      const client = getClientForGuild(guildId) || getInProcessClient();
+      const guild = client?.guilds?.cache?.get(String(guildId));
+      if (guild) {
+        const ch = guild.channels.cache.get(String(target.channelId)) || await guild.channels.fetch(String(target.channelId)).catch(() => null);
+        if (ch) await ch.delete('Removed server stat counter').catch(() => {});
+      }
+    }
+
+    return res.json({ success: true, message: 'Counter removed.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting counter.' });
+  }
+});
+
+router.post('/guilds/:guildId/server-stats/sync', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { syncGuildStats } = require('../../modules/serverStats');
+    const guildId = req.params.guildId;
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) {
+      return res.status(503).json({ success: false, error: 'Bot is not connected to this server yet.' });
+    }
+    const result = await syncGuildStats(guild);
+    return res.json({
+      success: true,
+      message: `Sync complete: ${result.updated} updated, ${result.skipped} unchanged, ${result.rateLimited} rate-limit deferred.`,
+      ...result
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed syncing counters.' });
+  }
+});
+
+// ==========================================================
+// 32. Join-to-Create / Temp Voice Hubs CRUD (Multi-Hub + Edit)
+// ==========================================================
+router.get('/guilds/:guildId/temp-voice', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeTempVoiceHubs } = require('../../bot/utils/tempVoiceManager');
+    const settings = await db.guilds.get(req.params.guildId);
+    return res.json({ success: true, hubs: normalizeTempVoiceHubs(settings) });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading temp voice hubs.' });
+  }
+});
+
+router.post('/guilds/:guildId/temp-voice', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeTempVoiceHubs } = require('../../bot/utils/tempVoiceManager');
+    const guildId = req.params.guildId;
+    const body = req.body || {};
+    const hubChannelId = String(body.hubChannelId || '').trim();
+    if (!hubChannelId) {
+      return res.status(400).json({ success: false, error: 'Creator / Hub Voice Channel is required.' });
+    }
+
+    const settings = await db.guilds.get(guildId);
+    const hubs = normalizeTempVoiceHubs(settings);
+    const entry = {
+      id: `hub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      hubChannelId,
+      categoryChannelId: String(body.categoryChannelId || '').trim(),
+      nameTemplate: String(body.nameTemplate || "{user}'s Channel").trim().slice(0, 100),
+      userLimit: Math.max(0, Math.min(99, parseInt(body.userLimit, 10) || 0)),
+      bitrate: Math.max(8, Math.min(384, parseInt(body.bitrate, 10) || 64)),
+      autoDeleteEmpty: body.autoDeleteEmpty !== false && body.autoDeleteEmpty !== 'false',
+      controlPanelEnabled: body.controlPanelEnabled !== false && body.controlPanelEnabled !== 'false',
+      panelEmbed: (body.panelEmbed && typeof body.panelEmbed === 'object') ? body.panelEmbed : {},
+      enabled: body.enabled !== false && body.enabled !== 'false',
+      createdAt: Date.now()
+    };
+    hubs.push(entry);
+
+    await db.guilds.update(guildId, {
+      tempVoice: {
+        ...(settings.tempVoice || {}),
+        enabled: hubs.some(h => h.enabled),
+        creatorChannelId: hubs[0]?.hubChannelId || '',
+        categoryChannelId: hubs[0]?.categoryChannelId || '',
+        hubs
+      }
+    });
+
+    return res.json({ success: true, message: 'Join-to-Create hub created.', hub: entry });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed creating temp voice hub.' });
+  }
+});
+
+async function updateTempVoiceHubHandler(req, res) {
+  try {
+    const { normalizeTempVoiceHubs } = require('../../bot/utils/tempVoiceManager');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const hubs = normalizeTempVoiceHubs(settings);
+    const idx = hubs.findIndex(h => h.id === req.params.hubId);
+    if (idx < 0) return res.status(404).json({ success: false, error: 'Temp voice hub not found.' });
+
+    const body = req.body || {};
+    const cur = hubs[idx];
+    hubs[idx] = {
+      ...cur,
+      hubChannelId: body.hubChannelId !== undefined ? String(body.hubChannelId || '').trim() : cur.hubChannelId,
+      categoryChannelId: body.categoryChannelId !== undefined ? String(body.categoryChannelId || '').trim() : cur.categoryChannelId,
+      nameTemplate: body.nameTemplate !== undefined ? (String(body.nameTemplate || '').trim().slice(0, 100) || "{user}'s Channel") : cur.nameTemplate,
+      userLimit: body.userLimit !== undefined ? Math.max(0, Math.min(99, parseInt(body.userLimit, 10) || 0)) : cur.userLimit,
+      bitrate: body.bitrate !== undefined ? Math.max(8, Math.min(384, parseInt(body.bitrate, 10) || 64)) : cur.bitrate,
+      autoDeleteEmpty: body.autoDeleteEmpty !== undefined ? Boolean(body.autoDeleteEmpty === true || body.autoDeleteEmpty === 'true') : cur.autoDeleteEmpty,
+      controlPanelEnabled: body.controlPanelEnabled !== undefined ? Boolean(body.controlPanelEnabled === true || body.controlPanelEnabled === 'true') : cur.controlPanelEnabled,
+      panelEmbed: (body.panelEmbed && typeof body.panelEmbed === 'object') ? body.panelEmbed : cur.panelEmbed,
+      enabled: body.enabled !== undefined ? Boolean(body.enabled === true || body.enabled === 'true') : cur.enabled,
+      updatedAt: Date.now()
+    };
+
+    await db.guilds.update(guildId, {
+      tempVoice: {
+        ...(settings.tempVoice || {}),
+        enabled: hubs.some(h => h.enabled),
+        creatorChannelId: hubs[0]?.hubChannelId || '',
+        categoryChannelId: hubs[0]?.categoryChannelId || '',
+        hubs
+      }
+    });
+
+    return res.json({ success: true, message: 'Join-to-Create hub updated.', hub: hubs[idx] });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating temp voice hub.' });
+  }
+}
+
+router.put('/guilds/:guildId/temp-voice/:hubId', requireAdminAuth, canManageGuild, updateTempVoiceHubHandler);
+router.patch('/guilds/:guildId/temp-voice/:hubId', requireAdminAuth, canManageGuild, updateTempVoiceHubHandler);
+
+router.post('/guilds/:guildId/temp-voice/:hubId/toggle', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeTempVoiceHubs } = require('../../bot/utils/tempVoiceManager');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const hubs = normalizeTempVoiceHubs(settings);
+    const idx = hubs.findIndex(h => h.id === req.params.hubId);
+    if (idx < 0) return res.status(404).json({ success: false, error: 'Temp voice hub not found.' });
+
+    hubs[idx].enabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : !hubs[idx].enabled;
+    await db.guilds.update(guildId, {
+      tempVoice: { ...(settings.tempVoice || {}), enabled: hubs.some(h => h.enabled), hubs }
+    });
+    return res.json({ success: true, hub: hubs[idx] });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed toggling hub.' });
+  }
+});
+
+router.delete('/guilds/:guildId/temp-voice/:hubId', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { normalizeTempVoiceHubs } = require('../../bot/utils/tempVoiceManager');
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const hubs = normalizeTempVoiceHubs(settings).filter(h => h.id !== req.params.hubId);
+    await db.guilds.update(guildId, {
+      tempVoice: {
+        ...(settings.tempVoice || {}),
+        enabled: hubs.some(h => h.enabled),
+        creatorChannelId: hubs[0]?.hubChannelId || '',
+        categoryChannelId: hubs[0]?.categoryChannelId || '',
+        hubs
+      }
+    });
+    return res.json({ success: true, message: 'Join-to-Create hub deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting hub.' });
+  }
+});
+
+// ==========================================================
+// 33. Starboard Config API
+// ==========================================================
+async function saveStarboardHandler(req, res) {
+  try {
+    const current = await db.guilds.get(req.params.guildId);
+    const body = req.body || {};
+    const starboard = {
+      ...(current.starboard || {}),
+      enabled: body.enabled !== undefined ? Boolean(body.enabled === true || body.enabled === 'true') : (current.starboard?.enabled !== false),
+      channelId: body.channelId !== undefined ? String(body.channelId || '').trim() : (current.starboard?.channelId || ''),
+      threshold: Math.max(1, Math.min(50, parseInt(body.threshold, 10) || 3)),
+      emoji: String(body.emoji || '\u2B50').trim() || '\u2B50',
+      color: /^#[0-9A-Fa-f]{6}$/.test(String(body.color || '')) ? String(body.color).toUpperCase() : (current.starboard?.color || '#F59E0B'),
+      selfStar: Boolean(body.selfStar === true || body.selfStar === 'true')
+    };
+    await db.guilds.update(req.params.guildId, { starboard });
+    return res.json({ success: true, message: 'Starboard settings saved.', starboard });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving starboard settings.' });
+  }
+}
+
+router.post('/guilds/:guildId/starboard', requireAdminAuth, canManageGuild, saveStarboardHandler);
+router.put('/guilds/:guildId/starboard', requireAdminAuth, canManageGuild, saveStarboardHandler);
+
+// ==========================================================
+// 34. Suggestions Config & Queue API
+// ==========================================================
+async function saveSuggestionsConfigHandler(req, res) {
+  try {
+    const current = await db.guilds.get(req.params.guildId);
+    const body = req.body || {};
+    const suggestions = {
+      ...(current.suggestions || {}),
+      enabled: body.enabled !== undefined ? Boolean(body.enabled === true || body.enabled === 'true') : (current.suggestions?.enabled !== false),
+      channelId: body.channelId !== undefined ? String(body.channelId || '').trim() : (current.suggestions?.channelId || ''),
+      color: /^#[0-9A-Fa-f]{6}$/.test(String(body.color || '')) ? String(body.color).toUpperCase() : (current.suggestions?.color || '#6366F1')
+    };
+    await db.guilds.update(req.params.guildId, { suggestions });
+    return res.json({ success: true, message: 'Suggestions settings saved.', suggestions });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving suggestions settings.' });
+  }
+}
+
+router.post('/guilds/:guildId/suggestions/config', requireAdminAuth, canManageGuild, saveSuggestionsConfigHandler);
+router.put('/guilds/:guildId/suggestions/config', requireAdminAuth, canManageGuild, saveSuggestionsConfigHandler);
+
+router.put('/guilds/:guildId/suggestions/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const sug = await db.suggestions.get(req.params.id);
+    if (!sug || String(sug.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Suggestion not found.' });
+    }
+    const status = ['pending', 'approved', 'denied'].includes(req.body?.status) ? req.body.status : sug.status;
+    const staffReason = req.body?.staffReason !== undefined ? String(req.body.staffReason || '').trim() : (sug.staffReason || '');
+    const content = req.body?.content !== undefined ? String(req.body.content || '').trim() || sug.content : sug.content;
+    const updated = await db.suggestions.update(sug.id, {
+      status,
+      staffReason,
+      content,
+      decidedBy: req.session?.username || 'Admin',
+      updatedAt: Date.now()
+    });
+
+    // Best-effort live Discord message update via createRichEmbed()
+    try {
+      const client = getClientForGuild(req.params.guildId) || getInProcessClient();
+      const ch = client && sug.channelId ? (client.channels.cache.get(String(sug.channelId)) || await client.channels.fetch(String(sug.channelId)).catch(() => null)) : null;
+      const msg = ch && ch.isTextBased() && sug.messageId ? await ch.messages.fetch(String(sug.messageId)).catch(() => null) : null;
+      if (msg) {
+        const { createRichEmbed } = require('../../bot/utils/embedBuilder');
+        const statusColor = status === 'approved' ? '#10B981' : (status === 'denied' ? '#EF4444' : '#6366F1');
+        const embed = createRichEmbed({
+          guild: ch.guild || null,
+          client,
+          color: statusColor,
+          title: `Suggestion #${sug.id}`,
+          description: content,
+          fields: [
+            { name: 'Upvotes', value: String((sug.upvotes || []).length), inline: true },
+            { name: 'Downvotes', value: String((sug.downvotes || []).length), inline: true },
+            { name: 'Status', value: status.toUpperCase(), inline: true },
+            ...(staffReason ? [{ name: 'Staff Note', value: staffReason, inline: false }] : [])
+          ],
+          footer: `ID: ${sug.id}`
+        });
+        await msg.edit({ embeds: [embed], components: status === 'pending' ? msg.components : [] }).catch(() => {});
+      }
+    } catch {}
+
+    return res.json({ success: true, message: 'Suggestion updated.', suggestion: updated });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating suggestion.' });
+  }
+});
+
+router.delete('/guilds/:guildId/suggestions/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const sug = await db.suggestions.get(req.params.id);
+    if (!sug || String(sug.guildId) !== String(req.params.guildId)) {
+      return res.status(404).json({ success: false, error: 'Suggestion not found.' });
+    }
+    await db.suggestions.delete(sug.id);
+    return res.json({ success: true, message: 'Suggestion deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting suggestion.' });
+  }
+});
+
+// ==========================================================
+// 35. Counting Channel Config API
+// ==========================================================
+async function saveCountingHandler(req, res) {
+  try {
+    const current = await db.guilds.get(req.params.guildId);
+    const body = req.body || {};
+    const counting = {
+      ...(current.counting || {}),
+      enabled: body.enabled !== undefined ? Boolean(body.enabled === true || body.enabled === 'true') : (current.counting?.enabled !== false),
+      channelId: body.channelId !== undefined ? String(body.channelId || '').trim() : (current.counting?.channelId || ''),
+      currentNumber: body.currentNumber !== undefined ? Math.max(0, parseInt(body.currentNumber, 10) || 0) : (current.counting?.currentNumber || 0),
+      resetOnMistake: Boolean(body.resetOnMistake === true || body.resetOnMistake === 'true'),
+      allowSameUser: Boolean(body.allowSameUser === true || body.allowSameUser === 'true')
+    };
+    await db.guilds.update(req.params.guildId, { counting });
+    return res.json({ success: true, message: 'Counting settings saved.', counting });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving counting settings.' });
+  }
+}
+
+router.post('/guilds/:guildId/counting', requireAdminAuth, canManageGuild, saveCountingHandler);
+router.put('/guilds/:guildId/counting', requireAdminAuth, canManageGuild, saveCountingHandler);
+
+router.post('/guilds/:guildId/counting/reset', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const current = await db.guilds.get(req.params.guildId);
+    const counting = { ...(current.counting || {}), currentNumber: 0, lastUserId: '' };
+    await db.guilds.update(req.params.guildId, { counting });
+    return res.json({ success: true, message: 'Counter reset to 0.', counting });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed resetting counter.' });
+  }
+});
+
+// ==========================================================
+// 36. Economy Settings API
+// ==========================================================
+async function saveEconomyHandler(req, res) {
+  try {
+    const current = await db.guilds.get(req.params.guildId);
+    const body = req.body || {};
+    const dailyMin = Math.max(1, parseInt(body.dailyMin, 10) || 100);
+    const dailyMax = Math.max(dailyMin, parseInt(body.dailyMax, 10) || 250);
+    const workMin = Math.max(1, parseInt(body.workMin, 10) || 50);
+    const workMax = Math.max(workMin, parseInt(body.workMax, 10) || 150);
+    const economy = {
+      ...(current.economy || {}),
+      currencyName: String(body.currencyName || 'Coins').trim().slice(0, 32) || 'Coins',
+      currencySymbol: String(body.currencySymbol || '$').trim().slice(0, 8) || '$',
+      dailyMin,
+      dailyMax,
+      workMin,
+      workMax,
+      workCooldownMinutes: Math.max(1, Math.min(1440, parseInt(body.workCooldownMinutes, 10) || 30))
+    };
+    await db.guilds.update(req.params.guildId, { economy });
+    return res.json({ success: true, message: 'Economy settings saved.', economy });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving economy settings.' });
+  }
+}
+
+router.post('/guilds/:guildId/economy', requireAdminAuth, canManageGuild, saveEconomyHandler);
+router.put('/guilds/:guildId/economy', requireAdminAuth, canManageGuild, saveEconomyHandler);
 
 module.exports = router;

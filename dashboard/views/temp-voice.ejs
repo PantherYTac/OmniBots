@@ -1,0 +1,249 @@
+<%- include('partials/head', { title: `${guild.name} - Join-to-Create Voice` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'temp-voice', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Join-to-Create / Temp Voice</h1>
+          <span class="badge badge-success font-mono text-[10px]">Active</span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Configure hub voice channels that automatically spawn temporary rooms with Lock, Unlock, Hide/Show, Rename, Limit, and Kick controls.</p>
+      </div>
+      <button type="button" onclick="openHubModal()" class="btn-primary text-xs px-4 py-2 flex-shrink-0">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>Add Hub Channel</span>
+      </button>
+    </div>
+
+    <!-- Hubs List -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Join-to-Create Hub Channels</h2>
+          <p class="text-xs text-[var(--text-muted)]">Joining any enabled hub spawns a private room under the target category and moves the member in automatically.</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= (hubs || []).length %> Hubs</span>
+      </div>
+
+      <% if (!hubs || hubs.length === 0) { %>
+        <div class="p-10 text-center space-y-2">
+          <i data-lucide="mic" class="w-6 h-6 text-[var(--text-muted)] mx-auto"></i>
+          <div class="text-xs font-medium text-[var(--text-secondary)]">No Join-to-Create hubs configured yet</div>
+          <p class="text-[11px] text-[var(--text-muted)]">Add a creator voice channel to let members spawn their own temporary rooms.</p>
+        </div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+                <th class="py-2.5 px-4 font-medium">Creator Hub</th>
+                <th class="py-2.5 px-4 font-medium">Target Category</th>
+                <th class="py-2.5 px-4 font-medium">Name Template</th>
+                <th class="py-2.5 px-4 font-medium">Limit / Bitrate</th>
+                <th class="py-2.5 px-4 font-medium">Options</th>
+                <th class="py-2.5 px-4 font-medium">Status</th>
+                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)] tabular-nums">
+              <% hubs.forEach(hub => {
+                const vc = voiceChannels.find(v => v.id === hub.hubChannelId);
+                const cat = categories.find(c => c.id === hub.categoryChannelId);
+              %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40">
+                  <td class="py-3 px-4 font-medium text-[var(--text-primary)] font-mono text-[11px]"><%= vc ? vc.name : hub.hubChannelId %></td>
+                  <td class="py-3 px-4 text-[var(--text-secondary)] text-[11px]"><%= cat ? cat.name : (hub.categoryChannelId || 'Same as Hub') %></td>
+                  <td class="py-3 px-4 font-mono text-[11px] text-[var(--text-secondary)]"><%= hub.nameTemplate || "{user}'s Channel" %></td>
+                  <td class="py-3 px-4 font-mono text-[11px] text-[var(--text-muted)]"><%= Number(hub.userLimit || 0) === 0 ? 'Unlimited' : `${hub.userLimit} users` %> &middot; <%= hub.bitrate || 64 %>kbps</td>
+                  <td class="py-3 px-4 text-[11px] text-[var(--text-muted)]">
+                    <%= hub.autoDeleteEmpty !== false ? 'Auto-delete' : 'Keep empty' %> &middot; <%= hub.controlPanelEnabled !== false ? 'Panel on' : 'Panel off' %>
+                  </td>
+                  <td class="py-3 px-4">
+                    <button type="button" onclick="toggleHub('<%= hub.id %>')" class="badge font-mono text-[10px] <%= hub.enabled !== false ? 'badge-success' : 'badge-neutral' %>">
+                      <%= hub.enabled !== false ? 'Enabled' : 'Paused' %>
+                    </button>
+                  </td>
+                  <td class="py-3 px-4 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick='openHubModal(<%- JSON.stringify(hub).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>)' title="Edit hub" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteHub('<%= hub.id %>')" title="Delete hub" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+
+  </div>
+</main>
+
+<!-- Add / Edit Hub Modal -->
+<div id="hub-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 overflow-y-auto">
+  <div class="surface-card w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <div>
+        <h2 id="hub-modal-title" class="text-sm font-semibold text-[var(--text-primary)]">Add Join-to-Create Hub</h2>
+        <p class="text-[11px] text-[var(--text-muted)]">Select a creator voice channel, naming pattern, capacity, and control panel embed.</p>
+      </div>
+      <button type="button" onclick="closeHubModal()" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="hub-form" class="space-y-4">
+      <input type="hidden" id="hub-editing-id" value="">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label for="hub-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Hub / Creator Voice Channel</label>
+          <select id="hub-channel" required class="w-full px-3 py-2 text-xs">
+            <option value="">Select a voice channel</option>
+            <% voiceChannels.forEach(vc => { %>
+              <option value="<%= vc.id %>"><%= vc.name %></option>
+            <% }); %>
+          </select>
+        </div>
+        <div>
+          <label for="hub-category" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Target Category (Optional)</label>
+          <select id="hub-category" class="w-full px-3 py-2 text-xs">
+            <option value="">Same category as Hub</option>
+            <% categories.forEach(cat => { %>
+              <option value="<%= cat.id %>"><%= cat.name %></option>
+            <% }); %>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div>
+          <label for="hub-template" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Name Template</label>
+          <input type="text" id="hub-template" value="{user}'s Channel" placeholder="{user}'s Channel" class="w-full px-3 py-2 text-xs font-mono">
+          <p class="text-[10px] text-[var(--text-muted)] mt-1">Vars: <code>{user}</code>, <code>{username}</code></p>
+        </div>
+        <div>
+          <label for="hub-limit" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">User Limit (0 = Unlimited)</label>
+          <input type="number" id="hub-limit" min="0" max="99" value="0" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label for="hub-bitrate" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Bitrate (kbps)</label>
+          <input type="number" id="hub-bitrate" min="8" max="384" value="64" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-5 pt-1">
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="hub-autodelete" checked class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Auto-delete when empty</span>
+        </label>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="hub-panel" checked class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Send Voice Control Panel (Lock, Unlock, Hide/Show, Limit, Rename, Kick)</span>
+        </label>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="hub-enabled" checked class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Enabled</span>
+        </label>
+      </div>
+
+      <%- include('partials/inline-embed-editor', {
+        prefix: 'tv_embed',
+        heading: 'Voice Control Panel Embed',
+        embed: { title: 'Voice Channel Controls', color: '#6366F1', timestamp: true },
+        vars: ['{user}', '{username}', '{server}']
+      }) %>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+        <button type="button" onclick="closeHubModal()" class="btn-secondary text-xs px-4 py-2">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-4 py-2">Save Hub</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  const tvGuildId = '<%= guild.id %>';
+
+  function openHubModal(existing = null) {
+    document.getElementById('hub-editing-id').value = existing?.id || '';
+    document.getElementById('hub-modal-title').textContent = existing ? 'Edit Join-to-Create Hub' : 'Add Join-to-Create Hub';
+    document.getElementById('hub-channel').value = existing?.hubChannelId || '';
+    document.getElementById('hub-category').value = existing?.categoryChannelId || '';
+    document.getElementById('hub-template').value = existing?.nameTemplate || "{user}'s Channel";
+    document.getElementById('hub-limit').value = existing?.userLimit ?? 0;
+    document.getElementById('hub-bitrate').value = existing?.bitrate || 64;
+    document.getElementById('hub-autodelete').checked = existing ? existing.autoDeleteEmpty !== false : true;
+    document.getElementById('hub-panel').checked = existing ? existing.controlPanelEnabled !== false : true;
+    document.getElementById('hub-enabled').checked = existing ? existing.enabled !== false : true;
+
+    if (window.ieLoadValues) {
+      window.ieLoadValues('tv_embed', existing?.panelEmbed || { title: 'Voice Channel Controls', color: '#6366F1', timestamp: true });
+    }
+    document.getElementById('hub-modal').classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+  }
+
+  function closeHubModal() {
+    document.getElementById('hub-modal').classList.add('hidden');
+  }
+
+  document.getElementById('hub-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const editingId = document.getElementById('hub-editing-id').value.trim();
+    const payload = {
+      hubChannelId: document.getElementById('hub-channel').value,
+      categoryChannelId: document.getElementById('hub-category').value,
+      nameTemplate: document.getElementById('hub-template').value.trim(),
+      userLimit: parseInt(document.getElementById('hub-limit').value, 10) || 0,
+      bitrate: parseInt(document.getElementById('hub-bitrate').value, 10) || 64,
+      autoDeleteEmpty: document.getElementById('hub-autodelete').checked,
+      controlPanelEnabled: document.getElementById('hub-panel').checked,
+      enabled: document.getElementById('hub-enabled').checked,
+      panelEmbed: window.ieReadValues ? window.ieReadValues('tv_embed') : {}
+    };
+    const url = editingId
+      ? `/api/guilds/${tvGuildId}/temp-voice/${editingId}`
+      : `/api/guilds/${tvGuildId}/temp-voice`;
+    const res = await fetch(url, {
+      method: editingId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast(data.message || 'Hub saved.', 'success');
+      setTimeout(() => location.reload(), 400);
+    } else if (window.showToast) showToast(data.error || 'Failed saving hub.', 'error');
+  });
+
+  async function toggleHub(id) {
+    const res = await fetch(`/api/guilds/${tvGuildId}/temp-voice/${id}/toggle`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Hub status updated.', 'success');
+      setTimeout(() => location.reload(), 300);
+    } else if (window.showToast) showToast(data.error || 'Toggle failed.', 'error');
+  }
+
+  async function deleteHub(id) {
+    if (!confirm('Delete this Join-to-Create hub rule?')) return;
+    const res = await fetch(`/api/guilds/${tvGuildId}/temp-voice/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Hub deleted.', 'success');
+      setTimeout(() => location.reload(), 300);
+    } else if (window.showToast) showToast(data.error || 'Delete failed.', 'error');
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

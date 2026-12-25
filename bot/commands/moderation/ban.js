@@ -5,6 +5,7 @@
 const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
 const { createRichEmbed } = require('../../utils/embedBuilder');
 const { db } = require('../../../shared');
+const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -70,9 +71,24 @@ module.exports = {
         reason
       });
 
-      const embed = createRichEmbed({ title: '⛔ Member Banned', color: '#ED4245', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
+      await dispatchLogEvent({
+        guild: interaction.guild,
+        eventKey: 'member_ban',
+        title: 'Member Banned',
+        author: { name: targetUser.tag, iconURL: targetUser.displayAvatarURL?.() },
+        fields: [
+          { name: 'Target', value: `${targetUser.tag} (\`${targetUser.id}\`)`, inline: true },
+          { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true },
+          { name: 'Reason', value: reason, inline: false }
+        ],
+        footer: `User ID: ${targetUser.id}`,
+        auditSummary: `${targetUser.tag} banned by ${interaction.user.tag}`,
+        auditMeta: { userId: targetUser.id, moderatorId: interaction.user.id, reason }
+      }).catch(() => {});
+
+      const embed = createRichEmbed({ guild: interaction.guild, client: interaction.client, title: 'Member Banned', color: '#ED4245', fields: [{ name: 'Target', value: `${targetUser.tag} (${targetUser.id})`, inline: true },
           { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-          { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
+          { name: 'Reason', value: reason, inline: false }], module: 'Moderation' });
 
       return interaction.reply({ embeds: [embed] });
     }
@@ -92,9 +108,23 @@ module.exports = {
           reason
         });
 
-        const embed = createRichEmbed({ title: '✅ User Unbanned', color: '#57F287', fields: [{ name: 'User ID', value: userId, inline: true },
+        await dispatchLogEvent({
+          guild: interaction.guild,
+          eventKey: 'member_unban',
+          title: 'User Unbanned',
+          fields: [
+            { name: 'User ID', value: `\`${userId}\``, inline: true },
+            { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true },
+            { name: 'Reason', value: reason, inline: false }
+          ],
+          footer: `User ID: ${userId}`,
+          auditSummary: `User ${userId} unbanned by ${interaction.user.tag}`,
+          auditMeta: { userId, moderatorId: interaction.user.id, reason }
+        }).catch(() => {});
+
+        const embed = createRichEmbed({ guild: interaction.guild, client: interaction.client, title: 'User Unbanned', color: '#10B981', fields: [{ name: 'User ID', value: userId, inline: true },
             { name: 'Moderator', value: `${interaction.user.tag}`, inline: true },
-            { name: 'Reason', value: reason, inline: false }], module: "Moderation" });
+            { name: 'Reason', value: reason, inline: false }], module: 'Moderation' });
 
         return interaction.reply({ embeds: [embed] });
       } catch (err) {

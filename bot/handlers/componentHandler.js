@@ -325,27 +325,52 @@ async function handleInteraction(interaction) {
       const [, action, channelId] = customId.split(':');
       const voiceChannel = interaction.guild.channels.cache.get(channelId);
       if (!voiceChannel) {
-        return interaction.reply({ content: '❌ Voice channel not found.', ephemeral: true });
+        return interaction.reply({ content: 'Voice channel not found.', ephemeral: true });
       }
 
       const { activeTempChannels } = require('../utils/tempVoiceManager');
-      const ownerId = activeTempChannels.get(channelId);
+      const tracked = activeTempChannels.get(channelId);
+      const ownerId = typeof tracked === 'object' ? tracked?.ownerId : tracked;
 
       if (ownerId && interaction.user.id !== ownerId && !interaction.member.permissions.has(PermissionsBitField.Flags.ManageChannels)) {
-        return interaction.reply({ content: '❌ Only the room owner can manage this temporary voice channel.', ephemeral: true });
+        return interaction.reply({ content: 'Only the room owner can manage this temporary voice channel.', ephemeral: true });
       }
 
       if (action === 'lock') {
-        const currentPerm = voiceChannel.permissionOverwrites.cache.get(interaction.guild.id);
-        const isLocked = currentPerm?.deny.has(PermissionsBitField.Flags.Connect);
+        await voiceChannel.permissionOverwrites.edit(interaction.guild.id, { Connect: false });
+        return interaction.reply({ content: 'Voice channel is now **Locked**.', ephemeral: true });
+      }
 
-        if (isLocked) {
-          await voiceChannel.permissionOverwrites.edit(interaction.guild.id, { Connect: null });
-          return interaction.reply({ content: '🔓 Voice channel is now **Unlocked** for everyone.', ephemeral: true });
-        } else {
-          await voiceChannel.permissionOverwrites.edit(interaction.guild.id, { Connect: false });
-          return interaction.reply({ content: '🔒 Voice channel is now **Locked**.', ephemeral: true });
-        }
+      if (action === 'unlock') {
+        await voiceChannel.permissionOverwrites.edit(interaction.guild.id, { Connect: null });
+        return interaction.reply({ content: 'Voice channel is now **Unlocked**.', ephemeral: true });
+      }
+
+      if (action === 'hide') {
+        const currentPerm = voiceChannel.permissionOverwrites.cache.get(interaction.guild.id);
+        const isHidden = currentPerm?.deny?.has(PermissionsBitField.Flags.ViewChannel);
+        await voiceChannel.permissionOverwrites.edit(interaction.guild.id, { ViewChannel: isHidden ? null : false });
+        return interaction.reply({
+          content: isHidden ? 'Voice channel is now **Visible** to everyone.' : 'Voice channel is now **Hidden** from everyone.',
+          ephemeral: true
+        });
+      }
+
+      if (action === 'kick') {
+        const modal = new ModalBuilder()
+          .setCustomId(`modal_vc_kick:${channelId}`)
+          .setTitle('Disconnect User from Voice Room')
+          .addComponents(
+            new ActionRowBuilder().addComponents(
+              new TextInputBuilder()
+                .setCustomId('user_id')
+                .setLabel('Discord User ID to disconnect')
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('123456789012345678')
+                .setRequired(true)
+            )
+          );
+        return interaction.showModal(modal);
       }
 
       if (action === 'limit') {
@@ -420,10 +445,21 @@ async function handleInteraction(interaction) {
       const chan = interaction.guild.channels.cache.get(channelId);
       const newName = interaction.fields.getTextInputValue('name_val').trim();
       if (chan && newName) {
-        await chan.setName(`🔊 ${newName}`);
-        return interaction.reply({ content: `✏️ Room renamed to **🔊 ${newName}**.`, ephemeral: true });
+        await chan.setName(newName.slice(0, 100));
+        return interaction.reply({ content: `Room renamed to **${newName.slice(0, 100)}**.`, ephemeral: true });
       }
-      return interaction.reply({ content: '❌ Invalid channel title.', ephemeral: true });
+      return interaction.reply({ content: 'Invalid channel title.', ephemeral: true });
+    }
+
+    if (customId.startsWith('modal_vc_kick:')) {
+      const channelId = customId.split(':')[1];
+      const targetUserId = interaction.fields.getTextInputValue('user_id').trim();
+      const member = await interaction.guild.members.fetch(targetUserId).catch(() => null);
+      if (!member || member.voice?.channelId !== channelId) {
+        return interaction.reply({ content: 'That user is not currently in this voice room.', ephemeral: true });
+      }
+      await member.voice.disconnect('Removed by temporary voice room owner');
+      return interaction.reply({ content: `Disconnected <@${targetUserId}> from the voice room.`, ephemeral: true });
     }
   }
 }

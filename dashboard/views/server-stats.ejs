@@ -1,0 +1,258 @@
+<%- include('partials/head', { title: `${guild.name} - Live Server Stats` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'server-stats', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Live Server Stats</h1>
+          <span class="badge badge-success font-mono text-[10px]">Active</span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Auto-updating voice channel counters synced every 10 minutes with dirty-checking to respect Discord rate limits (2 renames / 10 min).</p>
+      </div>
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <button type="button" id="sync-stats-btn" onclick="syncStatsNow()" class="btn-secondary text-xs px-3.5 py-2">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span>Sync Now</span>
+        </button>
+        <button type="button" onclick="openStatModal()" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>Add Counter</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Guild Metrics Strip -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
+      <% Object.entries(statTypes).forEach(([key, meta]) => { %>
+        <div class="surface-card p-3.5 space-y-1">
+          <div class="text-[10px] uppercase font-medium text-[var(--text-muted)]"><%= meta.label %></div>
+          <div class="text-xl font-semibold text-[var(--text-primary)]"><%= Number(metrics[key] || 0).toLocaleString() %></div>
+        </div>
+      <% }); %>
+    </div>
+
+    <!-- Active Counter Rules -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Voice Channel Counters</h2>
+          <p class="text-xs text-[var(--text-muted)]">Channels are only renamed when the formatted value actually changes.</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= (counters || []).length %> Configured</span>
+      </div>
+
+      <% if (!counters || counters.length === 0) { %>
+        <div class="p-10 text-center space-y-2">
+          <i data-lucide="bar-chart-3" class="w-6 h-6 text-[var(--text-muted)] mx-auto"></i>
+          <div class="text-xs font-medium text-[var(--text-secondary)]">No live stat counters configured yet</div>
+          <p class="text-[11px] text-[var(--text-muted)]">Add a counter to auto-create a locked voice channel or bind an existing voice channel.</p>
+        </div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+                <th class="py-2.5 px-4 font-medium">Metric</th>
+                <th class="py-2.5 px-4 font-medium">Template</th>
+                <th class="py-2.5 px-4 font-medium">Voice Channel</th>
+                <th class="py-2.5 px-4 font-medium">Last Synced</th>
+                <th class="py-2.5 px-4 font-medium">Status</th>
+                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)] tabular-nums">
+              <% counters.forEach(c => {
+                const meta = statTypes[c.type] || { label: c.type };
+                const vc = voiceChannels.find(v => v.id === c.channelId);
+              %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40">
+                  <td class="py-3 px-4 font-medium text-[var(--text-primary)]"><%= meta.label %></td>
+                  <td class="py-3 px-4 font-mono text-[11px] text-[var(--text-secondary)]"><%= c.template %></td>
+                  <td class="py-3 px-4 font-mono text-[11px] text-[var(--text-secondary)]"><%= vc ? vc.name : (c.lastName || c.channelId) %></td>
+                  <td class="py-3 px-4 font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+                    <%= c.lastSyncedAt ? new Date(c.lastSyncedAt).toLocaleString() : 'Never' %>
+                    <% if (c.lastError) { %>
+                      <div class="text-[10px] text-amber-400"><%= c.lastError %></div>
+                    <% } %>
+                  </td>
+                  <td class="py-3 px-4">
+                    <span class="badge font-mono text-[10px] <%= c.enabled ? 'badge-success' : 'badge-neutral' %>"><%= c.enabled ? 'Enabled' : 'Paused' %></span>
+                  </td>
+                  <td class="py-3 px-4 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick='openStatModal(<%- JSON.stringify(c).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>)' title="Edit counter" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteStatCounter('<%= c.id %>')" title="Delete counter" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+
+  </div>
+</main>
+
+<!-- Add / Edit Stat Counter Modal -->
+<div id="stat-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70">
+  <div class="surface-card w-full max-w-md p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h2 id="stat-modal-title" class="text-sm font-semibold text-[var(--text-primary)]">Add Stat Counter</h2>
+      <button type="button" onclick="closeStatModal()" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="stat-form" class="space-y-3.5">
+      <input type="hidden" id="stat-editing-id" value="">
+
+      <div>
+        <label for="stat-type" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Metric Type</label>
+        <select id="stat-type" class="w-full px-3 py-2 text-xs">
+          <% Object.entries(statTypes).forEach(([key, meta]) => { %>
+            <option value="<%= key %>" data-default-tpl="<%= meta.defaultTemplate %>"><%= meta.label %></option>
+          <% }); %>
+        </select>
+      </div>
+
+      <div>
+        <label for="stat-template" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Channel Name Template <span class="text-[var(--text-muted)]">(use <code>{count}</code>)</span></label>
+        <input type="text" id="stat-template" value="Members: {count}" required maxlength="100" class="w-full px-3 py-2 text-xs font-mono">
+      </div>
+
+      <div id="stat-autocreate-wrap" class="space-y-1.5">
+        <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <input type="checkbox" id="stat-autocreate" checked class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <span>Auto-create locked voice channel in Discord</span>
+        </label>
+      </div>
+
+      <div id="stat-channel-wrap" class="hidden">
+        <label for="stat-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Existing Voice Channel</label>
+        <select id="stat-channel" class="w-full px-3 py-2 text-xs">
+          <option value="">Select a voice channel</option>
+          <% voiceChannels.forEach(vc => { %>
+            <option value="<%= vc.id %>"><%= vc.name %></option>
+          <% }); %>
+        </select>
+      </div>
+
+      <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+        <input type="checkbox" id="stat-enabled" checked class="rounded border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <span>Enabled (sync every 10 minutes)</span>
+      </label>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+        <button type="button" onclick="closeStatModal()" class="btn-secondary text-xs px-4 py-2">Cancel</button>
+        <button type="submit" class="btn-primary text-xs px-4 py-2">Save Counter</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  const statsGuildId = '<%= guild.id %>';
+
+  document.getElementById('stat-type').addEventListener('change', (e) => {
+    if (!document.getElementById('stat-editing-id').value) {
+      const opt = e.target.selectedOptions[0];
+      if (opt?.dataset?.defaultTpl) {
+        document.getElementById('stat-template').value = opt.dataset.defaultTpl;
+      }
+    }
+  });
+
+  document.getElementById('stat-autocreate').addEventListener('change', (e) => {
+    document.getElementById('stat-channel-wrap').classList.toggle('hidden', e.target.checked);
+  });
+
+  function openStatModal(existing = null) {
+    document.getElementById('stat-editing-id').value = existing?.id || '';
+    document.getElementById('stat-modal-title').textContent = existing ? 'Edit Stat Counter' : 'Add Stat Counter';
+    document.getElementById('stat-type').value = existing?.type || 'total_members';
+    document.getElementById('stat-template').value = existing?.template || 'Members: {count}';
+    document.getElementById('stat-enabled').checked = existing ? existing.enabled !== false : true;
+
+    const autoWrap = document.getElementById('stat-autocreate-wrap');
+    const autoCb = document.getElementById('stat-autocreate');
+    const chWrap = document.getElementById('stat-channel-wrap');
+    if (existing) {
+      autoWrap.classList.add('hidden');
+      autoCb.checked = false;
+      chWrap.classList.remove('hidden');
+      document.getElementById('stat-channel').value = existing.channelId || '';
+    } else {
+      autoWrap.classList.remove('hidden');
+      autoCb.checked = true;
+      chWrap.classList.add('hidden');
+    }
+    document.getElementById('stat-modal').classList.remove('hidden');
+  }
+
+  function closeStatModal() {
+    document.getElementById('stat-modal').classList.add('hidden');
+  }
+
+  document.getElementById('stat-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const editingId = document.getElementById('stat-editing-id').value.trim();
+    const payload = {
+      type: document.getElementById('stat-type').value,
+      template: document.getElementById('stat-template').value.trim(),
+      autoCreate: !editingId && document.getElementById('stat-autocreate').checked,
+      channelId: document.getElementById('stat-channel').value,
+      enabled: document.getElementById('stat-enabled').checked
+    };
+    const url = editingId
+      ? `/api/guilds/${statsGuildId}/server-stats/${editingId}`
+      : `/api/guilds/${statsGuildId}/server-stats`;
+    const res = await fetch(url, {
+      method: editingId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast(data.message || 'Counter saved.', 'success');
+      setTimeout(() => location.reload(), 500);
+    } else if (window.showToast) showToast(data.error || 'Failed saving counter.', 'error');
+  });
+
+  async function deleteStatCounter(id) {
+    if (!confirm('Remove this counter rule? (The Discord voice channel itself will stay unless you delete it in Discord.)')) return;
+    const res = await fetch(`/api/guilds/${statsGuildId}/server-stats/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Counter removed.', 'success');
+      setTimeout(() => location.reload(), 400);
+    } else if (window.showToast) showToast(data.error || 'Delete failed.', 'error');
+  }
+
+  async function syncStatsNow() {
+    const btn = document.getElementById('sync-stats-btn');
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/guilds/${statsGuildId}/server-stats/sync`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (window.showToast) showToast(data.message || 'Counters synced.', 'success');
+        setTimeout(() => location.reload(), 600);
+      } else if (window.showToast) showToast(data.error || 'Sync failed.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>

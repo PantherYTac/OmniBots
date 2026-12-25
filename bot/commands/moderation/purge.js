@@ -2,8 +2,9 @@
  * Moderation Command: /purge
  */
 
-const { SlashCommandBuilder, PermissionsBitField, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
 const { db } = require('../../../shared');
+const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -67,8 +68,21 @@ module.exports = {
       filter
     });
 
+    await dispatchLogEvent({
+      guild: interaction.guild,
+      eventKey: 'message_bulk_delete',
+      title: 'Messages Purged',
+      fields: [
+        { name: 'Channel', value: `${interaction.channel} (\`${interaction.channel.id}\`)`, inline: true },
+        { name: 'Deleted Count', value: `${deleted.size}`, inline: true },
+        { name: 'Filter', value: `\`${filter}\``, inline: true },
+        { name: 'Moderator', value: `<@${interaction.user.id}>`, inline: true }
+      ],
+      footer: `Channel ID: ${interaction.channel.id}`
+    }).catch(() => {});
+
     return interaction.editReply({
-      content: `🧹 Successfully purged **${deleted.size}** messages with filter \`${filter}\`${specificUser ? ` for ${specificUser}` : ''}.`
+      content: `Purged **${deleted.size}** messages with filter \`${filter}\`${specificUser ? ` for ${specificUser}` : ''}.`
     });
   }
 };

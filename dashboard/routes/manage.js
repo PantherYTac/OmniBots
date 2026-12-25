@@ -321,6 +321,22 @@ router.get('/:guildId/leveling', requireAdminAuth, canManageGuild, async (req, r
   const channels = await getGuildChannels(guildId);
   const roles = await getGuildRoles(guildId);
   const shopItems = await db.shop.list(guildId);
+  const rawLeaderboard = await db.levels.getLeaderboard(guildId, 50);
+
+  const client = getClientForGuild(guildId) || getInProcessClient();
+  const discordGuild = client?.guilds?.cache?.get(String(guildId));
+  const leaderboard = rawLeaderboard.map((row, idx) => {
+    const member = discordGuild?.members?.cache?.get(String(row.userId));
+    return {
+      rank: idx + 1,
+      userId: row.userId,
+      username: member?.user?.username || row.username || `User ${String(row.userId).slice(-4)}`,
+      xp: Number(row.xp || 0),
+      level: Number(row.level || 0),
+      messages: Number(row.messages || 0),
+      voiceMinutes: Number(row.voiceMinutes || 0)
+    };
+  });
 
   res.render('leveling', {
     user: req.session.user,
@@ -328,7 +344,9 @@ router.get('/:guildId/leveling', requireAdminAuth, canManageGuild, async (req, r
     settings,
     channels,
     roles,
-    shopItems
+    shopItems,
+    leaderboard,
+    tab: 'leveling'
   });
 });
 
@@ -578,6 +596,193 @@ router.get('/:guildId/autorole', requireAdminAuth, canManageGuild, asyncHandler(
     rules,
     botRoleInfo,
     tab: 'autorole'
+  });
+}));
+
+// 18. Giveaways Studio (Create, Edit, End Early, Reroll)
+router.get('/:guildId/giveaways', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const roles = await getGuildRoles(guildId);
+  const giveaways = await db.giveaways.list(guildId);
+
+  res.render('giveaways', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    roles,
+    giveaways,
+    tab: 'giveaways'
+  });
+}));
+
+// 19. Moderation Suite (Warnings History, Quick Actions, Mod-Log & Auto-Escalation)
+router.get('/:guildId/moderation', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const infractions = await db.infractions.list(guildId);
+  const modCases = await db.modCases.list(guildId, 100);
+  const logConfigMap = await db.logConfigs.getMap(guildId);
+
+  res.render('moderation', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    infractions,
+    modCases,
+    logConfigMap,
+    tab: 'moderation'
+  });
+}));
+
+// 20. Live Server Stats (Voice Channel Counters w/ 10-min Dirty-Checked Sync)
+router.get('/:guildId/server-stats', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const { STAT_TYPES, normalizeCounters, computeGuildMetrics } = require('../../modules/serverStats');
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const counters = normalizeCounters(settings);
+
+  const client = getClientForGuild(guildId) || getInProcessClient();
+  const discordGuild = client?.guilds?.cache?.get(String(guildId));
+  const voiceChannels = discordGuild
+    ? Array.from(discordGuild.channels.cache.values())
+        .filter(c => c.type === 2)
+        .map(c => ({ id: c.id, name: c.name }))
+    : [];
+  const metrics = discordGuild
+    ? await computeGuildMetrics(discordGuild)
+    : {
+        total_members: Number(req.guild?.memberCount || 0),
+        humans: Number(req.guild?.memberCount || 0),
+        bots: 0,
+        boosts: 0,
+        channels: 0,
+        roles: 0
+      };
+
+  res.render('server-stats', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    counters,
+    voiceChannels,
+    statTypes: STAT_TYPES,
+    metrics,
+    botConnected: Boolean(discordGuild),
+    tab: 'server-stats'
+  });
+}));
+
+// 21. Join-to-Create / Temp Voice Studio
+router.get('/:guildId/temp-voice', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const { normalizeTempVoiceHubs } = require('../../bot/utils/tempVoiceManager');
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const categories = await getGuildCategories(guildId);
+  const hubs = normalizeTempVoiceHubs(settings);
+
+  const client = getClientForGuild(guildId) || getInProcessClient();
+  const discordGuild = client?.guilds?.cache?.get(String(guildId));
+  const voiceChannels = discordGuild
+    ? Array.from(discordGuild.channels.cache.values())
+        .filter(c => c.type === 2)
+        .map(c => ({ id: c.id, name: c.name }))
+    : [];
+
+  res.render('temp-voice', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    hubs,
+    voiceChannels,
+    categories,
+    tab: 'temp-voice'
+  });
+}));
+
+// 22. Starboard Highlights Config
+router.get('/:guildId/starboard', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+
+  res.render('starboard', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    tab: 'starboard'
+  });
+}));
+
+// 23. Community Suggestions Config & Queue
+router.get('/:guildId/suggestions', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const suggestions = await db.suggestions.list(guildId);
+
+  res.render('suggestions', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    suggestions,
+    tab: 'suggestions'
+  });
+}));
+
+// 24. Counting Channel Config
+router.get('/:guildId/counting', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+
+  res.render('counting', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    tab: 'counting'
+  });
+}));
+
+// 25. Economy & Server Shop Manager
+router.get('/:guildId/economy', requireAdminAuth, canManageGuild, asyncHandler(async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const roles = await getGuildRoles(guildId);
+  const shopItems = await db.shop.list(guildId);
+  const rawLeaderboard = await db.economy.getLeaderboard(guildId, 50);
+
+  const client = getClientForGuild(guildId) || getInProcessClient();
+  const discordGuild = client?.guilds?.cache?.get(String(guildId));
+  const leaderboard = rawLeaderboard.map((row, idx) => {
+    const member = discordGuild?.members?.cache?.get(String(row.userId));
+    const wallet = Number(row.wallet || 0);
+    const bank = Number(row.bank || 0);
+    return {
+      rank: idx + 1,
+      userId: row.userId,
+      username: member?.user?.username || `User ${String(row.userId).slice(-4)}`,
+      wallet,
+      bank,
+      total: wallet + bank
+    };
+  });
+
+  res.render('economy', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    roles,
+    shopItems,
+    leaderboard,
+    tab: 'economy'
   });
 }));
 

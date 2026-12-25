@@ -73,18 +73,25 @@ module.exports = {
       if (message.channel.id === guildSettings.counting.channelId) {
         const expected = (guildSettings.counting.currentNumber || 0) + 1;
         const parsed = parseInt(message.content.trim(), 10);
+        const allowSame = Boolean(guildSettings.counting.allowSameUser);
+        const sameUserViolation = !allowSame && message.author.id === guildSettings.counting.lastUserId;
 
-        // Disallow same user counting twice in a row
-        if (parsed === expected && message.author.id !== guildSettings.counting.lastUserId) {
+        if (parsed === expected && !sameUserViolation) {
           guildSettings.counting.currentNumber = expected;
           guildSettings.counting.lastUserId = message.author.id;
           await db.guilds.set(message.guild.id, guildSettings);
           await message.react('✅').catch(() => {});
         } else {
-          // Wrong number or same user
           await message.delete().catch(() => {});
+          let extra = '';
+          if (guildSettings.counting.resetOnMistake) {
+            guildSettings.counting.currentNumber = 0;
+            guildSettings.counting.lastUserId = '';
+            await db.guilds.set(message.guild.id, guildSettings);
+            extra = ' Counter has been reset to **0**.';
+          }
           const warn = await message.channel.send({
-            content: `❌ ${message.author}, wrong count! The next number was **${expected}** (and you cannot count twice in a row).`
+            content: `${message.author}, wrong count. The next number was **${expected}**${allowSame ? '' : ' (and you cannot count twice in a row)'}.${extra}`
           }).catch(() => null);
           if (warn) setTimeout(() => warn.delete().catch(() => {}), 5000);
           return;
@@ -100,37 +107,69 @@ module.exports = {
     }
 
     // 4. Text XP Leveling System
-    if (guildSettings.modules?.leveling && guildSettings.leveling?.enabled) {
-      const cooldownKey = `${message.author.id}_${message.guild.id}`;
-      const lastXp = xpCooldowns.get(cooldownKey) || 0;
-      const now = Date.now();
+    if (guildSettings.modules?.leveling && guildSettings.leveling?.enabled !== false) {
+      const lv = guildSettings.leveling || {};
+      const ignoredChannels = Array.isArray(lv.ignoredChannels) ? lv.ignoredChannels : [];
+      const ignoredRoles = Array.isArray(lv.ignoredRoles) ? lv.ignoredRoles : [];
+      const isChannelIgnored = ignoredChannels.includes(message.channel.id);
+      const isRoleIgnored = ignoredRoles.some(rid => message.member?.roles?.cache?.has(rid));
 
-      if (now - lastXp >= 60 * 1000) { // 60s cooldown
-        xpCooldowns.set(cooldownKey, now);
+      if (!isChannelIgnored && !isRoleIgnored) {
+        const cooldownMs = Math.max(5, parseInt(lv.cooldownSeconds, 10) || 60) * 1000;
+        const cooldownKey = `${message.author.id}_${message.guild.id}`;
+        const lastXp = xpCooldowns.get(cooldownKey) || 0;
+        const now = Date.now();
 
-        const rate = guildSettings.leveling.xpRate || 1.0;
-        const xpGain = Math.floor((Math.random() * (25 - 15 + 1) + 15) * rate);
+        if (now - lastXp >= cooldownMs) {
+          xpCooldowns.set(cooldownKey, now);
 
-        const res = await db.levels.addXp(message.guild.id, message.author.id, xpGain);
+          const rate = Number(lv.xpRate) > 0 ? Number(lv.xpRate) : 1.0;
+          const minXp = Math.max(1, parseInt(lv.minXp, 10) || 15);
+          const maxXp = Math.max(minXp, parseInt(lv.maxXp, 10) || 25);
+          const xpGain = Math.floor((Math.random() * (maxXp - minXp + 1) + minXp) * rate);
 
-        if (res.leveledUp) {
-          // Automatic Level Role Rewards
-          const levelRoles = guildSettings.leveling.levelRoles || [];
-          for (const lr of levelRoles) {
-            if (res.newLevel >= lr.level && !message.member.roles.cache.has(lr.roleId)) {
-              const role = message.guild.roles.cache.get(lr.roleId);
-              if (role) await message.member.roles.add(role).catch(() => {});
+          const res = await db.levels.addXp(message.guild.id, message.author.id, xpGain);
+
+          if (res.leveledUp) {
+            // Automatic Level Role Rewards
+            const levelRoles = lv.levelRoles || [];
+            for (const lr of levelRoles) {
+              if (res.newLevel >= lr.level && !message.member.roles.cache.has(lr.roleId)) {
+                const role = message.guild.roles.cache.get(lr.roleId);
+                if (role) await message.member.roles.add(role).catch(() => {});
+              }
             }
-          }
 
-          // Level up announcement
-          const announceChanId = guildSettings.leveling.announcementChannelId;
-          const targetChan = announceChanId ? message.guild.channels.cache.get(announceChanId) : message.channel;
+            // Level up announcement via unified createRichEmbed()
+            const announceChanId = lv.announcementChannelId;
+            const targetChan = announceChanId ? message.guild.channels.cache.get(announceChanId) : message.channel;
 
-          if (targetChan && targetChan.isTextBased()) {
-            const rawMsg = guildSettings.leveling.message || 'Congratulations {user}, you leveled up to **Level {level}**! 🚀';
-            const text = rawMsg.replace(/\{user\}/g, `${message.author}`).replace(/\{level\}/g, `${res.newLevel}`);
-            targetChan.send({ content: text }).catch(() => {});
+            if (targetChan && targetChan.isTextBased()) {
+              const { createRichEmbed } = require('../utils/embedBuilder');
+              const rawMsg = lv.message || 'Congratulations {user}, you leveled up to **Level {level}**.';
+              const text = rawMsg
+                .replace(/\{user\}/g, `${message.author}`)
+                .replace(/\{username\}/g, message.author.username)
+                .replace(/\{level\}/g, `${res.newLevel}`)
+                .replace(/\{xp\}/g, `${res.data.xp.toLocaleString()}`)
+                .replace(/\{server\}/g, message.guild.name);
+
+              const embed = createRichEmbed({
+                guild: message.guild,
+                client,
+                color: guildSettings.embedColor || '#6366F1',
+                title: 'Level Up',
+                description: text,
+                thumbnail: message.author.displayAvatarURL?.({ size: 256 }),
+                fields: [
+                  { name: 'Member', value: `${message.author}`, inline: true },
+                  { name: 'New Level', value: `${res.newLevel}`, inline: true },
+                  { name: 'Total XP', value: `${res.data.xp.toLocaleString()}`, inline: true }
+                ],
+                module: 'Leveling'
+              });
+              targetChan.send({ embeds: [embed] }).catch(() => {});
+            }
           }
         }
       }

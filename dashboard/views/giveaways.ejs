@@ -1,0 +1,290 @@
+<%- include('partials/head', { title: `${guild.name} - Giveaways` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'giveaways', guild }) %>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6 view-enter">
+
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Giveaways</h1>
+          <span class="badge badge-success font-mono text-[10px]">Active</span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Create, edit, end early, and reroll Discord giveaways with live message sync and rich embeds.</p>
+      </div>
+      <button type="button" onclick="openGiveawayModal()" class="btn-primary text-xs px-4 py-2 flex-shrink-0">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>New Giveaway</span>
+      </button>
+    </div>
+
+    <!-- Summary Metrics -->
+    <%
+      const activeGws = (giveaways || []).filter(g => !g.ended);
+      const endedGws = (giveaways || []).filter(g => g.ended);
+      const totalEntries = (giveaways || []).reduce((acc, g) => acc + (Array.isArray(g.entries) ? g.entries.length : 0), 0);
+    %>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums">
+      <div class="surface-card p-4 space-y-1">
+        <div class="text-[11px] uppercase font-medium text-[var(--text-muted)]">Active Giveaways</div>
+        <div class="text-2xl font-semibold text-[#10B981]"><%= activeGws.length %></div>
+      </div>
+      <div class="surface-card p-4 space-y-1">
+        <div class="text-[11px] uppercase font-medium text-[var(--text-muted)]">Total Entries</div>
+        <div class="text-2xl font-semibold text-[var(--text-primary)]"><%= totalEntries.toLocaleString() %></div>
+      </div>
+      <div class="surface-card p-4 space-y-1">
+        <div class="text-[11px] uppercase font-medium text-[var(--text-muted)]">Completed</div>
+        <div class="text-2xl font-semibold text-[var(--text-primary)]"><%= endedGws.length %></div>
+      </div>
+    </div>
+
+    <!-- Giveaways Table -->
+    <div class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">All Server Giveaways</h2>
+          <p class="text-xs text-[var(--text-muted)]">Editing a giveaway automatically updates the live Discord message (or re-posts if deleted).</p>
+        </div>
+        <span class="badge font-mono tabular-nums"><%= (giveaways || []).length %> Total</span>
+      </div>
+
+      <% if (!giveaways || giveaways.length === 0) { %>
+        <div class="p-10 text-center space-y-2">
+          <i data-lucide="gift" class="w-6 h-6 text-[var(--text-muted)] mx-auto"></i>
+          <div class="text-xs font-medium text-[var(--text-secondary)]">No giveaways created yet</div>
+          <p class="text-[11px] text-[var(--text-muted)]">Launch your first giveaway from the button above or with <code>/giveaway start</code> in Discord.</p>
+        </div>
+      <% } else { %>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[var(--border-subtle)] text-[var(--text-muted)] bg-[var(--bg-elevated)]/60">
+                <th class="py-2.5 px-4 font-medium">Prize</th>
+                <th class="py-2.5 px-4 font-medium">Channel</th>
+                <th class="py-2.5 px-4 font-medium">Winners</th>
+                <th class="py-2.5 px-4 font-medium">Entries</th>
+                <th class="py-2.5 px-4 font-medium">Ends</th>
+                <th class="py-2.5 px-4 font-medium">Status</th>
+                <th class="py-2.5 px-4 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border-subtle)] tabular-nums">
+              <% giveaways.forEach(gw => {
+                const ch = channels.find(c => c.id === gw.channelId);
+                const entriesCount = Array.isArray(gw.entries) ? gw.entries.length : 0;
+              %>
+                <tr class="hover:bg-[var(--bg-elevated)]/40">
+                  <td class="py-3 px-4 font-medium text-[var(--text-primary)]">
+                    <div><%= gw.prize %></div>
+                    <div class="text-[10px] font-mono text-[var(--text-muted)]">ID: <%= gw.messageId || gw.id %></div>
+                  </td>
+                  <td class="py-3 px-4 text-[var(--text-secondary)] font-mono text-[11px]">#<%= ch ? ch.name : gw.channelId %></td>
+                  <td class="py-3 px-4 text-[var(--text-secondary)] font-mono"><%= gw.winnersCount || 1 %></td>
+                  <td class="py-3 px-4 text-[var(--text-primary)] font-mono"><%= entriesCount %></td>
+                  <td class="py-3 px-4 text-[var(--text-secondary)] font-mono text-[11px] whitespace-nowrap"><%= gw.endsAt ? new Date(gw.endsAt).toLocaleString() : '—' %></td>
+                  <td class="py-3 px-4">
+                    <% if (gw.ended) { %>
+                      <span class="badge badge-neutral font-mono text-[10px]">Ended</span>
+                    <% } else { %>
+                      <span class="badge badge-success font-mono text-[10px]">Active</span>
+                    <% } %>
+                  </td>
+                  <td class="py-3 px-4 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <button type="button" onclick='openGiveawayModal(<%- JSON.stringify(gw).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>)' title="Edit giveaway" class="btn-secondary p-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <% if (!gw.ended) { %>
+                        <button type="button" onclick="endGiveawayNow('<%= gw.messageId || gw.id %>')" title="End early" class="btn-secondary p-1.5">
+                          <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                        </button>
+                      <% } %>
+                      <button type="button" onclick="rerollGiveawayNow('<%= gw.messageId || gw.id %>')" title="Reroll winners" class="btn-secondary p-1.5">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="deleteGiveawayNow('<%= gw.messageId || gw.id %>')" title="Delete giveaway" class="btn-secondary p-1.5 hover:text-[#EF4444]">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+
+  </div>
+</main>
+
+<!-- Create / Edit Giveaway Modal -->
+<div id="giveaway-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 overflow-y-auto">
+  <div class="surface-card w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <div>
+        <h2 id="gw-modal-title" class="text-sm font-semibold text-[var(--text-primary)]">Create Giveaway</h2>
+        <p class="text-[11px] text-[var(--text-muted)]">Customize prize, duration, role requirement, and full rich embed layout.</p>
+      </div>
+      <button type="button" onclick="closeGiveawayModal()" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <form id="giveaway-form" class="space-y-4">
+      <input type="hidden" id="gw-editing-id" value="">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label for="gw-prize" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Prize</label>
+          <input type="text" id="gw-prize" required placeholder="e.g. Monthly Nitro Gift" class="w-full px-3 py-2 text-xs">
+        </div>
+        <div>
+          <label for="gw-channel" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Target Channel</label>
+          <select id="gw-channel" required class="w-full px-3 py-2 text-xs">
+            <% channels.forEach(ch => { %>
+              <option value="<%= ch.id %>"># <%= ch.name %></option>
+            <% }); %>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div>
+          <label for="gw-winners" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Winner Count</label>
+          <input type="number" id="gw-winners" min="1" max="20" value="1" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+        </div>
+        <div>
+          <label for="gw-duration" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Duration <span id="gw-duration-hint" class="text-[var(--text-muted)]">(e.g. 30m, 1h, 1d)</span></label>
+          <input type="text" id="gw-duration" placeholder="1h" value="1h" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div>
+          <label for="gw-role" class="block text-xs font-medium text-[var(--text-secondary)] mb-1">Required Role (Optional)</label>
+          <select id="gw-role" class="w-full px-3 py-2 text-xs">
+            <option value="">None (Everyone)</option>
+            <% roles.forEach(r => { %>
+              <option value="<%= r.id %>">@ <%= r.name %></option>
+            <% }); %>
+          </select>
+        </div>
+      </div>
+
+      <%- include('partials/inline-embed-editor', {
+        prefix: 'gw_embed',
+        heading: 'Giveaway Embed Customization',
+        embed: { color: '#6366F1', timestamp: true },
+        vars: ['{prize}', '{winners}', '{server}']
+      }) %>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+        <button type="button" onclick="closeGiveawayModal()" class="btn-secondary text-xs px-4 py-2">Cancel</button>
+        <button type="submit" id="gw-submit-btn" class="btn-primary text-xs px-4 py-2">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          <span>Publish Giveaway</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  const gwGuildId = '<%= guild.id %>';
+
+  function openGiveawayModal(existing = null) {
+    const modal = document.getElementById('giveaway-modal');
+    const editingId = existing ? (existing.messageId || existing.id) : '';
+    document.getElementById('gw-editing-id').value = editingId;
+    document.getElementById('gw-modal-title').textContent = existing ? 'Edit Giveaway' : 'Create Giveaway';
+    document.getElementById('gw-submit-btn').querySelector('span').textContent = existing ? 'Save & Sync Message' : 'Publish Giveaway';
+    document.getElementById('gw-duration-hint').textContent = existing ? '(leave blank to keep end time)' : '(e.g. 30m, 1h, 1d)';
+
+    document.getElementById('gw-prize').value = existing?.prize || '';
+    if (existing?.channelId) document.getElementById('gw-channel').value = existing.channelId;
+    document.getElementById('gw-winners').value = existing?.winnersCount || 1;
+    document.getElementById('gw-duration').value = existing ? '' : '1h';
+    document.getElementById('gw-role').value = existing?.roleRequired || '';
+
+    if (window.ieLoadValues) {
+      window.ieLoadValues('gw_embed', existing?.embedConfig || { color: '#6366F1', timestamp: true });
+    }
+    modal.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+  }
+
+  function closeGiveawayModal() {
+    document.getElementById('giveaway-modal').classList.add('hidden');
+  }
+
+  document.getElementById('giveaway-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const editingId = document.getElementById('gw-editing-id').value.trim();
+    const btn = document.getElementById('gw-submit-btn');
+    btn.disabled = true;
+
+    const payload = {
+      prize: document.getElementById('gw-prize').value.trim(),
+      channelId: document.getElementById('gw-channel').value,
+      winnersCount: parseInt(document.getElementById('gw-winners').value, 10) || 1,
+      duration: document.getElementById('gw-duration').value.trim(),
+      roleRequired: document.getElementById('gw-role').value || null,
+      embedConfig: window.ieReadValues ? window.ieReadValues('gw_embed') : {}
+    };
+
+    try {
+      const url = editingId
+        ? `/api/guilds/${gwGuildId}/giveaways/${editingId}`
+        : `/api/guilds/${gwGuildId}/giveaways`;
+      const res = await fetch(url, {
+        method: editingId ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (window.showToast) showToast(data.message || 'Giveaway saved.', 'success');
+        setTimeout(() => location.reload(), 500);
+      } else {
+        if (window.showToast) showToast(data.error || 'Failed saving giveaway.', 'error');
+      }
+    } catch {
+      if (window.showToast) showToast('Network error saving giveaway.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function endGiveawayNow(id) {
+    if (!confirm('End this giveaway early and pick winners now?')) return;
+    const res = await fetch(`/api/guilds/${gwGuildId}/giveaways/${id}/end`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Giveaway ended.', 'success');
+      setTimeout(() => location.reload(), 500);
+    } else if (window.showToast) showToast(data.error || 'Failed ending giveaway.', 'error');
+  }
+
+  async function rerollGiveawayNow(id) {
+    if (!confirm('Pick fresh winner(s) for this giveaway?')) return;
+    const res = await fetch(`/api/guilds/${gwGuildId}/giveaways/${id}/reroll`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Giveaway rerolled.', 'success');
+      setTimeout(() => location.reload(), 500);
+    } else if (window.showToast) showToast(data.error || 'Failed rerolling giveaway.', 'error');
+  }
+
+  async function deleteGiveawayNow(id) {
+    if (!confirm('Delete this giveaway record and attempt to remove its Discord message?')) return;
+    const res = await fetch(`/api/guilds/${gwGuildId}/giveaways/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      if (window.showToast) showToast('Giveaway deleted.', 'success');
+      setTimeout(() => location.reload(), 400);
+    } else if (window.showToast) showToast(data.error || 'Failed deleting giveaway.', 'error');
+  }
+</script>
+
+<%- include('partials/footer', { showSidebar: true }) %>
