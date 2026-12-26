@@ -3,18 +3,35 @@
  * Sticky Roles saving, farewell messages, audit logging
  */
 
+const { AuditLogEvent } = require('discord.js');
 const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 const { trackMemberLeave } = require('../utils/inviteTracker');
 const { sendMemberGreetingDM } = require('../utils/dmHelper');
+const { checkAntiNukeEvent } = require('../utils/securityEngine');
 const { sendFarewellMessage } = require('../../modules/welcome');
-const { dispatchLogEvent } = require('../../modules/eventLogger');
+const { dispatchLogEvent, fetchAuditExecutor } = require('../../modules/eventLogger');
 
 module.exports = {
   name: 'guildMemberRemove',
   async execute(member, client) {
     const guildSettings = await db.guilds.get(member.guild.id);
+
+    // 00. Anti-Nuke Mass Kick Check (Premium)
+    try {
+      const audit = await fetchAuditExecutor(member.guild, AuditLogEvent.MemberKick, member.id, 4000).catch(() => null);
+      if (audit?.executor?.id) {
+        await checkAntiNukeEvent({
+          guild: member.guild,
+          eventType: 'memberKick',
+          actorId: audit.executor.id,
+          targetId: member.id,
+          reason: `Kicked ${member.user?.tag || member.id}`,
+          guildSettings
+        }).catch(() => {});
+      }
+    } catch {}
 
     // 0. Attribute member leave to original inviter
     const leaveData = await trackMemberLeave(member);

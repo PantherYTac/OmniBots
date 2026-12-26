@@ -52,33 +52,79 @@ router.post('/guilds/:guildId/general', requireAdminAuth, canManageGuild, async 
   return res.json({ success: true, message: 'General settings updated successfully!' });
 });
 
-// 2. Auto-Mod Settings Save
+// 2. Auto-Mod Settings Save (with Customizable Punishments & Warn Escalation Ladder)
 router.post('/guilds/:guildId/automod', requireAdminAuth, canManageGuild, async (req, res) => {
   const guildId = req.params.guildId;
   const current = await db.guilds.get(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const { BASIC_PUNISHMENTS, ALL_PUNISHMENTS, getNormalizedSecurity } = require('../../bot/utils/punishmentEngine');
+  const norm = getNormalizedSecurity(current);
+  const allowedActions = isPremium ? ALL_PUNISHMENTS : BASIC_PUNISHMENTS;
 
-  let bannedWords = [];
+  let bannedWords = current.automod?.bannedWords || [];
   if (typeof req.body.bannedWords === 'string') {
     bannedWords = req.body.bannedWords.split(/[,\n]/).map(w => w.trim()).filter(Boolean);
+  } else if (Array.isArray(req.body.bannedWords)) {
+    bannedWords = req.body.bannedWords.map(w => String(w || '').trim()).filter(Boolean);
   }
+
+  const rulePunishments = { ...norm.rulePunishments };
+  if (req.body.rulePunishments && typeof req.body.rulePunishments === 'object') {
+    for (const [k, v] of Object.entries(req.body.rulePunishments)) {
+      if (!rulePunishments[k] || !v) continue;
+      const act = String(v.action || rulePunishments[k].action);
+      if (allowedActions.includes(act)) {
+        rulePunishments[k] = { action: act, duration: String(v.duration || rulePunishments[k].duration || '10m').slice(0, 16) };
+      }
+    }
+  }
+
+  let escalation = norm.escalation;
+  if (Array.isArray(req.body.escalation)) {
+    escalation = req.body.escalation
+      .filter(r => r && Number(r.warns) >= 1)
+      .map((r, i) => ({
+        id: String(r.id || `esc_${Date.now()}_${i}`),
+        warns: Math.max(1, parseInt(r.warns, 10) || 1),
+        action: allowedActions.includes(String(r.action)) ? String(r.action) : 'timeout',
+        duration: String(r.duration || '1h').slice(0, 16),
+        reason: String(r.reason || `Reached ${r.warns} warnings`).slice(0, 200)
+      }))
+      .sort((a, b) => a.warns - b.warns);
+  }
+
+  const heat = isPremium && req.body.heat && typeof req.body.heat === 'object'
+    ? {
+        enabled: Boolean(req.body.heat.enabled),
+        threshold: Math.max(3, parseInt(req.body.heat.threshold, 10) || 10),
+        cooldownSeconds: Math.max(5, Math.min(300, parseInt(req.body.heat.cooldownSeconds, 10) || 30)),
+        progressiveMultiplier: Math.max(1, Math.min(5, Number(req.body.heat.progressiveMultiplier) || 2)),
+        baseTimeoutMinutes: Math.max(1, Math.min(1440, parseInt(req.body.heat.baseTimeoutMinutes, 10) || 10))
+      }
+    : norm.heat;
 
   const automod = {
     ...current.automod,
-    antiInvites: Boolean(req.body.antiInvites),
-    antiLinks: Boolean(req.body.antiLinks),
-    antiSpam: Boolean(req.body.antiSpam),
-    mentionThreshold: parseInt(req.body.mentionThreshold, 10) || 5,
-    emojiThreshold: parseInt(req.body.emojiThreshold, 10) || 8,
-    bannedWords
+    antiInvites: req.body.antiInvites !== undefined ? Boolean(req.body.antiInvites) : Boolean(current.automod?.antiInvites),
+    antiLinks: req.body.antiLinks !== undefined ? Boolean(req.body.antiLinks) : Boolean(current.automod?.antiLinks),
+    antiSpam: req.body.antiSpam !== undefined ? Boolean(req.body.antiSpam) : Boolean(current.automod?.antiSpam),
+    antiMassMentions: req.body.antiMassMentions !== undefined ? Boolean(req.body.antiMassMentions) : Boolean(current.automod?.antiMassMentions),
+    antiEmojiSpam: req.body.antiEmojiSpam !== undefined ? Boolean(req.body.antiEmojiSpam) : Boolean(current.automod?.antiEmojiSpam),
+    mentionThreshold: parseInt(req.body.mentionThreshold, 10) || current.automod?.mentionThreshold || 5,
+    emojiThreshold: parseInt(req.body.emojiThreshold, 10) || current.automod?.emojiThreshold || 8,
+    bannedWords,
+    rulePunishments,
+    escalation,
+    heat
   };
 
   const stickyRoles = {
     ...current.stickyRoles,
-    enabled: Boolean(req.body.stickyRolesEnabled)
+    enabled: req.body.stickyRolesEnabled !== undefined ? Boolean(req.body.stickyRolesEnabled) : Boolean(current.stickyRoles?.enabled)
   };
 
   await db.guilds.update(guildId, { automod, stickyRoles });
-  return res.json({ success: true, message: 'Auto-Moderation rules updated successfully!' });
+  return res.json({ success: true, message: 'Auto-Moderation rules & punishments updated!', automod });
 });
 
 // 1b. Premium Per-Guild Embed Branding Overrides
@@ -4025,6 +4071,544 @@ router.post('/guilds/:guildId/embeds/saved/:id/publish', requireAdminAuth, canMa
     });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message || 'Failed publishing saved embed.' });
+  }
+});
+
+// ==========================================================
+// 38. Tiered Security, Anti-Nuke, Anti-Raid, Quarantine, Panic & Snapshots API
+// ==========================================================
+async function requirePremiumForSecurity(req, res, next) {
+  try {
+    const active = await db.premiumStatus.isActive(req.params.guildId);
+    if (!active) {
+      return res.status(403).json({
+        success: false,
+        premiumRequired: true,
+        upgradeUrl: '/premium',
+        error: 'This Security Suite feature requires OmniBots Premium.'
+      });
+    }
+    next();
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed checking edition status.' });
+  }
+}
+
+router.get('/guilds/:guildId/security', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const settings = await db.guilds.get(guildId);
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    const { getNormalizedSecurity } = require('../../bot/utils/punishmentEngine');
+    const security = getNormalizedSecurity(settings);
+    const quarantined = isPremium ? await db.quarantine.list(guildId).catch(() => []) : [];
+    const snapshots = isPremium ? await db.snapshots.list(guildId).catch(() => []) : [];
+    const events = await db.securityEvents.list(guildId, 50).catch(() => []);
+    return res.json({ success: true, isPremium, security, quarantined, snapshots, events });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading security settings.' });
+  }
+});
+
+router.post('/guilds/:guildId/security', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const current = await db.guilds.get(guildId);
+    const isPremium = await db.premiumStatus.isActive(guildId);
+    const {
+      BASIC_PUNISHMENTS,
+      ALL_PUNISHMENTS,
+      DEFAULT_ANTINUKE_LIMITS,
+      getNormalizedSecurity
+    } = require('../../bot/utils/punishmentEngine');
+    const norm = getNormalizedSecurity(current);
+    const body = req.body || {};
+    const toIdArr = (val) => {
+      if (Array.isArray(val)) return val.map(v => String(v || '').trim()).filter(Boolean);
+      if (typeof val === 'string') return val.split(/[,\s\n]+/).map(v => v.trim()).filter(Boolean);
+      return [];
+    };
+
+    const allowedRaidBasic = ['alert_only', 'pause_invites', 'slowmode', 'kick'];
+    const allowedRaidAll = [...allowedRaidBasic, 'ban', 'quarantine', 'panic'];
+    const raidAction = String(body.antiRaid?.action ?? norm.antiRaid.action);
+    const safeRaidAction = (isPremium ? allowedRaidAll : allowedRaidBasic).includes(raidAction)
+      ? raidAction
+      : norm.antiRaid.action;
+
+    const nextSecurity = {
+      ...(current.security || {}),
+      enabled: body.enabled !== undefined ? Boolean(body.enabled) : norm.enabled,
+      alertChannelId: body.alertChannelId !== undefined ? String(body.alertChannelId || '').trim() : norm.alertChannelId,
+      ownerDmAlerts: body.ownerDmAlerts !== undefined ? Boolean(body.ownerDmAlerts) : norm.ownerDmAlerts,
+      whitelist: {
+        users: body.whitelist?.users !== undefined ? toIdArr(body.whitelist.users) : norm.whitelist.users,
+        roles: body.whitelist?.roles !== undefined ? toIdArr(body.whitelist.roles) : norm.whitelist.roles,
+        byModule: isPremium && body.whitelist?.byModule
+          ? {
+              automod: {
+                users: toIdArr(body.whitelist.byModule.automod?.users),
+                roles: toIdArr(body.whitelist.byModule.automod?.roles)
+              },
+              antiRaid: {
+                users: toIdArr(body.whitelist.byModule.antiRaid?.users),
+                roles: toIdArr(body.whitelist.byModule.antiRaid?.roles)
+              },
+              antiNuke: {
+                users: toIdArr(body.whitelist.byModule.antiNuke?.users),
+                roles: toIdArr(body.whitelist.byModule.antiNuke?.roles)
+              }
+            }
+          : norm.whitelist.byModule
+      },
+      antiRaid: {
+        enabled: body.antiRaid?.enabled !== undefined ? Boolean(body.antiRaid.enabled) : norm.antiRaid.enabled,
+        maxJoins: Math.max(2, parseInt(body.antiRaid?.maxJoins, 10) || norm.antiRaid.maxJoins),
+        windowSeconds: Math.max(3, Math.min(120, parseInt(body.antiRaid?.windowSeconds, 10) || norm.antiRaid.windowSeconds)),
+        action: safeRaidAction,
+        duration: String(body.antiRaid?.duration || norm.antiRaid.duration || '15m').slice(0, 16),
+        minAccountAgeDays: body.antiRaid?.minAccountAgeDays !== undefined
+          ? Math.max(0, parseInt(body.antiRaid.minAccountAgeDays, 10) || 0)
+          : norm.antiRaid.minAccountAgeDays,
+        autoPauseInvites: isPremium && body.antiRaid?.autoPauseInvites !== undefined
+          ? Boolean(body.antiRaid.autoPauseInvites)
+          : norm.antiRaid.autoPauseInvites,
+        slowmodeSeconds: Math.max(0, Math.min(21600, parseInt(body.antiRaid?.slowmodeSeconds, 10) || norm.antiRaid.slowmodeSeconds))
+      }
+    };
+
+    if (isPremium) {
+      if (body.extraOwners !== undefined) nextSecurity.extraOwners = toIdArr(body.extraOwners);
+      if (body.antiNuke && typeof body.antiNuke === 'object') {
+        const limits = {};
+        for (const [k, def] of Object.entries(DEFAULT_ANTINUKE_LIMITS)) {
+          const src = body.antiNuke.limits?.[k] || norm.antiNuke.limits[k];
+          limits[k] = {
+            max: Math.max(1, parseInt(src?.max, 10) || def.max),
+            windowSeconds: Math.max(5, Math.min(300, parseInt(src?.windowSeconds, 10) || def.windowSeconds))
+          };
+        }
+        nextSecurity.antiNuke = {
+          enabled: Boolean(body.antiNuke.enabled),
+          action: ALL_PUNISHMENTS.includes(body.antiNuke.action) ? body.antiNuke.action : 'quarantine',
+          autoPanic: Boolean(body.antiNuke.autoPanic),
+          limits
+        };
+      }
+      if (body.quarantine && typeof body.quarantine === 'object') {
+        nextSecurity.quarantine = {
+          ...norm.quarantine,
+          enabled: body.quarantine.enabled !== undefined ? Boolean(body.quarantine.enabled) : norm.quarantine.enabled,
+          roleId: String(body.quarantine.roleId || norm.quarantine.roleId || '').trim(),
+          notifyUser: body.quarantine.notifyUser !== undefined ? Boolean(body.quarantine.notifyUser) : norm.quarantine.notifyUser
+        };
+      }
+      if (body.snapshots && typeof body.snapshots === 'object') {
+        nextSecurity.snapshots = {
+          autoBackupEnabled: Boolean(body.snapshots.autoBackupEnabled),
+          maxSnapshots: Math.max(1, Math.min(20, parseInt(body.snapshots.maxSnapshots, 10) || 5))
+        };
+      }
+    }
+
+    // Customizable Punishments, Warn Escalation Ladder & Heat AutoMod
+    const allowedPunishments = isPremium ? ALL_PUNISHMENTS : BASIC_PUNISHMENTS;
+    const rulePunishments = { ...norm.rulePunishments };
+    if (body.rulePunishments && typeof body.rulePunishments === 'object') {
+      for (const [k, v] of Object.entries(body.rulePunishments)) {
+        if (!rulePunishments[k] || !v) continue;
+        const act = String(v.action || rulePunishments[k].action);
+        if (allowedPunishments.includes(act)) {
+          rulePunishments[k] = { action: act, duration: String(v.duration || rulePunishments[k].duration || '10m').slice(0, 16) };
+        }
+      }
+    }
+
+    let escalation = norm.escalation;
+    if (Array.isArray(body.escalation)) {
+      escalation = body.escalation
+        .filter(r => r && Number(r.warns) >= 1)
+        .map((r, i) => ({
+          id: String(r.id || `esc_${Date.now()}_${i}`),
+          warns: Math.max(1, parseInt(r.warns, 10) || 1),
+          action: allowedPunishments.includes(String(r.action)) ? String(r.action) : 'timeout',
+          duration: String(r.duration || '1h').slice(0, 16),
+          reason: String(r.reason || `Reached ${r.warns} warnings`).slice(0, 200)
+        }))
+        .sort((a, b) => a.warns - b.warns);
+    }
+
+    const heat = isPremium && body.heat && typeof body.heat === 'object'
+      ? {
+          enabled: Boolean(body.heat.enabled),
+          threshold: Math.max(3, parseInt(body.heat.threshold, 10) || 10),
+          cooldownSeconds: Math.max(5, Math.min(300, parseInt(body.heat.cooldownSeconds, 10) || 30)),
+          progressiveMultiplier: Math.max(1, Math.min(5, Number(body.heat.progressiveMultiplier) || 2)),
+          baseTimeoutMinutes: Math.max(1, Math.min(1440, parseInt(body.heat.baseTimeoutMinutes, 10) || 10))
+        }
+      : norm.heat;
+
+    const nextAutomod = {
+      ...(current.automod || {}),
+      rulePunishments,
+      escalation,
+      heat
+    };
+
+    const patch = { security: nextSecurity, automod: nextAutomod };
+    if (isPremium && body.verification && typeof body.verification === 'object') {
+      patch.verification = {
+        ...(current.verification || {}),
+        enabled: Boolean(body.verification.enabled),
+        mode: body.verification.mode === 'captcha' ? 'captcha' : 'button',
+        channelId: String(body.verification.channelId || '').trim(),
+        verifiedRoleId: String(body.verification.verifiedRoleId || '').trim(),
+        title: String(body.verification.title || 'Member Verification Gate').slice(0, 120),
+        description: String(body.verification.description || 'Verify that you are human to unlock access.').slice(0, 1000)
+      };
+    }
+
+    await db.guilds.update(guildId, patch);
+    const updated = getNormalizedSecurity(await db.guilds.get(guildId));
+    return res.json({ success: true, message: 'Security settings saved.', security: updated });
+  } catch (err) {
+    logger.error('Failed saving security settings', err, 'API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving security settings.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/lockdown', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) return res.status(503).json({ success: false, error: 'Bot is not connected to this server.' });
+    const { startServerLockdown, endServerLockdown } = require('../../bot/utils/securityEngine');
+    const action = req.body?.action === 'end' ? 'end' : 'start';
+    const reason = String(req.body?.reason || `Dashboard lockdown ${action}`).slice(0, 200);
+    if (action === 'start') {
+      const result = await startServerLockdown(guild, { reason, moderatorId: req.session?.username || 'dashboard', pauseInvites: false, isPanic: false });
+      return res.json({ success: true, message: `Server locked down (${result.lockedChannelIds.length} channels).`, result });
+    }
+    const result = await endServerLockdown(guild, { reason, moderatorId: req.session?.username || 'dashboard', isPanic: false });
+    return res.json({ success: true, message: `Server unlocked (${result.unlockedCount} channels).`, result });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Lockdown action failed.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/panic', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) return res.status(503).json({ success: false, error: 'Bot is not connected to this server.' });
+    const { startServerLockdown, endServerLockdown } = require('../../bot/utils/securityEngine');
+    const action = req.body?.action === 'end' ? 'end' : 'start';
+    const reason = String(req.body?.reason || `Dashboard Panic Mode ${action}`).slice(0, 200);
+    if (action === 'start') {
+      const result = await startServerLockdown(guild, { reason, moderatorId: req.session?.username || 'dashboard', pauseInvites: true, isPanic: true });
+      return res.json({ success: true, message: `Panic Mode activated (${result.lockedChannelIds.length} channels locked & invites paused).`, result });
+    }
+    const result = await endServerLockdown(guild, { reason, moderatorId: req.session?.username || 'dashboard', isPanic: true });
+    return res.json({ success: true, message: `Panic Mode ended (${result.unlockedCount} channels unlocked).`, result });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Panic Mode action failed.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/quarantine', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const userId = String(req.body?.userId || '').trim();
+    const reason = String(req.body?.reason || 'Manual Quarantine').slice(0, 300);
+    if (!userId) return res.status(400).json({ success: false, error: 'User ID is required.' });
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) return res.status(503).json({ success: false, error: 'Bot is not connected to this server.' });
+    const member = guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
+    if (!member) return res.status(404).json({ success: false, error: 'Member not found in this server.' });
+    const { quarantineMember } = require('../../bot/utils/punishmentEngine');
+    const result = await quarantineMember(guild, member, { reason, moderatorId: req.session?.username || 'dashboard', source: 'dashboard' });
+    return res.json({ success: true, message: `Quarantined ${member.user?.tag || userId} (${result.strippedCount} roles saved).`, result });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed quarantining member.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/quarantine/:id/restore', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const { guildId, id } = req.params;
+    const rec = await db.quarantine.get(id);
+    if (!rec || String(rec.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Quarantine record not found.' });
+    }
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) return res.status(503).json({ success: false, error: 'Bot is not connected to this server.' });
+    const { unquarantineMember } = require('../../bot/utils/punishmentEngine');
+    const result = await unquarantineMember(guild, rec.userId, { moderatorId: req.session?.username || 'dashboard' });
+    if (!result.ok) return res.status(400).json({ success: false, error: result.error });
+    return res.json({ success: true, message: `Restored ${result.restoredCount} saved role(s).`, result });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed restoring quarantined member.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/verification/publish', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const channelId = String(req.body?.channelId || '').trim();
+    const verifiedRoleId = String(req.body?.verifiedRoleId || '').trim();
+    const mode = req.body?.mode === 'captcha' ? 'captcha' : 'button';
+    const title = String(req.body?.title || 'Member Verification Gate').slice(0, 120);
+    const description = String(req.body?.description || 'Verify that you are human to unlock access to server channels.').slice(0, 1000);
+    if (!channelId || !verifiedRoleId) return res.status(400).json({ success: false, error: 'Channel and Verified Role are required.' });
+
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    const ch = guild?.channels?.cache?.get(channelId) || (guild ? await guild.channels.fetch(channelId).catch(() => null) : null);
+    if (!ch || !ch.isTextBased()) return res.status(404).json({ success: false, error: 'Target channel not found.' });
+
+    const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+    const { createRichEmbed } = require('../../bot/utils/embedBuilder');
+    const embed = createRichEmbed({
+      guild,
+      title,
+      description,
+      color: '#10B981',
+      fields: [{ name: 'Method', value: mode === 'captcha' ? 'Captcha Verification' : 'One-Click Button', inline: true }, { name: 'Role Granted', value: `<@&${verifiedRoleId}>`, inline: true }],
+      module: 'Security'
+    });
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('verify_gate:verify').setLabel(mode === 'captcha' ? 'Verify with Captcha' : 'Verify Membership').setStyle(ButtonStyle.Success)
+    );
+    const msg = await ch.send({ embeds: [embed], components: [row] });
+    const current = await db.guilds.get(guildId);
+    await db.guilds.update(guildId, {
+      verification: { ...(current.verification || {}), enabled: true, mode, channelId, verifiedRoleId, messageId: msg.id, title, description }
+    });
+    return res.json({ success: true, message: 'Verification panel published!', messageId: msg.id });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed publishing verification panel.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/snapshots', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) return res.status(503).json({ success: false, error: 'Bot is not connected to this server.' });
+    const { createGuildSnapshot } = require('../../bot/utils/securityEngine');
+    const snap = await createGuildSnapshot(guild, String(req.body?.name || '').trim(), req.session?.username || 'admin');
+    return res.json({ success: true, message: `Snapshot "${snap.name}" created (${snap.roles.length} roles, ${snap.channels.length} channels).`, snapshot: snap });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed creating snapshot.' });
+  }
+});
+
+router.post('/guilds/:guildId/security/snapshots/:id/restore', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const { guildId, id } = req.params;
+    const snap = await db.snapshots.get(id);
+    if (!snap || String(snap.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Snapshot not found.' });
+    }
+    const client = getClientForGuild(guildId) || getInProcessClient();
+    const guild = client?.guilds?.cache?.get(String(guildId));
+    if (!guild) return res.status(503).json({ success: false, error: 'Bot is not connected to this server.' });
+    const { restoreGuildSnapshot } = require('../../bot/utils/securityEngine');
+    const result = await restoreGuildSnapshot(guild, snap);
+    return res.json({ success: true, message: `Restored ${result.rolesCreated} role(s), ${result.categoriesCreated} category(s), ${result.channelsCreated} channel(s).`, result });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed restoring snapshot.' });
+  }
+});
+
+router.delete('/guilds/:guildId/security/snapshots/:id', requireAdminAuth, canManageGuild, requirePremiumForSecurity, async (req, res) => {
+  try {
+    const { guildId, id } = req.params;
+    const snap = await db.snapshots.get(id);
+    if (!snap || String(snap.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Snapshot not found.' });
+    }
+    await db.snapshots.delete(id);
+    return res.json({ success: true, message: 'Snapshot deleted.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting snapshot.' });
+  }
+});
+
+// ==========================================================
+// 39. Server Rules Module API (Normal & Premium — SQLite / MySQL / PostgreSQL)
+// ==========================================================
+async function syncRulesEmbedToDiscord(guildId, { targetChannelId = '', forceResend = false } = {}) {
+  const config = await db.rules.getConfig(guildId);
+  const items = await db.rules.listItems(guildId, true);
+  const channelId = String(targetChannelId || config.channelId || '').trim();
+  if (!channelId) return { ok: false, error: 'Select a target text or announcement channel.' };
+
+  const client = getClientForGuild(guildId) || getInProcessClient();
+  const guild = client?.guilds?.cache?.get(String(guildId)) || null;
+  if (!guild) return { ok: false, error: 'Bot is not connected to this server.' };
+
+  const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!ch || !ch.isTextBased()) return { ok: false, error: 'Target channel not found or is not text-based.' };
+
+  const guildSettings = await db.guilds.get(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const { buildRulesEmbeds } = require('../../bot/utils/rulesBuilder');
+  const embeds = buildRulesEmbeds({ config, items, guild, client, guildSettings, isPremium });
+
+  let sentMsg = null;
+  let mode = 'sent';
+  if (!forceResend && config.messageId && String(config.channelId) === channelId) {
+    const existing = await ch.messages.fetch(config.messageId).catch(() => null);
+    if (existing) {
+      sentMsg = await existing.edit({ embeds });
+      mode = 'edited';
+    }
+  }
+  if (!sentMsg) {
+    sentMsg = await ch.send({ embeds });
+    mode = 'sent';
+  }
+
+  const savedConfig = await db.rules.saveConfig(guildId, {
+    channelId,
+    messageId: sentMsg.id
+  });
+  return { ok: true, mode, embedCount: embeds.length, messageId: sentMsg.id, config: savedConfig };
+}
+
+router.get('/guilds/:guildId/rules', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const config = await db.rules.getConfig(guildId);
+    const rules = await db.rules.listItems(guildId, true);
+    return res.json({ success: true, config, rules });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed loading server rules.' });
+  }
+});
+
+router.put('/guilds/:guildId/rules/config', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const config = await db.rules.saveConfig(guildId, req.body || {});
+    let liveSync = null;
+    if (req.body?.syncLive && config.channelId && config.messageId) {
+      liveSync = await syncRulesEmbedToDiscord(guildId, { targetChannelId: config.channelId }).catch(() => null);
+    }
+    return res.json({ success: true, message: 'Rules embed settings saved.', config, liveSync });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed saving rules config.' });
+  }
+});
+
+router.post('/guilds/:guildId/rules/items', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const title = String(req.body?.title || '').trim();
+    const description = String(req.body?.description || '').trim();
+    if (!title) return res.status(400).json({ success: false, error: 'Rule title is required.' });
+    const rule = await db.rules.createItem({
+      guildId,
+      title,
+      description,
+      enabled: req.body?.enabled !== false
+    });
+    const rules = await db.rules.listItems(guildId, false);
+    return res.json({ success: true, message: 'Rule added.', rule, rules });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed adding rule.' });
+  }
+});
+
+router.put('/guilds/:guildId/rules/items/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, id } = req.params;
+    const existing = await db.rules.getItem(id);
+    if (!existing || String(existing.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Rule not found.' });
+    }
+    const rule = await db.rules.updateItem(id, {
+      title: req.body?.title !== undefined ? req.body.title : undefined,
+      description: req.body?.description !== undefined ? req.body.description : undefined,
+      enabled: req.body?.enabled !== undefined ? req.body.enabled : undefined,
+      position: req.body?.position !== undefined ? req.body.position : undefined
+    });
+    const rules = await db.rules.listItems(guildId, false);
+    return res.json({ success: true, message: 'Rule updated.', rule, rules });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating rule.' });
+  }
+});
+
+router.delete('/guilds/:guildId/rules/items/:id', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const { guildId, id } = req.params;
+    const existing = await db.rules.getItem(id);
+    if (!existing || String(existing.guildId) !== String(guildId)) {
+      return res.status(404).json({ success: false, error: 'Rule not found.' });
+    }
+    await db.rules.deleteItem(id);
+    const rules = await db.rules.listItems(guildId, false);
+    return res.json({ success: true, message: 'Rule deleted.', rules });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed deleting rule.' });
+  }
+});
+
+router.post('/guilds/:guildId/rules/reorder', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const orderedIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : [];
+    await db.rules.reorderItems(guildId, orderedIds);
+    const rules = await db.rules.listItems(guildId, false);
+    return res.json({ success: true, message: 'Rules reordered.', rules });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed reordering rules.' });
+  }
+});
+
+router.post('/guilds/:guildId/rules/reset', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    const rules = await db.rules.resetToDefaults(guildId);
+    const config = await db.rules.getConfig(guildId);
+    return res.json({ success: true, message: 'Rules reset to 8 default guidelines.', config, rules });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed resetting rules.' });
+  }
+});
+
+router.post('/guilds/:guildId/rules/publish', requireAdminAuth, canManageGuild, async (req, res) => {
+  try {
+    const guildId = req.params.guildId;
+    if (req.body?.config && typeof req.body.config === 'object') {
+      await db.rules.saveConfig(guildId, req.body.config);
+    }
+    const result = await syncRulesEmbedToDiscord(guildId, {
+      targetChannelId: String(req.body?.channelId || '').trim(),
+      forceResend: Boolean(req.body?.forceResend)
+    });
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    return res.json({
+      success: true,
+      mode: result.mode,
+      embedCount: result.embedCount,
+      messageId: result.messageId,
+      config: result.config,
+      message: result.mode === 'edited'
+        ? `Live rules embed updated in place (${result.embedCount} embed${result.embedCount > 1 ? 's' : ''}).`
+        : `Rules embed published to channel (${result.embedCount} embed${result.embedCount > 1 ? 's' : ''}).`
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message || 'Failed publishing rules embed.' });
   }
 });
 

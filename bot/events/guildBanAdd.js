@@ -1,5 +1,6 @@
 const { AuditLogEvent } = require('discord.js');
 const { dispatchLogEvent, fetchAuditExecutor } = require('../../modules/eventLogger');
+const { checkAntiNukeEvent } = require('../utils/securityEngine');
 
 module.exports = {
   name: 'guildBanAdd',
@@ -8,6 +9,15 @@ module.exports = {
     const user = ban?.user;
     if (!guild || !user) return;
     const audit = await fetchAuditExecutor(guild, AuditLogEvent.MemberBanAdd, user.id);
+    if (audit?.executor?.id) {
+      await checkAntiNukeEvent({
+        guild,
+        eventType: 'memberBan',
+        actorId: audit.executor.id,
+        targetId: user.id,
+        reason: `Banned ${user.tag || user.id}`
+      }).catch(() => {});
+    }
     await dispatchLogEvent({
       guild,
       eventKey: 'member_ban',

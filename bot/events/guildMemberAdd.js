@@ -3,7 +3,7 @@
  * Autoroles, Sticky Roles restoration, Welcome messages, Audit logging
  */
 
-const { AttachmentBuilder } = require('discord.js');
+const { AttachmentBuilder, AuditLogEvent } = require('discord.js');
 const { createRichEmbed } = require('../utils/embedBuilder');
 const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
@@ -11,14 +11,35 @@ const { trackMemberJoin } = require('../utils/inviteTracker');
 const { generateInviteCard } = require('../utils/inviteCard');
 const { sendMemberGreetingDM } = require('../utils/dmHelper');
 const { registerMemberProbation } = require('../utils/probationGate');
+const { handleMemberJoinSecurity, checkAntiNukeEvent } = require('../utils/securityEngine');
 const { sendWelcomeMessage } = require('../../modules/welcome');
 const { applyAutoRolesForMember } = require('../../modules/autorole');
-const { dispatchLogEvent } = require('../../modules/eventLogger');
+const { dispatchLogEvent, fetchAuditExecutor } = require('../../modules/eventLogger');
 
 module.exports = {
   name: 'guildMemberAdd',
   async execute(member, client) {
     const guildSettings = await db.guilds.get(member.guild.id);
+
+    // 00. Anti-Raid, Account Age Filter & Anti-Nuke Unauthorized Bot Add Check
+    try {
+      if (member.user?.bot) {
+        const audit = await fetchAuditExecutor(member.guild, AuditLogEvent.BotAdd, member.id, 5000).catch(() => null);
+        if (audit?.executor?.id) {
+          await checkAntiNukeEvent({
+            guild: member.guild,
+            eventType: 'botAdd',
+            actorId: audit.executor.id,
+            targetId: member.id,
+            reason: `Unauthorized bot added: ${member.user.tag || member.id}`,
+            guildSettings
+          }).catch(() => {});
+        }
+      }
+      await handleMemberJoinSecurity(member);
+    } catch (secErr) {
+      logger.warn(`Join security check error: ${secErr.message}`, 'SECURITY');
+    }
 
     // 0. Invite Tracking & Attribution Engine + Silent Probation Registration
     const inviteData = await trackMemberJoin(member);

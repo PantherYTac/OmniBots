@@ -222,26 +222,55 @@ async function handleInteraction(interaction) {
       }
     }
 
-    // --- E. VERIFICATION GATE (verify_gate:verify) ---
+    // --- E. VERIFICATION GATE (verify_gate:verify — Button or Captcha Modal) ---
     if (customId === 'verify_gate:verify') {
       const guildSettings = await db.guilds.get(interaction.guild.id);
       const verifiedRoleId = guildSettings.verification?.verifiedRoleId;
 
       if (!verifiedRoleId) {
-        return interaction.reply({ content: '❌ Verified role is not configured in server settings.', ephemeral: true });
+        return interaction.reply({ content: 'Verified role is not configured in server settings.', ephemeral: true });
       }
 
       const role = interaction.guild.roles.cache.get(verifiedRoleId);
       if (!role) {
-        return interaction.reply({ content: '❌ The configured Verified role was not found.', ephemeral: true });
+        return interaction.reply({ content: 'The configured Verified role was not found.', ephemeral: true });
       }
 
       if (interaction.member.roles.cache.has(verifiedRoleId)) {
-        return interaction.reply({ content: '✅ You are already verified!', ephemeral: true });
+        return interaction.reply({ content: 'You are already verified.', ephemeral: true });
+      }
+
+      if (guildSettings.verification?.mode === 'captcha') {
+        const isPrem = await db.premiumStatus.isActive(interaction.guild.id);
+        if (isPrem) {
+          const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+          let code = '';
+          for (let i = 0; i < 6; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+          global.__verifyCaptchaMap = global.__verifyCaptchaMap || new Map();
+          global.__verifyCaptchaMap.set(`${interaction.guild.id}:${interaction.user.id}`, {
+            code,
+            expiresAt: Date.now() + 3 * 60 * 1000
+          });
+          const modal = new ModalBuilder()
+            .setCustomId('verify_gate:captcha_submit')
+            .setTitle(`Verification Code: ${code}`);
+          modal.addComponents(
+            new ActionRowBuilder().addComponents(
+              new TextInputBuilder()
+                .setCustomId('captcha_code')
+                .setLabel(`Type the code "${code}" to verify`)
+                .setStyle(TextInputStyle.Short)
+                .setMinLength(6)
+                .setMaxLength(6)
+                .setRequired(true)
+            )
+          );
+          return interaction.showModal(modal);
+        }
       }
 
       await interaction.member.roles.add(role);
-      return interaction.reply({ content: `🎉 **Verification successful!** You now have access as a **${role.name}**.`, ephemeral: true });
+      return interaction.reply({ content: `Verification complete. You now have access as **${role.name}**.`, ephemeral: true });
     }
 
     // --- F. GIVEAWAY JOIN (giveaway_join:messageId) ---
@@ -449,6 +478,29 @@ async function handleInteraction(interaction) {
         return interaction.reply({ content: `Room renamed to **${newName.slice(0, 100)}**.`, ephemeral: true });
       }
       return interaction.reply({ content: 'Invalid channel title.', ephemeral: true });
+    }
+
+    if (customId === 'verify_gate:captcha_submit') {
+      const answer = (interaction.fields.getTextInputValue('captcha_code') || '').trim().toUpperCase();
+      const map = global.__verifyCaptchaMap || new Map();
+      const key = `${interaction.guild.id}:${interaction.user.id}`;
+      const record = map.get(key);
+      if (!record || Date.now() > record.expiresAt) {
+        return interaction.reply({ content: 'Verification code expired. Click Verify again to get a new code.', ephemeral: true });
+      }
+      if (answer !== record.code) {
+        return interaction.reply({ content: 'Incorrect verification code. Please try again.', ephemeral: true });
+      }
+      map.delete(key);
+      const guildSettings = await db.guilds.get(interaction.guild.id);
+      const role = guildSettings.verification?.verifiedRoleId
+        ? interaction.guild.roles.cache.get(guildSettings.verification.verifiedRoleId)
+        : null;
+      if (!role) {
+        return interaction.reply({ content: 'The configured Verified role was not found.', ephemeral: true });
+      }
+      await interaction.member.roles.add(role);
+      return interaction.reply({ content: `Verification complete. You now have access as **${role.name}**.`, ephemeral: true });
     }
 
     if (customId.startsWith('modal_vc_kick:')) {

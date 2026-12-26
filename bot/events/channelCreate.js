@@ -1,11 +1,21 @@
 const { AuditLogEvent, ChannelType } = require('discord.js');
 const { dispatchLogEvent, fetchAuditExecutor } = require('../../modules/eventLogger');
+const { checkAntiNukeEvent } = require('../utils/securityEngine');
 
 module.exports = {
   name: 'channelCreate',
   async execute(channel) {
     if (!channel?.guild) return;
     const audit = await fetchAuditExecutor(channel.guild, AuditLogEvent.ChannelCreate, channel.id);
+    if (audit?.executor?.id) {
+      await checkAntiNukeEvent({
+        guild: channel.guild,
+        eventType: 'channelCreate',
+        actorId: audit.executor.id,
+        targetId: channel.id,
+        reason: `Created #${channel.name || channel.id}`
+      }).catch(() => {});
+    }
     const typeLabel = ChannelType[channel.type] || String(channel.type);
     await dispatchLogEvent({
       guild: channel.guild,

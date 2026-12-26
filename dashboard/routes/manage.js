@@ -248,13 +248,65 @@ router.get('/:guildId/automod', requireAdminAuth, canManageGuild, async (req, re
   const settings = await db.guilds.get(guildId);
   const channels = await getGuildChannels(guildId);
   const roles = await getGuildRoles(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const { getNormalizedSecurity } = require('../../bot/utils/punishmentEngine');
 
   res.render('automod', {
     user: req.session.user,
     guild: req.guild,
     settings,
     channels,
-    roles
+    roles,
+    isPremium,
+    security: getNormalizedSecurity(settings),
+    tab: 'automod'
+  });
+});
+
+// 3b. Tiered Security, Anti-Nuke, Anti-Raid, Quarantine, Panic & Snapshots
+router.get('/:guildId/security', requireAdminAuth, canManageGuild, async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const roles = await getGuildRoles(guildId);
+  const isPremium = await db.premiumStatus.isActive(guildId);
+  const { getNormalizedSecurity } = require('../../bot/utils/punishmentEngine');
+  const security = getNormalizedSecurity(settings);
+  const quarantined = isPremium ? await db.quarantine.list(guildId).catch(() => []) : [];
+  const snapshots = isPremium ? await db.snapshots.list(guildId).catch(() => []) : [];
+  const securityEvents = await db.securityEvents.list(guildId, 30).catch(() => []);
+
+  res.render('security', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    roles,
+    isPremium,
+    security,
+    quarantined,
+    snapshots,
+    securityEvents,
+    tab: 'security'
+  });
+});
+
+// 3c. Server Rules Module (Available in Both Normal & Premium)
+router.get('/:guildId/rules', requireAdminAuth, canManageGuild, async (req, res) => {
+  const guildId = req.params.guildId;
+  const settings = await db.guilds.get(guildId);
+  const channels = await getGuildChannels(guildId);
+  const rulesConfig = await db.rules.getConfig(guildId);
+  const rulesItems = await db.rules.listItems(guildId, true);
+
+  res.render('rules', {
+    user: req.session.user,
+    guild: req.guild,
+    settings,
+    channels,
+    rulesConfig,
+    rulesItems,
+    tab: 'rules'
   });
 });
 

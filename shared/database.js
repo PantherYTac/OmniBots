@@ -746,6 +746,71 @@ async function ensureSqlSchema(driver, conn) {
         updated_at INTEGER DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_saved_embeds_guild ON saved_embeds (guild_id);
+
+      CREATE TABLE IF NOT EXISTS quarantined_members (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        saved_roles_json TEXT NOT NULL DEFAULT '[]',
+        reason TEXT DEFAULT '',
+        moderator_id TEXT DEFAULT '',
+        source TEXT DEFAULT 'manual',
+        status TEXT NOT NULL DEFAULT 'quarantined',
+        quarantined_at INTEGER DEFAULT 0,
+        restored_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_quarantine_guild_user ON quarantined_members (guild_id, user_id);
+      CREATE INDEX IF NOT EXISTS idx_quarantine_guild_status ON quarantined_members (guild_id, status);
+
+      CREATE TABLE IF NOT EXISTS server_snapshots (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        roles_json TEXT NOT NULL DEFAULT '[]',
+        channels_json TEXT NOT NULL DEFAULT '[]',
+        created_by TEXT DEFAULT '',
+        created_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_snapshots_guild ON server_snapshots (guild_id);
+
+      CREATE TABLE IF NOT EXISTS security_events (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        actor_id TEXT DEFAULT '',
+        action_taken TEXT DEFAULT '',
+        details_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_security_events_guild ON security_events (guild_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS guild_rules_config (
+        guild_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '{server} — Server Rules',
+        description TEXT DEFAULT 'Please read and follow all rules below to keep our community welcoming and safe.',
+        color TEXT DEFAULT '#6366F1',
+        banner_url TEXT DEFAULT '',
+        thumbnail_url TEXT DEFAULT '',
+        footer_text TEXT DEFAULT '{server}',
+        footer_icon_url TEXT DEFAULT '',
+        show_timestamp INTEGER NOT NULL DEFAULT 1,
+        layout_mode TEXT NOT NULL DEFAULT 'fields',
+        channel_id TEXT DEFAULT '',
+        message_id TEXT DEFAULT '',
+        updated_at INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS guild_rules_items (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        title TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER DEFAULT 0,
+        updated_at INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_rules_items_guild ON guild_rules_items (guild_id, position);
     `);
     // Safe additive column migrations for existing SQLite databases
     try {
@@ -957,6 +1022,71 @@ async function ensureSqlSchema(driver, conn) {
       );
       CREATE INDEX IF NOT EXISTS idx_saved_embeds_guild ON saved_embeds (guild_id);
 
+      CREATE TABLE IF NOT EXISTS quarantined_members (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        saved_roles_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        reason TEXT DEFAULT '',
+        moderator_id VARCHAR(64) DEFAULT '',
+        source VARCHAR(64) DEFAULT 'manual',
+        status VARCHAR(32) NOT NULL DEFAULT 'quarantined',
+        quarantined_at BIGINT DEFAULT 0,
+        restored_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_quarantine_guild_user ON quarantined_members (guild_id, user_id);
+      CREATE INDEX IF NOT EXISTS idx_quarantine_guild_status ON quarantined_members (guild_id, status);
+
+      CREATE TABLE IF NOT EXISTS server_snapshots (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        name VARCHAR(160) NOT NULL,
+        roles_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        channels_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_by VARCHAR(128) DEFAULT '',
+        created_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_snapshots_guild ON server_snapshots (guild_id);
+
+      CREATE TABLE IF NOT EXISTS security_events (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        event_type VARCHAR(64) NOT NULL,
+        actor_id VARCHAR(64) DEFAULT '',
+        action_taken VARCHAR(128) DEFAULT '',
+        details_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_security_events_guild ON security_events (guild_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS guild_rules_config (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        title VARCHAR(256) NOT NULL DEFAULT '{server} — Server Rules',
+        description TEXT DEFAULT 'Please read and follow all rules below to keep our community welcoming and safe.',
+        color VARCHAR(16) DEFAULT '#6366F1',
+        banner_url TEXT DEFAULT '',
+        thumbnail_url TEXT DEFAULT '',
+        footer_text VARCHAR(256) DEFAULT '{server}',
+        footer_icon_url TEXT DEFAULT '',
+        show_timestamp BOOLEAN NOT NULL DEFAULT TRUE,
+        layout_mode VARCHAR(32) NOT NULL DEFAULT 'fields',
+        channel_id VARCHAR(64) DEFAULT '',
+        message_id VARCHAR(64) DEFAULT '',
+        updated_at BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS guild_rules_items (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        title VARCHAR(256) NOT NULL,
+        description TEXT DEFAULT '',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_rules_items_guild ON guild_rules_items (guild_id, position);
+
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -1133,6 +1263,66 @@ async function ensureSqlSchema(driver, conn) {
         created_at BIGINT DEFAULT 0,
         updated_at BIGINT DEFAULT 0,
         INDEX idx_saved_embeds_guild (guild_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS quarantined_members (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        user_id VARCHAR(64) NOT NULL,
+        saved_roles_json LONGTEXT NOT NULL,
+        reason TEXT,
+        moderator_id VARCHAR(64) DEFAULT '',
+        source VARCHAR(64) DEFAULT 'manual',
+        status VARCHAR(32) NOT NULL DEFAULT 'quarantined',
+        quarantined_at BIGINT DEFAULT 0,
+        restored_at BIGINT DEFAULT 0,
+        INDEX idx_quarantine_guild_user (guild_id, user_id),
+        INDEX idx_quarantine_guild_status (guild_id, status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS server_snapshots (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        name VARCHAR(160) NOT NULL,
+        roles_json LONGTEXT NOT NULL,
+        channels_json LONGTEXT NOT NULL,
+        created_by VARCHAR(128) DEFAULT '',
+        created_at BIGINT DEFAULT 0,
+        INDEX idx_snapshots_guild (guild_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS security_events (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        event_type VARCHAR(64) NOT NULL,
+        actor_id VARCHAR(64) DEFAULT '',
+        action_taken VARCHAR(128) DEFAULT '',
+        details_json LONGTEXT NOT NULL,
+        created_at BIGINT DEFAULT 0,
+        INDEX idx_security_events_guild (guild_id, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_rules_config (
+        guild_id VARCHAR(64) PRIMARY KEY,
+        title VARCHAR(256) NOT NULL,
+        description TEXT,
+        color VARCHAR(16) DEFAULT '#6366F1',
+        banner_url TEXT,
+        thumbnail_url TEXT,
+        footer_text VARCHAR(256) DEFAULT '{server}',
+        footer_icon_url TEXT,
+        show_timestamp TINYINT(1) NOT NULL DEFAULT 1,
+        layout_mode VARCHAR(32) NOT NULL DEFAULT 'fields',
+        channel_id VARCHAR(64) DEFAULT '',
+        message_id VARCHAR(64) DEFAULT '',
+        updated_at BIGINT DEFAULT 0
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+      `CREATE TABLE IF NOT EXISTS guild_rules_items (
+        id VARCHAR(128) PRIMARY KEY,
+        guild_id VARCHAR(64) NOT NULL,
+        position INT NOT NULL DEFAULT 0,
+        title VARCHAR(256) NOT NULL,
+        description TEXT,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        created_at BIGINT DEFAULT 0,
+        updated_at BIGINT DEFAULT 0,
+        INDEX idx_rules_items_guild (guild_id, position)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     ];
     for (const sql of statements) {
@@ -4604,6 +4794,624 @@ const db = {
         saveLocalStore();
       }
       return true;
+    }
+  },
+
+  quarantine: {
+    _normalize(row) {
+      if (!row) return null;
+      let savedRoles = [];
+      const raw = row.saved_roles_json ?? row.savedRoles ?? [];
+      if (Array.isArray(raw)) savedRoles = raw;
+      else if (typeof raw === 'string') { try { savedRoles = JSON.parse(raw); } catch { savedRoles = []; } }
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        userId: String(row.user_id ?? row.userId ?? ''),
+        savedRoles: Array.isArray(savedRoles) ? savedRoles.map(String) : [],
+        reason: String(row.reason || ''),
+        moderatorId: String(row.moderator_id ?? row.moderatorId ?? ''),
+        source: String(row.source || 'manual'),
+        status: String(row.status || 'quarantined'),
+        quarantinedAt: Number(row.quarantined_at ?? row.quarantinedAt ?? 0),
+        restoredAt: Number(row.restored_at ?? row.restoredAt ?? 0)
+      };
+    },
+
+    async list(guildId, status = null) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        const rows = status
+          ? sqliteDb.prepare('SELECT * FROM quarantined_members WHERE guild_id = ? AND status = ? ORDER BY quarantined_at DESC').all(gid, String(status))
+          : sqliteDb.prepare('SELECT * FROM quarantined_members WHERE guild_id = ? ORDER BY quarantined_at DESC LIMIT 200').all(gid);
+        return rows.map(r => this._normalize(r));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = status
+          ? await pgPool.query('SELECT * FROM quarantined_members WHERE guild_id = $1 AND status = $2 ORDER BY quarantined_at DESC', [gid, String(status)])
+          : await pgPool.query('SELECT * FROM quarantined_members WHERE guild_id = $1 ORDER BY quarantined_at DESC LIMIT 200', [gid]);
+        return rows.map(r => this._normalize(r));
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = status
+          ? await mysqlPool.query('SELECT * FROM quarantined_members WHERE guild_id = ? AND status = ? ORDER BY quarantined_at DESC', [gid, String(status)])
+          : await mysqlPool.query('SELECT * FROM quarantined_members WHERE guild_id = ? ORDER BY quarantined_at DESC LIMIT 200', [gid]);
+        return rows.map(r => this._normalize(r));
+      }
+      const list = Array.isArray(memoryStore.quarantinedMembers) ? memoryStore.quarantinedMembers : [];
+      return list
+        .filter(r => String(r.guildId) === gid && (!status || r.status === status))
+        .sort((a, b) => (b.quarantinedAt || 0) - (a.quarantinedAt || 0))
+        .map(r => this._normalize(r));
+    },
+
+    async getActive(guildId, userId) {
+      const list = await this.list(guildId, 'quarantined');
+      return list.find(r => String(r.userId) === String(userId)) || null;
+    },
+
+    async get(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const qid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        return this._normalize(sqliteDb.prepare('SELECT * FROM quarantined_members WHERE id = ?').get(qid));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM quarantined_members WHERE id = $1', [qid]);
+        return this._normalize(rows[0]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM quarantined_members WHERE id = ?', [qid]);
+        return this._normalize(rows[0]);
+      }
+      const list = Array.isArray(memoryStore.quarantinedMembers) ? memoryStore.quarantinedMembers : [];
+      return this._normalize(list.find(r => String(r.id) === qid));
+    },
+
+    async create({ guildId, userId, savedRoles = [], reason = '', moderatorId = '', source = 'manual' }) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const rec = {
+        id: `quar_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        guildId: String(guildId),
+        userId: String(userId),
+        savedRoles: Array.isArray(savedRoles) ? savedRoles.map(String) : [],
+        reason: String(reason || '').slice(0, 500),
+        moderatorId: String(moderatorId || ''),
+        source: String(source || 'manual'),
+        status: 'quarantined',
+        quarantinedAt: Date.now(),
+        restoredAt: 0
+      };
+      const jsonStr = JSON.stringify(rec.savedRoles);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO quarantined_members (id, guild_id, user_id, saved_roles_json, reason, moderator_id, source, status, quarantined_at, restored_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(rec.id, rec.guildId, rec.userId, jsonStr, rec.reason, rec.moderatorId, rec.source, rec.status, rec.quarantinedAt, rec.restoredAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO quarantined_members (id, guild_id, user_id, saved_roles_json, reason, moderator_id, source, status, quarantined_at, restored_at)
+          VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10)
+        `, [rec.id, rec.guildId, rec.userId, jsonStr, rec.reason, rec.moderatorId, rec.source, rec.status, rec.quarantinedAt, rec.restoredAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO quarantined_members (id, guild_id, user_id, saved_roles_json, reason, moderator_id, source, status, quarantined_at, restored_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [rec.id, rec.guildId, rec.userId, jsonStr, rec.reason, rec.moderatorId, rec.source, rec.status, rec.quarantinedAt, rec.restoredAt]);
+      } else {
+        if (!memoryStore.quarantinedMembers) memoryStore.quarantinedMembers = [];
+        memoryStore.quarantinedMembers.unshift(rec);
+        saveLocalStore();
+      }
+      return rec;
+    },
+
+    async markRestored(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const qid = String(id);
+      const now = Date.now();
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare("UPDATE quarantined_members SET status = 'restored', restored_at = ? WHERE id = ?").run(now, qid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query("UPDATE quarantined_members SET status = 'restored', restored_at = $1 WHERE id = $2", [now, qid]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query("UPDATE quarantined_members SET status = 'restored', restored_at = ? WHERE id = ?", [now, qid]);
+      } else if (memoryStore.quarantinedMembers) {
+        const hit = memoryStore.quarantinedMembers.find(r => String(r.id) === qid);
+        if (hit) { hit.status = 'restored'; hit.restoredAt = now; saveLocalStore(); }
+      }
+      return this.get(qid);
+    }
+  },
+
+  snapshots: {
+    _normalize(row) {
+      if (!row) return null;
+      const parseArr = (v) => {
+        if (Array.isArray(v)) return v;
+        if (typeof v === 'string') { try { const p = JSON.parse(v); return Array.isArray(p) ? p : []; } catch { return []; } }
+        return [];
+      };
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        name: String(row.name || 'Snapshot'),
+        roles: parseArr(row.roles_json ?? row.roles),
+        channels: parseArr(row.channels_json ?? row.channels),
+        createdBy: String(row.created_by ?? row.createdBy ?? ''),
+        createdAt: Number(row.created_at ?? row.createdAt ?? 0)
+      };
+    },
+
+    async list(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        return sqliteDb.prepare('SELECT * FROM server_snapshots WHERE guild_id = ? ORDER BY created_at DESC LIMIT 50').all(gid).map(r => this._normalize(r));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM server_snapshots WHERE guild_id = $1 ORDER BY created_at DESC LIMIT 50', [gid]);
+        return rows.map(r => this._normalize(r));
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM server_snapshots WHERE guild_id = ? ORDER BY created_at DESC LIMIT 50', [gid]);
+        return rows.map(r => this._normalize(r));
+      }
+      const list = Array.isArray(memoryStore.serverSnapshots) ? memoryStore.serverSnapshots : [];
+      return list.filter(r => String(r.guildId) === gid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map(r => this._normalize(r));
+    },
+
+    async get(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const sid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        return this._normalize(sqliteDb.prepare('SELECT * FROM server_snapshots WHERE id = ?').get(sid));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM server_snapshots WHERE id = $1', [sid]);
+        return this._normalize(rows[0]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM server_snapshots WHERE id = ?', [sid]);
+        return this._normalize(rows[0]);
+      }
+      const list = Array.isArray(memoryStore.serverSnapshots) ? memoryStore.serverSnapshots : [];
+      return this._normalize(list.find(r => String(r.id) === sid));
+    },
+
+    async create({ guildId, name, roles = [], channels = [], createdBy = '' }) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const rec = {
+        id: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        guildId: String(guildId),
+        name: String(name || `Backup ${new Date().toISOString().slice(0, 10)}`).slice(0, 160),
+        roles: Array.isArray(roles) ? roles : [],
+        channels: Array.isArray(channels) ? channels : [],
+        createdBy: String(createdBy || ''),
+        createdAt: Date.now()
+      };
+      const rolesStr = JSON.stringify(rec.roles);
+      const chansStr = JSON.stringify(rec.channels);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO server_snapshots (id, guild_id, name, roles_json, channels_json, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(rec.id, rec.guildId, rec.name, rolesStr, chansStr, rec.createdBy, rec.createdAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO server_snapshots (id, guild_id, name, roles_json, channels_json, created_by, created_at)
+          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7)
+        `, [rec.id, rec.guildId, rec.name, rolesStr, chansStr, rec.createdBy, rec.createdAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO server_snapshots (id, guild_id, name, roles_json, channels_json, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [rec.id, rec.guildId, rec.name, rolesStr, chansStr, rec.createdBy, rec.createdAt]);
+      } else {
+        if (!memoryStore.serverSnapshots) memoryStore.serverSnapshots = [];
+        memoryStore.serverSnapshots.unshift(rec);
+        saveLocalStore();
+      }
+      return rec;
+    },
+
+    async delete(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const sid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('DELETE FROM server_snapshots WHERE id = ?').run(sid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('DELETE FROM server_snapshots WHERE id = $1', [sid]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('DELETE FROM server_snapshots WHERE id = ?', [sid]);
+      } else if (memoryStore.serverSnapshots) {
+        memoryStore.serverSnapshots = memoryStore.serverSnapshots.filter(r => String(r.id) !== sid);
+        saveLocalStore();
+      }
+      return true;
+    }
+  },
+
+  securityEvents: {
+    _normalize(row) {
+      if (!row) return null;
+      let details = {};
+      const raw = row.details_json ?? row.details ?? {};
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) details = raw;
+      else if (typeof raw === 'string') { try { details = JSON.parse(raw); } catch { details = {}; } }
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        eventType: String(row.event_type ?? row.eventType ?? ''),
+        actorId: String(row.actor_id ?? row.actorId ?? ''),
+        actionTaken: String(row.action_taken ?? row.actionTaken ?? ''),
+        details,
+        createdAt: Number(row.created_at ?? row.createdAt ?? 0)
+      };
+    },
+
+    async list(guildId, limit = 50) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      const lim = Math.min(200, Math.max(1, Number(limit) || 50));
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        return sqliteDb.prepare('SELECT * FROM security_events WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?').all(gid, lim).map(r => this._normalize(r));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM security_events WHERE guild_id = $1 ORDER BY created_at DESC LIMIT $2', [gid, lim]);
+        return rows.map(r => this._normalize(r));
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM security_events WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?', [gid, lim]);
+        return rows.map(r => this._normalize(r));
+      }
+      const list = Array.isArray(memoryStore.securityEvents) ? memoryStore.securityEvents : [];
+      return list.filter(r => String(r.guildId) === gid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, lim).map(r => this._normalize(r));
+    },
+
+    async log({ guildId, eventType, actorId = '', actionTaken = '', details = {} }) {
+      if (dbDriver === 'unavailable') return null;
+      const rec = {
+        id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        guildId: String(guildId),
+        eventType: String(eventType || 'SECURITY_EVENT'),
+        actorId: String(actorId || ''),
+        actionTaken: String(actionTaken || ''),
+        details: details && typeof details === 'object' ? details : {},
+        createdAt: Date.now()
+      };
+      const jsonStr = JSON.stringify(rec.details);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO security_events (id, guild_id, event_type, actor_id, action_taken, details_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(rec.id, rec.guildId, rec.eventType, rec.actorId, rec.actionTaken, jsonStr, rec.createdAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO security_events (id, guild_id, event_type, actor_id, action_taken, details_json, created_at)
+          VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+        `, [rec.id, rec.guildId, rec.eventType, rec.actorId, rec.actionTaken, jsonStr, rec.createdAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO security_events (id, guild_id, event_type, actor_id, action_taken, details_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [rec.id, rec.guildId, rec.eventType, rec.actorId, rec.actionTaken, jsonStr, rec.createdAt]);
+      } else {
+        if (!memoryStore.securityEvents) memoryStore.securityEvents = [];
+        memoryStore.securityEvents.unshift(rec);
+        if (memoryStore.securityEvents.length > 500) memoryStore.securityEvents.length = 500;
+        saveLocalStore();
+      }
+      return rec;
+    }
+  },
+
+  rules: {
+    DEFAULT_RULES: [
+      { title: 'Be Respectful', description: 'Treat everyone with kindness and respect. Harassment, hate speech, discrimination, or personal attacks are not tolerated.' },
+      { title: 'No Spam or Flooding', description: 'Avoid spamming messages, emojis, reactions, links, or mass mentions across text or voice channels.' },
+      { title: 'No Self-Promotion', description: 'Do not advertise servers, social links, or services without explicit staff approval or outside designated channels.' },
+      { title: 'Keep Channels On-Topic', description: 'Post content in the appropriate channel and follow any pinned channel-specific guidelines.' },
+      { title: 'No NSFW or Illegal Content', description: 'Keep the server safe for everyone. Explicit, graphic, pirated, or illegal material is strictly prohibited.' },
+      { title: 'Protect Privacy', description: 'Never share personal or private information belonging to yourself or others (doxxing results in an immediate ban).' },
+      { title: 'Follow Discord ToS & Guidelines', description: 'All members must comply with Discord Terms of Service and Community Guidelines at all times.' },
+      { title: 'Respect Staff Decisions', description: 'Follow moderator instructions calmly. If you disagree with a decision, open a ticket or appeal respectfully.' }
+    ],
+
+    _defaultConfig(guildId) {
+      return {
+        guildId: String(guildId),
+        title: '{server} — Server Rules',
+        description: 'Please read and follow all rules below to keep our community welcoming and safe.',
+        color: '#6366F1',
+        bannerUrl: '',
+        thumbnailUrl: '',
+        footerText: '{server}',
+        footerIconUrl: '',
+        showTimestamp: true,
+        layoutMode: 'fields',
+        channelId: '',
+        messageId: '',
+        updatedAt: Date.now()
+      };
+    },
+
+    _normConfig(row, guildId) {
+      if (!row) return this._defaultConfig(guildId);
+      return {
+        guildId: String(row.guild_id ?? row.guildId ?? guildId),
+        title: String(row.title || '{server} — Server Rules'),
+        description: String(row.description ?? 'Please read and follow all rules below to keep our community welcoming and safe.'),
+        color: String(row.color || '#6366F1'),
+        bannerUrl: String(row.banner_url ?? row.bannerUrl ?? ''),
+        thumbnailUrl: String(row.thumbnail_url ?? row.thumbnailUrl ?? ''),
+        footerText: row.footer_text !== undefined ? String(row.footer_text) : (row.footerText !== undefined ? String(row.footerText) : '{server}'),
+        footerIconUrl: String(row.footer_icon_url ?? row.footerIconUrl ?? ''),
+        showTimestamp: row.show_timestamp !== undefined ? Boolean(row.show_timestamp) : (row.showTimestamp !== undefined ? Boolean(row.showTimestamp) : true),
+        layoutMode: (row.layout_mode ?? row.layoutMode) === 'description' ? 'description' : 'fields',
+        channelId: String(row.channel_id ?? row.channelId ?? ''),
+        messageId: String(row.message_id ?? row.messageId ?? ''),
+        updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0)
+      };
+    },
+
+    _normItem(row) {
+      if (!row) return null;
+      return {
+        id: String(row.id),
+        guildId: String(row.guild_id ?? row.guildId ?? ''),
+        position: Number(row.position || 0),
+        title: String(row.title || ''),
+        description: String(row.description || ''),
+        enabled: row.enabled !== undefined ? Boolean(row.enabled) : true,
+        createdAt: Number(row.created_at ?? row.createdAt ?? 0),
+        updatedAt: Number(row.updated_at ?? row.updatedAt ?? 0)
+      };
+    },
+
+    async getConfig(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      let row = null;
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        row = sqliteDb.prepare('SELECT * FROM guild_rules_config WHERE guild_id = ?').get(gid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM guild_rules_config WHERE guild_id = $1', [gid]);
+        row = rows[0];
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM guild_rules_config WHERE guild_id = ?', [gid]);
+        row = rows[0];
+      } else if (memoryStore.guildRulesConfig) {
+        row = memoryStore.guildRulesConfig[gid];
+      }
+      if (!row) {
+        const def = this._defaultConfig(gid);
+        await this.saveConfig(gid, def);
+        return def;
+      }
+      return this._normConfig(row, gid);
+    },
+
+    async saveConfig(guildId, patch = {}) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      let existing = null;
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        existing = sqliteDb.prepare('SELECT * FROM guild_rules_config WHERE guild_id = ?').get(gid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM guild_rules_config WHERE guild_id = $1', [gid]);
+        existing = rows[0];
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM guild_rules_config WHERE guild_id = ?', [gid]);
+        existing = rows[0];
+      } else if (memoryStore.guildRulesConfig) {
+        existing = memoryStore.guildRulesConfig[gid];
+      }
+      const base = this._normConfig(existing, gid);
+      const next = {
+        guildId: gid,
+        title: patch.title !== undefined ? String(patch.title || '{server} — Server Rules').slice(0, 256) : base.title,
+        description: patch.description !== undefined ? String(patch.description || '').slice(0, 2000) : base.description,
+        color: /^#[0-9A-Fa-f]{6}$/.test(String(patch.color || base.color)) ? String(patch.color || base.color).toUpperCase() : base.color,
+        bannerUrl: patch.bannerUrl !== undefined ? String(patch.bannerUrl || '').trim() : base.bannerUrl,
+        thumbnailUrl: patch.thumbnailUrl !== undefined ? String(patch.thumbnailUrl || '').trim() : base.thumbnailUrl,
+        footerText: patch.footerText !== undefined ? String(patch.footerText || '').slice(0, 256) : base.footerText,
+        footerIconUrl: patch.footerIconUrl !== undefined ? String(patch.footerIconUrl || '').trim() : base.footerIconUrl,
+        showTimestamp: patch.showTimestamp !== undefined ? Boolean(patch.showTimestamp) : base.showTimestamp,
+        layoutMode: (patch.layoutMode === 'description' || (patch.layoutMode === undefined && base.layoutMode === 'description')) ? 'description' : 'fields',
+        channelId: patch.channelId !== undefined ? String(patch.channelId || '').trim() : base.channelId,
+        messageId: patch.messageId !== undefined ? String(patch.messageId || '').trim() : base.messageId,
+        updatedAt: Date.now()
+      };
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO guild_rules_config (guild_id, title, description, color, banner_url, thumbnail_url, footer_text, footer_icon_url, show_timestamp, layout_mode, channel_id, message_id, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(guild_id) DO UPDATE SET
+            title=excluded.title, description=excluded.description, color=excluded.color,
+            banner_url=excluded.banner_url, thumbnail_url=excluded.thumbnail_url,
+            footer_text=excluded.footer_text, footer_icon_url=excluded.footer_icon_url,
+            show_timestamp=excluded.show_timestamp, layout_mode=excluded.layout_mode,
+            channel_id=excluded.channel_id, message_id=excluded.message_id, updated_at=excluded.updated_at
+        `).run(next.guildId, next.title, next.description, next.color, next.bannerUrl, next.thumbnailUrl, next.footerText, next.footerIconUrl, next.showTimestamp ? 1 : 0, next.layoutMode, next.channelId, next.messageId, next.updatedAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO guild_rules_config (guild_id, title, description, color, banner_url, thumbnail_url, footer_text, footer_icon_url, show_timestamp, layout_mode, channel_id, message_id, updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          ON CONFLICT (guild_id) DO UPDATE SET
+            title=EXCLUDED.title, description=EXCLUDED.description, color=EXCLUDED.color,
+            banner_url=EXCLUDED.banner_url, thumbnail_url=EXCLUDED.thumbnail_url,
+            footer_text=EXCLUDED.footer_text, footer_icon_url=EXCLUDED.footer_icon_url,
+            show_timestamp=EXCLUDED.show_timestamp, layout_mode=EXCLUDED.layout_mode,
+            channel_id=EXCLUDED.channel_id, message_id=EXCLUDED.message_id, updated_at=EXCLUDED.updated_at
+        `, [next.guildId, next.title, next.description, next.color, next.bannerUrl, next.thumbnailUrl, next.footerText, next.footerIconUrl, next.showTimestamp, next.layoutMode, next.channelId, next.messageId, next.updatedAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO guild_rules_config (guild_id, title, description, color, banner_url, thumbnail_url, footer_text, footer_icon_url, show_timestamp, layout_mode, channel_id, message_id, updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+          ON DUPLICATE KEY UPDATE
+            title=VALUES(title), description=VALUES(description), color=VALUES(color),
+            banner_url=VALUES(banner_url), thumbnail_url=VALUES(thumbnail_url),
+            footer_text=VALUES(footer_text), footer_icon_url=VALUES(footer_icon_url),
+            show_timestamp=VALUES(show_timestamp), layout_mode=VALUES(layout_mode),
+            channel_id=VALUES(channel_id), message_id=VALUES(message_id), updated_at=VALUES(updated_at)
+        `, [next.guildId, next.title, next.description, next.color, next.bannerUrl, next.thumbnailUrl, next.footerText, next.footerIconUrl, next.showTimestamp ? 1 : 0, next.layoutMode, next.channelId, next.messageId, next.updatedAt]);
+      } else {
+        if (!memoryStore.guildRulesConfig) memoryStore.guildRulesConfig = {};
+        memoryStore.guildRulesConfig[gid] = next;
+        saveLocalStore();
+      }
+      return next;
+    },
+
+    async listItems(guildId, autoSeed = true) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      let rows = [];
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        rows = sqliteDb.prepare('SELECT * FROM guild_rules_items WHERE guild_id = ? ORDER BY position ASC, created_at ASC').all(gid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const res = await pgPool.query('SELECT * FROM guild_rules_items WHERE guild_id = $1 ORDER BY position ASC, created_at ASC', [gid]);
+        rows = res.rows;
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [res] = await mysqlPool.query('SELECT * FROM guild_rules_items WHERE guild_id = ? ORDER BY position ASC, created_at ASC', [gid]);
+        rows = res;
+      } else {
+        rows = (Array.isArray(memoryStore.guildRulesItems) ? memoryStore.guildRulesItems : [])
+          .filter(r => String(r.guildId) === gid)
+          .sort((a, b) => (a.position || 0) - (b.position || 0));
+      }
+      if (rows.length === 0 && autoSeed) {
+        return this.seedDefaults(gid);
+      }
+      return rows.map(r => this._normItem(r));
+    },
+
+    async getItem(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const rid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        return this._normItem(sqliteDb.prepare('SELECT * FROM guild_rules_items WHERE id = ?').get(rid));
+      } else if (dbDriver === 'postgres' && pgPool) {
+        const { rows } = await pgPool.query('SELECT * FROM guild_rules_items WHERE id = $1', [rid]);
+        return this._normItem(rows[0]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        const [rows] = await mysqlPool.query('SELECT * FROM guild_rules_items WHERE id = ?', [rid]);
+        return this._normItem(rows[0]);
+      }
+      return this._normItem((memoryStore.guildRulesItems || []).find(r => String(r.id) === rid));
+    },
+
+    async createItem({ guildId, title, description = '', enabled = true, position = null }) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      const existing = await this.listItems(gid, false);
+      const now = Date.now();
+      const rec = {
+        id: `rule_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        guildId: gid,
+        position: position !== null && Number.isFinite(Number(position)) ? Number(position) : existing.length,
+        title: String(title || 'Rule').trim().slice(0, 256),
+        description: String(description || '').trim().slice(0, 1024),
+        enabled: enabled !== false,
+        createdAt: now,
+        updatedAt: now
+      };
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare(`
+          INSERT INTO guild_rules_items (id, guild_id, position, title, description, enabled, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(rec.id, rec.guildId, rec.position, rec.title, rec.description, rec.enabled ? 1 : 0, rec.createdAt, rec.updatedAt);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query(`
+          INSERT INTO guild_rules_items (id, guild_id, position, title, description, enabled, created_at, updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        `, [rec.id, rec.guildId, rec.position, rec.title, rec.description, rec.enabled, rec.createdAt, rec.updatedAt]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query(`
+          INSERT INTO guild_rules_items (id, guild_id, position, title, description, enabled, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?)
+        `, [rec.id, rec.guildId, rec.position, rec.title, rec.description, rec.enabled ? 1 : 0, rec.createdAt, rec.updatedAt]);
+      } else {
+        if (!memoryStore.guildRulesItems) memoryStore.guildRulesItems = [];
+        memoryStore.guildRulesItems.push(rec);
+        saveLocalStore();
+      }
+      return rec;
+    },
+
+    async updateItem(id, patch = {}) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const existing = await this.getItem(id);
+      if (!existing) return null;
+      const next = {
+        ...existing,
+        position: patch.position !== undefined ? Number(patch.position) : existing.position,
+        title: patch.title !== undefined ? String(patch.title || existing.title).trim().slice(0, 256) : existing.title,
+        description: patch.description !== undefined ? String(patch.description || '').trim().slice(0, 1024) : existing.description,
+        enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
+        updatedAt: Date.now()
+      };
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('UPDATE guild_rules_items SET position=?, title=?, description=?, enabled=?, updated_at=? WHERE id=?')
+          .run(next.position, next.title, next.description, next.enabled ? 1 : 0, next.updatedAt, next.id);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('UPDATE guild_rules_items SET position=$1, title=$2, description=$3, enabled=$4, updated_at=$5 WHERE id=$6',
+          [next.position, next.title, next.description, next.enabled, next.updatedAt, next.id]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('UPDATE guild_rules_items SET position=?, title=?, description=?, enabled=?, updated_at=? WHERE id=?',
+          [next.position, next.title, next.description, next.enabled ? 1 : 0, next.updatedAt, next.id]);
+      } else if (memoryStore.guildRulesItems) {
+        const idx = memoryStore.guildRulesItems.findIndex(r => String(r.id) === next.id);
+        if (idx >= 0) memoryStore.guildRulesItems[idx] = next;
+        saveLocalStore();
+      }
+      return next;
+    },
+
+    async deleteItem(id) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const rid = String(id);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('DELETE FROM guild_rules_items WHERE id = ?').run(rid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('DELETE FROM guild_rules_items WHERE id = $1', [rid]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('DELETE FROM guild_rules_items WHERE id = ?', [rid]);
+      } else if (memoryStore.guildRulesItems) {
+        memoryStore.guildRulesItems = memoryStore.guildRulesItems.filter(r => String(r.id) !== rid);
+        saveLocalStore();
+      }
+      return true;
+    },
+
+    async reorderItems(guildId, orderedIds = []) {
+      const gid = String(guildId);
+      const updated = [];
+      for (let i = 0; i < orderedIds.length; i++) {
+        const item = await this.getItem(orderedIds[i]);
+        if (item && String(item.guildId) === gid) {
+          updated.push(await this.updateItem(item.id, { position: i }));
+        }
+      }
+      return updated;
+    },
+
+    async seedDefaults(guildId) {
+      const gid = String(guildId);
+      const created = [];
+      for (let i = 0; i < this.DEFAULT_RULES.length; i++) {
+        const d = this.DEFAULT_RULES[i];
+        created.push(await this.createItem({ guildId: gid, title: d.title, description: d.description, enabled: true, position: i }));
+      }
+      return created;
+    },
+
+    async resetToDefaults(guildId) {
+      if (dbDriver === 'unavailable') throw createDbUnavailableError(dbUnavailableReason);
+      const gid = String(guildId);
+      if (dbDriver === 'sqlite' && sqliteDb) {
+        sqliteDb.prepare('DELETE FROM guild_rules_items WHERE guild_id = ?').run(gid);
+      } else if (dbDriver === 'postgres' && pgPool) {
+        await pgPool.query('DELETE FROM guild_rules_items WHERE guild_id = $1', [gid]);
+      } else if (dbDriver === 'mysql' && mysqlPool) {
+        await mysqlPool.query('DELETE FROM guild_rules_items WHERE guild_id = ?', [gid]);
+      } else if (memoryStore.guildRulesItems) {
+        memoryStore.guildRulesItems = memoryStore.guildRulesItems.filter(r => String(r.guildId) !== gid);
+        saveLocalStore();
+      }
+      return this.seedDefaults(gid);
     }
   }
 };

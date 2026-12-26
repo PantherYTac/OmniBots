@@ -1,0 +1,515 @@
+<%- include('partials/head', { title: `${guild.name} - Server Rules` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'rules', guild }) %>
+
+<%
+  const rCfg = rulesConfig || {};
+  const rItems = Array.isArray(rulesItems) ? rulesItems : [];
+  const serverIconFallback = guild.iconURL || (guild.icon ? `https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=256` : '');
+%>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-7xl mx-auto p-6 sm:p-8 space-y-6">
+    <!-- Header & Publish Controls -->
+    <div class="border-b border-[var(--border-subtle)] pb-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Server Rules</h1>
+          <span id="rules-sync-badge" class="badge font-mono text-[10px] <%= rCfg.messageId ? 'badge-success' : '' %>">
+            <%= rCfg.messageId ? 'Synced Live' : 'Not Published' %>
+          </span>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Edit pre-made community rules, customize the embed layout, preview live, and publish or update in place.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="rules-publish-channel" class="px-3 py-2 text-xs min-w-[180px]" aria-label="Target channel">
+          <% (channels || []).forEach(ch => { %>
+            <option value="<%= ch.id %>" <%= rCfg.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+          <% }); %>
+        </select>
+        <button type="button" id="rules-reset-btn" class="btn-secondary text-xs px-3 py-2 inline-flex items-center gap-1.5">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>Reset to Defaults</span>
+        </button>
+        <button type="button" id="rules-save-config-btn" class="btn-secondary text-xs px-3 py-2 inline-flex items-center gap-1.5">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Settings</span>
+        </button>
+        <button type="button" id="rules-publish-btn" class="btn-primary text-xs px-4 py-2 inline-flex items-center gap-1.5">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          <span>Send Rules Embed</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Split-Screen Editor & Live Preview -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <!-- Left Pane: Rules Manager + Embed Customization -->
+      <div class="xl:col-span-7 space-y-6">
+        <!-- Individual Rules Manager -->
+        <section class="surface-card overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-[var(--text-primary)]">Individual Rules</h2>
+              <p class="text-xs text-[var(--text-muted)] mt-0.5">Any change automatically refreshes the live preview and Discord payload.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="rules-count-badge" class="badge font-mono text-[10px] tabular-nums"><%= rItems.filter(r => r.enabled).length %> Enabled</span>
+              <button type="button" id="rules-add-btn" class="btn-primary text-xs px-3 py-1.5 inline-flex items-center gap-1">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Add Rule</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="rules-limit-banner" class="hidden px-5 py-2.5 text-[11px] text-[#F59E0B] bg-[#F59E0B]/10 border-b border-[var(--border-subtle)]"></div>
+          <div id="rules-items-list" class="divide-y divide-[var(--border-subtle)]"></div>
+        </section>
+
+        <!-- Embed Customization -->
+        <section class="surface-card p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Embed Customization</h2>
+            <span class="text-[11px] font-mono text-[var(--text-muted)]">Supports {server}</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Embed Title</label>
+              <input type="text" id="rc-title" value="<%= rCfg.title || '{server} — Server Rules' %>" class="w-full px-3 py-2 text-xs">
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Intro Description</label>
+              <textarea id="rc-description" rows="2" class="w-full p-2.5 text-xs"><%= rCfg.description || '' %></textarea>
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Accent Color</label>
+              <div class="flex items-center gap-2">
+                <input type="color" id="rc-color-picker" value="<%= rCfg.color || '#6366F1' %>" class="w-9 h-8 rounded bg-transparent border border-[var(--border-subtle)] cursor-pointer">
+                <input type="text" id="rc-color" value="<%= rCfg.color || '#6366F1' %>" class="flex-1 px-3 py-2 text-xs font-mono">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Layout Mode</label>
+              <select id="rc-layout" class="w-full px-3 py-2 text-xs">
+                <option value="fields" <%= rCfg.layoutMode !== 'description' ? 'selected' : '' %>>Embed Fields (Card Style)</option>
+                <option value="description" <%= rCfg.layoutMode === 'description' ? 'selected' : '' %>>Description List (Compact)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Thumbnail URL (defaults to server icon)</label>
+              <input type="url" id="rc-thumbnail" value="<%= rCfg.thumbnailUrl || '' %>" placeholder="Leave blank for server icon" class="w-full px-3 py-2 text-xs font-mono">
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Banner Image URL (optional)</label>
+              <input type="url" id="rc-banner" value="<%= rCfg.bannerUrl || '' %>" placeholder="https://..." class="w-full px-3 py-2 text-xs font-mono">
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Footer Text (defaults to {server})</label>
+              <input type="text" id="rc-footer-text" value="<%= rCfg.footerText !== undefined ? rCfg.footerText : '{server}' %>" placeholder="{server}" class="w-full px-3 py-2 text-xs">
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Footer Icon URL (defaults to server icon)</label>
+              <input type="url" id="rc-footer-icon" value="<%= rCfg.footerIconUrl || '' %>" placeholder="Leave blank for server icon" class="w-full px-3 py-2 text-xs font-mono">
+            </div>
+
+            <div class="sm:col-span-2 flex items-center justify-between pt-1">
+              <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                <input type="checkbox" id="rc-timestamp" class="accent-[var(--accent)]" <%= rCfg.showTimestamp !== false ? 'checked' : '' %>>
+                <span>Show Timestamp in Footer</span>
+              </label>
+              <span id="rc-char-meter" class="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">0 / 6000 chars</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Pane: Sticky Live Discord Embed Preview -->
+      <div class="xl:col-span-5 xl:sticky xl:top-16 space-y-3">
+        <div class="surface-card p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Live Discord Embed Preview</h2>
+            <span id="rules-embed-count-pill" class="badge font-mono text-[10px]">1 Embed</span>
+          </div>
+          <div class="bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-md p-4 space-y-3">
+            <div class="flex items-center gap-2">
+              <% if (serverIconFallback) { %>
+                <img src="<%= serverIconFallback %>" alt="" class="w-7 h-7 rounded-full object-cover flex-shrink-0">
+              <% } else { %>
+                <div class="w-7 h-7 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center flex-shrink-0">
+                  <i data-lucide="scroll-text" class="w-3.5 h-3.5 text-[var(--text-secondary)]"></i>
+                </div>
+              <% } %>
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-medium text-[var(--text-primary)]"><%= guild.name %></span>
+                  <span class="badge-pro">APP</span>
+                </div>
+                <div class="text-[10px] text-[var(--text-muted)] font-mono">Synced preview</div>
+              </div>
+            </div>
+
+            <div id="rules-preview-stack" class="space-y-3"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Add / Edit Rule Modal -->
+<div id="rule-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-lg p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span id="rule-modal-heading">Edit Rule</span>
+      </h3>
+      <button type="button" id="rule-modal-close" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <input type="hidden" id="rule-edit-id">
+    <div class="space-y-3">
+      <div>
+        <label class="block text-xs text-[var(--text-secondary)] mb-1">Rule Title</label>
+        <input type="text" id="rule-input-title" maxlength="256" placeholder="e.g. Be Respectful" class="w-full px-3 py-2 text-xs">
+      </div>
+      <div>
+        <label class="block text-xs text-[var(--text-secondary)] mb-1">Rule Description</label>
+        <textarea id="rule-input-desc" rows="4" maxlength="1024" placeholder="Describe this rule clearly..." class="w-full p-3 text-xs"></textarea>
+      </div>
+      <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+        <input type="checkbox" id="rule-input-enabled" checked class="accent-[var(--accent)]">
+        <span>Rule Enabled</span>
+      </label>
+    </div>
+    <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+      <button type="button" id="rule-modal-cancel" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+      <button type="button" id="rule-modal-save" class="btn-primary text-xs px-4 py-1.5">Save Rule</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const RULES_GID = '<%= guild.id %>';
+  const RULES_SERVER_NAME = <%- JSON.stringify(guild.name || 'Server') %>;
+  const RULES_SERVER_ICON = <%- JSON.stringify(serverIconFallback || '') %>;
+  let rulesState = <%- JSON.stringify(rItems) %>;
+
+  function escHtml(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function resolveVars(s) {
+    return String(s || '').replace(/\{server\}/gi, RULES_SERVER_NAME);
+  }
+  function readConfig() {
+    const colorRaw = (document.getElementById('rc-color')?.value || '#6366F1').trim();
+    return {
+      title: document.getElementById('rc-title')?.value || '{server} — Server Rules',
+      description: document.getElementById('rc-description')?.value || '',
+      color: /^#[0-9A-Fa-f]{6}$/.test(colorRaw) ? colorRaw.toUpperCase() : '#6366F1',
+      layoutMode: document.getElementById('rc-layout')?.value === 'description' ? 'description' : 'fields',
+      thumbnailUrl: (document.getElementById('rc-thumbnail')?.value || '').trim(),
+      bannerUrl: (document.getElementById('rc-banner')?.value || '').trim(),
+      footerText: document.getElementById('rc-footer-text')?.value ?? '{server}',
+      footerIconUrl: (document.getElementById('rc-footer-icon')?.value || '').trim(),
+      showTimestamp: Boolean(document.getElementById('rc-timestamp')?.checked),
+      channelId: document.getElementById('rules-publish-channel')?.value || ''
+    };
+  }
+
+  function renderPreview() {
+    const cfg = readConfig();
+    const enabled = rulesState.filter(r => r && r.enabled !== false);
+    const countBadge = document.getElementById('rules-count-badge');
+    if (countBadge) countBadge.textContent = `${enabled.length} Enabled`;
+
+    const title = resolveVars(cfg.title || '{server} — Server Rules');
+    const intro = resolveVars(cfg.description || '');
+    const footer = resolveVars(cfg.footerText !== '' ? cfg.footerText : '{server}');
+    const thumb = cfg.thumbnailUrl || RULES_SERVER_ICON;
+    const footerIcon = cfg.footerIconUrl || RULES_SERVER_ICON;
+
+    const specs = [];
+    let totalChars = 0;
+
+    if (cfg.layoutMode === 'description') {
+      const chunks = [];
+      let cur = intro ? `${intro}\n` : '';
+      enabled.forEach((r, i) => {
+        const entry = `\n**${i + 1}. ${r.title}**\n${r.description || ''}\n`;
+        if (cur.length > 0 && cur.length + entry.length > 3900) {
+          chunks.push(cur.trim());
+          cur = entry.trimStart();
+        } else {
+          cur += entry;
+        }
+      });
+      if (cur.trim() || chunks.length === 0) chunks.push(cur.trim() || 'No rules are currently enabled.');
+      chunks.forEach((ch, idx) => {
+        totalChars += ch.length;
+        specs.push({ isFirst: idx === 0, isLast: idx === chunks.length - 1, title: idx === 0 ? title : `${title} (cont.)`, description: ch, fields: [] });
+      });
+    } else {
+      const groups = [];
+      let curFields = [];
+      let curChars = title.length + intro.length + footer.length;
+      enabled.forEach((r, i) => {
+        const fn = `${i + 1}. ${r.title}`.slice(0, 256);
+        const fv = (r.description || '—').slice(0, 1024);
+        const fc = fn.length + fv.length;
+        if (curFields.length > 0 && (curFields.length >= 25 || curChars + fc > 5800)) {
+          groups.push(curFields);
+          curFields = [{ name: fn, value: fv }];
+          curChars = title.length + footer.length + fc;
+        } else {
+          curFields.push({ name: fn, value: fv });
+          curChars += fc;
+        }
+      });
+      if (curFields.length > 0 || groups.length === 0) groups.push(curFields);
+      groups.forEach((g, idx) => {
+        totalChars += title.length + g.reduce((a, f) => a + f.name.length + f.value.length, 0);
+        specs.push({ isFirst: idx === 0, isLast: idx === groups.length - 1, title: idx === 0 ? title : `${title} (cont.)`, description: idx === 0 ? intro : '', fields: g });
+      });
+    }
+
+    const meter = document.getElementById('rc-char-meter');
+    if (meter) meter.textContent = `${totalChars} / 6000 chars${specs.length > 1 ? ' (split)' : ''}`;
+    const pill = document.getElementById('rules-embed-count-pill');
+    if (pill) pill.textContent = `${specs.length} Embed${specs.length > 1 ? 's' : ''}`;
+    const banner = document.getElementById('rules-limit-banner');
+    if (banner) {
+      banner.classList.toggle('hidden', specs.length <= 1);
+      if (specs.length > 1) banner.textContent = `Exceeds single-embed limits (25 fields / 6000 chars) — automatically splitting into ${specs.length} embeds inside the same Discord message.`;
+    }
+
+    const stack = document.getElementById('rules-preview-stack');
+    if (!stack) return;
+    stack.innerHTML = specs.map(spec => `
+      <div class="rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-2" style="border-left: 3px solid ${escHtml(cfg.color)};">
+        <div class="flex items-start justify-between gap-3">
+          <div class="space-y-1.5 min-w-0 flex-1">
+            ${spec.isFirst ? `<div class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">${RULES_SERVER_ICON ? `<img src="${escHtml(RULES_SERVER_ICON)}" class="w-4 h-4 rounded-full object-cover">` : ''}<span>${escHtml(RULES_SERVER_NAME)}</span></div>` : ''}
+            <div class="text-sm font-semibold text-[var(--text-primary)] break-words">${escHtml(spec.title)}</div>
+            ${spec.description ? `<div class="text-xs text-[var(--text-secondary)] whitespace-pre-wrap break-words">${escHtml(spec.description)}</div>` : ''}
+          </div>
+          ${spec.isFirst && thumb ? `<img src="${escHtml(thumb)}" alt="" class="w-14 h-14 rounded-md object-cover flex-shrink-0">` : ''}
+        </div>
+        ${spec.fields.length > 0 ? `<div class="space-y-2 pt-1">${spec.fields.map(f => `<div><div class="text-xs font-semibold text-[var(--text-primary)]">${escHtml(f.name)}</div><div class="text-xs text-[var(--text-secondary)] whitespace-pre-wrap break-words">${escHtml(f.value)}</div></div>`).join('')}</div>` : ''}
+        ${spec.isLast && cfg.bannerUrl ? `<img src="${escHtml(cfg.bannerUrl)}" alt="" class="w-full max-h-40 object-cover rounded-md mt-2">` : ''}
+        ${spec.isLast ? `<div class="pt-1 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">${footerIcon ? `<img src="${escHtml(footerIcon)}" class="w-3.5 h-3.5 rounded-full object-cover">` : ''}<span>${escHtml(footer)}</span>${cfg.showTimestamp ? '<span>&middot;</span><span>Today</span>' : ''}</div>` : ''}
+      </div>
+    `).join('');
+  }
+
+  function renderRulesList() {
+    const box = document.getElementById('rules-items-list');
+    if (!box) return;
+    box.innerHTML = '';
+    if (rulesState.length === 0) {
+      box.innerHTML = '<div class="p-8 text-center text-xs text-[var(--text-muted)]">No rules added yet. Click Add Rule or Reset to Defaults.</div>';
+      renderPreview();
+      return;
+    }
+
+    rulesState.forEach((rule, idx) => {
+      const row = document.createElement('div');
+      row.className = `px-5 py-3.5 flex items-start justify-between gap-3 ${rule.enabled ? '' : 'opacity-60'}`;
+
+      const left = document.createElement('div');
+      left.className = 'min-w-0 space-y-1 flex-1';
+      left.innerHTML = `
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="badge font-mono text-[10px] tabular-nums">#${idx + 1}</span>
+          <span class="text-xs font-semibold text-[var(--text-primary)]">${escHtml(rule.title)}</span>
+          ${rule.enabled ? '' : '<span class="badge font-mono text-[9px]">Disabled</span>'}
+        </div>
+        <p class="text-xs text-[var(--text-secondary)] break-words">${escHtml(rule.description)}</p>
+      `;
+
+      const right = document.createElement('div');
+      right.className = 'flex items-center gap-1 flex-shrink-0';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = `btn-secondary p-1.5 ${rule.enabled ? 'text-[#10B981]' : 'text-[var(--text-muted)]'}`;
+      toggleBtn.title = rule.enabled ? 'Disable rule' : 'Enable rule';
+      toggleBtn.innerHTML = `<i data-lucide="${rule.enabled ? 'eye' : 'eye-off'}" class="w-3.5 h-3.5"></i>`;
+      toggleBtn.addEventListener('click', () => toggleRule(rule));
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'btn-secondary p-1.5 disabled:opacity-30';
+      upBtn.disabled = idx === 0;
+      upBtn.title = 'Move up';
+      upBtn.innerHTML = '<i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>';
+      upBtn.addEventListener('click', () => moveRule(idx, -1));
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'btn-secondary p-1.5 disabled:opacity-30';
+      downBtn.disabled = idx === rulesState.length - 1;
+      downBtn.title = 'Move down';
+      downBtn.innerHTML = '<i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>';
+      downBtn.addEventListener('click', () => moveRule(idx, 1));
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn-secondary p-1.5';
+      editBtn.title = 'Edit rule';
+      editBtn.innerHTML = '<i data-lucide="pencil" class="w-3.5 h-3.5"></i>';
+      editBtn.addEventListener('click', () => openRuleModal(rule));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-secondary p-1.5 hover:text-[#EF4444]';
+      delBtn.title = 'Delete rule';
+      delBtn.innerHTML = '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>';
+      delBtn.addEventListener('click', () => deleteRule(rule.id));
+
+      right.append(toggleBtn, upBtn, downBtn, editBtn, delBtn);
+      row.append(left, right);
+      box.appendChild(row);
+    });
+
+    if (window.lucide) window.lucide.createIcons();
+    renderPreview();
+  }
+
+  async function toggleRule(rule) {
+    const res = await fetch(`/api/guilds/${RULES_GID}/rules/items/${encodeURIComponent(rule.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !rule.enabled })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      rulesState = data.rules;
+      renderRulesList();
+    } else if (window.showToast) showToast(data.error || 'Failed toggling rule.', 'error');
+  }
+
+  async function moveRule(idx, delta) {
+    const target = idx + delta;
+    if (target < 0 || target >= rulesState.length) return;
+    const copy = [...rulesState];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    const res = await fetch(`/api/guilds/${RULES_GID}/rules/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderedIds: copy.map(r => r.id) })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      rulesState = data.rules;
+      renderRulesList();
+    }
+  }
+
+  async function deleteRule(id) {
+    if (!confirm('Delete this rule?')) return;
+    const res = await fetch(`/api/guilds/${RULES_GID}/rules/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      rulesState = data.rules;
+      renderRulesList();
+      if (window.showToast) showToast('Rule deleted.', 'success');
+    } else if (window.showToast) showToast(data.error || 'Delete failed.', 'error');
+  }
+
+  const ruleModal = document.getElementById('rule-modal');
+  function openRuleModal(rule = null) {
+    document.getElementById('rule-edit-id').value = rule ? rule.id : '';
+    document.getElementById('rule-modal-heading').textContent = rule ? 'Edit Rule' : 'Add Rule';
+    document.getElementById('rule-input-title').value = rule ? rule.title : '';
+    document.getElementById('rule-input-desc').value = rule ? rule.description : '';
+    document.getElementById('rule-input-enabled').checked = rule ? Boolean(rule.enabled) : true;
+    ruleModal.classList.remove('hidden');
+  }
+  document.getElementById('rules-add-btn')?.addEventListener('click', () => openRuleModal(null));
+  document.getElementById('rule-modal-close')?.addEventListener('click', () => ruleModal.classList.add('hidden'));
+  document.getElementById('rule-modal-cancel')?.addEventListener('click', () => ruleModal.classList.add('hidden'));
+
+  document.getElementById('rule-modal-save')?.addEventListener('click', async () => {
+    const id = document.getElementById('rule-edit-id').value;
+    const payload = {
+      title: document.getElementById('rule-input-title').value.trim(),
+      description: document.getElementById('rule-input-desc').value.trim(),
+      enabled: document.getElementById('rule-input-enabled').checked
+    };
+    if (!payload.title) return showToast('Rule title is required.', 'error');
+    const res = await fetch(id
+      ? `/api/guilds/${RULES_GID}/rules/items/${encodeURIComponent(id)}`
+      : `/api/guilds/${RULES_GID}/rules/items`, {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      rulesState = data.rules;
+      ruleModal.classList.add('hidden');
+      renderRulesList();
+      if (window.showToast) showToast(data.message || 'Rule saved.', 'success');
+    } else if (window.showToast) showToast(data.error || 'Failed saving rule.', 'error');
+  });
+
+  document.getElementById('rules-reset-btn')?.addEventListener('click', async () => {
+    if (!confirm('Reset all rules for this server back to the 8 default guidelines?')) return;
+    const res = await fetch(`/api/guilds/${RULES_GID}/rules/reset`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      rulesState = data.rules;
+      renderRulesList();
+      if (window.showToast) showToast(data.message || 'Reset to defaults.', 'success');
+    } else if (window.showToast) showToast(data.error || 'Reset failed.', 'error');
+  });
+
+  document.getElementById('rules-save-config-btn')?.addEventListener('click', async () => {
+    const res = await fetch(`/api/guilds/${RULES_GID}/rules/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(readConfig())
+    });
+    const data = await res.json();
+    if (window.showToast) showToast(res.ok ? (data.message || 'Saved.') : (data.error || 'Failed saving.'), res.ok ? 'success' : 'error');
+  });
+
+  document.getElementById('rules-publish-btn')?.addEventListener('click', async () => {
+    const channelId = document.getElementById('rules-publish-channel')?.value || '';
+    if (!channelId) return showToast('Select a channel first.', 'error');
+    const res = await fetch(`/api/guilds/${RULES_GID}/rules/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId, config: readConfig() })
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      const badge = document.getElementById('rules-sync-badge');
+      if (badge) { badge.textContent = 'Synced Live'; badge.classList.add('badge-success'); }
+      if (window.showToast) showToast(data.message || 'Rules embed published!', 'success');
+    } else if (window.showToast) showToast(data.error || 'Publish failed.', 'error');
+  });
+
+  // Live preview listeners
+  document.getElementById('rc-color-picker')?.addEventListener('input', (e) => {
+    document.getElementById('rc-color').value = e.target.value.toUpperCase();
+    renderPreview();
+  });
+  ['rc-title', 'rc-description', 'rc-color', 'rc-layout', 'rc-thumbnail', 'rc-banner', 'rc-footer-text', 'rc-footer-icon', 'rc-timestamp'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', renderPreview);
+  });
+
+  renderRulesList();
+</script>
+<%- include('partials/footer', { showSidebar: true }) %>

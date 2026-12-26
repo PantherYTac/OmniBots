@@ -4,8 +4,8 @@
 
 const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
 const { createRichEmbed } = require('../../utils/embedBuilder');
+const { evaluateWarnEscalation } = require('../../utils/punishmentEngine');
 const { db } = require('../../../shared');
-const { parseDuration } = require('../../../shared/utils/helpers');
 const { dispatchLogEvent } = require('../../../modules/eventLogger');
 
 module.exports = {
@@ -55,31 +55,22 @@ module.exports = {
 
       const totalWarns = await db.infractions.count(interaction.guild.id, targetUser.id, 'warn');
 
-      // Check Auto-Escalation Rules
+      // Check Customizable Warn Escalation Ladder (supports quarantine & strip_roles in Premium)
       const guildSettings = await db.guilds.get(interaction.guild.id);
-      const automod = guildSettings.automod || {};
-      const escalations = (automod.escalation || []).sort((a, b) => b.warns - a.warns);
-
-      let escalatedRule = null;
-      for (const rule of escalations) {
-        if (totalWarns >= rule.warns) {
-          escalatedRule = rule;
-          break;
-        }
-      }
-
+      const isPremium = await db.premiumStatus.isActive(interaction.guild.id);
       let escalationText = '';
-      if (escalatedRule && member && member.moderatable) {
-        if (escalatedRule.action === 'timeout') {
-          const ms = parseDuration(escalatedRule.duration || '1h');
-          await member.timeout(ms, `Auto-Escalation reached (${totalWarns} warnings)`);
-          escalationText = `\n🔒 **Auto-Escalation:** Timed out for ${escalatedRule.duration || '1h'}.`;
-        } else if (escalatedRule.action === 'kick') {
-          await member.kick(`Auto-Escalation reached (${totalWarns} warnings)`);
-          escalationText = `\n🚪 **Auto-Escalation:** Kicked from server.`;
-        } else if (escalatedRule.action === 'ban') {
-          await member.ban({ reason: `Auto-Escalation reached (${totalWarns} warnings)` });
-          escalationText = `\n⛔ **Auto-Escalation:** Banned from server.`;
+      if (member) {
+        const esc = await evaluateWarnEscalation({
+          guild: interaction.guild,
+          member,
+          totalWarns,
+          guildSettings,
+          isPremium,
+          moderatorId: interaction.user.id,
+          reason
+        });
+        if (esc) {
+          escalationText = `\n**Auto-Escalation:** ${esc.result.summary}`;
         }
       }
 

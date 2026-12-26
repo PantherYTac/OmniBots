@@ -5,6 +5,7 @@
 
 const { AuditLogEvent } = require('discord.js');
 const { dispatchLogEvent, fetchAuditExecutor, buildRoleUpdateDiff } = require('../../modules/eventLogger');
+const { checkAntiNukeEvent, hasAddedDangerousPerms } = require('../utils/securityEngine');
 
 module.exports = {
   name: 'roleUpdate',
@@ -15,6 +16,16 @@ module.exports = {
     if (changes.length === 0) return;
 
     const audit = await fetchAuditExecutor(newRole.guild, AuditLogEvent.RoleUpdate, newRole.id, 8000);
+    const addedDanger = hasAddedDangerousPerms(oldRole, newRole);
+    if (addedDanger.length > 0 && audit?.executor?.id) {
+      await checkAntiNukeEvent({
+        guild: newRole.guild,
+        eventType: 'dangerousPerms',
+        actorId: audit.executor.id,
+        targetId: newRole.id,
+        reason: `Granted ${addedDanger.join(', ')} on @${newRole.name}`
+      }).catch(() => {});
+    }
     if (audit?.executor) {
       changes.push({ name: 'Changed By', value: `<@${audit.executor.id}> (\`${audit.executor.id}\`)`, inline: true });
     }

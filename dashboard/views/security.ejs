@@ -1,0 +1,745 @@
+<%- include('partials/head', { title: `${guild.name} - Security & Anti-Nuke` }) %>
+<%- include('partials/navbar', { showSidebar: true }) %>
+<%- include('partials/sidebar', { tab: 'security', guild }) %>
+
+<%
+  const sec = security || {};
+  const ar = sec.antiRaid || {};
+  const an = sec.antiNuke || {};
+  const q = sec.quarantine || {};
+  const wl = sec.whitelist || {};
+  const wlMod = wl.byModule || {};
+  const heat = sec.heat || {};
+  const ver = sec.verification || {};
+  const snapCfg = sec.snapshots || {};
+  const rp = sec.rulePunishments || {};
+  const escList = Array.isArray(sec.escalation) ? sec.escalation : [];
+  const qList = Array.isArray(quarantined) ? quarantined : [];
+  const snapList = Array.isArray(snapshots) ? snapshots : [];
+  const evList = Array.isArray(securityEvents) ? securityEvents : [];
+  const isPrem = Boolean(isPremium);
+
+  const ruleLabels = [
+    { key: 'invite', name: 'Discord Invites', desc: 'Unauthorized server invite links' },
+    { key: 'link', name: 'External Links', desc: 'Unapproved http/https URLs' },
+    { key: 'banned_word', name: 'Banned Words', desc: 'Prohibited keywords or phrases' },
+    { key: 'mass_mention', name: 'Mass Mentions', desc: 'Excessive user/role pings' },
+    { key: 'emoji_spam', name: 'Emoji Spam', desc: 'Excessive emoji bursts' },
+    { key: 'spam_flood', name: 'Spam Flooding', desc: 'Rapid message floods' }
+  ];
+
+  const nukeLabels = [
+    { key: 'channelDelete', name: 'Channel Deletes' },
+    { key: 'channelCreate', name: 'Channel Creates' },
+    { key: 'roleDelete', name: 'Role Deletes' },
+    { key: 'roleCreate', name: 'Role Creates' },
+    { key: 'dangerousPerms', name: 'Dangerous Perms Grants' },
+    { key: 'memberBan', name: 'Mass Bans' },
+    { key: 'memberKick', name: 'Mass Kicks' },
+    { key: 'webhookSpam', name: 'Webhook Spam' },
+    { key: 'botAdd', name: 'Unauthorized Bot Adds' },
+    { key: 'everyoneFlood', name: '@everyone / @here Flood' }
+  ];
+%>
+
+<main class="lg:pl-60 flex-1">
+  <div class="max-w-6xl mx-auto p-6 sm:p-8 space-y-6">
+    <!-- Header -->
+    <div class="border-b border-[var(--border-subtle)] pb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Security, Anti-Nuke &amp; Punishments</h1>
+          <% if (isPrem) { %>
+            <span class="badge badge-success font-mono text-[10px]">FULL SUITE</span>
+          <% } else { %>
+            <span class="badge font-mono text-[10px]">BASIC SUITE</span>
+          <% } %>
+        </div>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Customizable AutoMod punishments, warn escalation ladders, anti-raid protection, lockdown controls, and anti-nuke recovery.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="sec-lockdown-btn" data-active="<%= sec.lockdown?.active ? 'true' : 'false' %>" class="btn-secondary text-xs px-3 py-2 inline-flex items-center gap-1.5">
+          <i data-lucide="<%= sec.lockdown?.active ? 'unlock' : 'lock' %>" class="w-3.5 h-3.5"></i>
+          <span><%= sec.lockdown?.active ? 'End Lockdown' : 'Lock Server' %></span>
+        </button>
+
+        <% if (isPrem) { %>
+          <button type="button" id="sec-panic-btn" data-active="<%= sec.panicMode?.active ? 'true' : 'false' %>" class="btn-primary text-xs px-3 py-2 inline-flex items-center gap-1.5 <%= sec.panicMode?.active ? '!bg-[#10B981]' : '!bg-[#EF4444]' %>">
+            <i data-lucide="<%= sec.panicMode?.active ? 'shield-check' : 'siren' %>" class="w-3.5 h-3.5"></i>
+            <span><%= sec.panicMode?.active ? 'End Panic Mode' : 'Panic Mode' %></span>
+          </button>
+        <% } else { %>
+          <a href="/premium" class="btn-secondary text-xs px-3 py-2 inline-flex items-center gap-1.5" title="Unlock Panic Mode in Premium">
+            <i data-lucide="lock" class="w-3.5 h-3.5 text-[var(--text-muted)]"></i>
+            <span>Panic Mode</span>
+            <span class="badge-pro font-mono text-[9px]">Premium</span>
+          </a>
+        <% } %>
+
+        <button type="button" id="sec-save-btn" class="btn-primary text-xs px-4 py-2 inline-flex items-center gap-1.5">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Save Settings</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==========================================================
+         SECTION 1: CUSTOMIZABLE PUNISHMENTS & WARN ESCALATION (BOTH)
+         ========================================================== -->
+    <section class="surface-card p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Customizable AutoMod Punishments</h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Choose the exact action and duration applied per AutoMod violation.<% if (!isPrem) { %> Quarantine &amp; Strip Roles unlock in Premium.<% } %></p>
+        </div>
+        <span class="badge font-mono text-[10px]">All Editions</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <% ruleLabels.forEach(rl => { const cfg = rp[rl.key] || { action: 'delete', duration: '10m' }; %>
+          <div class="p-3 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-[var(--text-primary)]"><%= rl.name %></div>
+              <div class="text-[11px] text-[var(--text-muted)]"><%= rl.desc %></div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <select data-rp-key="<%= rl.key %>" data-rp-field="action" class="px-2 py-1.5 text-xs">
+                <option value="delete" <%= cfg.action === 'delete' ? 'selected' : '' %>>Delete</option>
+                <option value="warn" <%= cfg.action === 'warn' ? 'selected' : '' %>>Warn</option>
+                <option value="timeout" <%= cfg.action === 'timeout' ? 'selected' : '' %>>Timeout</option>
+                <option value="kick" <%= cfg.action === 'kick' ? 'selected' : '' %>>Kick</option>
+                <option value="ban" <%= cfg.action === 'ban' ? 'selected' : '' %>>Ban</option>
+                <option value="alert_only" <%= cfg.action === 'alert_only' ? 'selected' : '' %>>Alert Only</option>
+                <% if (isPrem) { %>
+                  <option value="quarantine" <%= cfg.action === 'quarantine' ? 'selected' : '' %>>Quarantine (Premium)</option>
+                  <option value="strip_roles" <%= cfg.action === 'strip_roles' ? 'selected' : '' %>>Strip Roles (Premium)</option>
+                <% } %>
+              </select>
+              <input type="text" data-rp-key="<%= rl.key %>" data-rp-field="duration" value="<%= cfg.duration || '10m' %>" placeholder="10m" title="Timeout duration (e.g. 10m, 1h, 1d)" class="w-16 px-2 py-1.5 text-xs font-mono">
+            </div>
+          </div>
+        <% }); %>
+      </div>
+    </section>
+
+    <!-- Warn Escalation Ladder (Edit Modal Supported) -->
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Warn Escalation Ladder</h2>
+          <p class="text-xs text-[var(--text-muted)] mt-0.5">Automatically escalate repeat offenders when they hit warning thresholds.</p>
+        </div>
+        <button type="button" id="esc-add-btn" class="btn-secondary text-xs px-3 py-1.5 inline-flex items-center gap-1.5">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>Add Tier</span>
+        </button>
+      </div>
+      <div id="esc-list-container" class="divide-y divide-[var(--border-subtle)]"></div>
+    </section>
+
+    <!-- ==========================================================
+         SECTION 2: BASIC ANTI-RAID, ACCOUNT AGE & WHITELIST (BOTH)
+         ========================================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <section class="surface-card p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Anti-Raid &amp; Account Age Filter</h2>
+            <p class="text-xs text-[var(--text-muted)] mt-0.5">Stop join-rate surges and brand-new raid accounts.</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+            <input type="checkbox" id="ar-enabled" class="sr-only peer" <%= ar.enabled ? 'checked' : '' %>>
+            <div class="w-10 h-5 bg-[var(--border-subtle)] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Max Joins</label>
+            <input type="number" id="ar-max-joins" min="2" max="100" value="<%= ar.maxJoins || 8 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Window (seconds)</label>
+            <input type="number" id="ar-window" min="3" max="120" value="<%= ar.windowSeconds || 10 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Response Action</label>
+            <select id="ar-action" class="w-full px-3 py-2 text-xs">
+              <option value="alert_only" <%= ar.action === 'alert_only' ? 'selected' : '' %>>Alert Only</option>
+              <option value="pause_invites" <%= ar.action === 'pause_invites' ? 'selected' : '' %>>Pause Invites</option>
+              <option value="slowmode" <%= ar.action === 'slowmode' ? 'selected' : '' %>>Enable Slowmode</option>
+              <option value="kick" <%= ar.action === 'kick' ? 'selected' : '' %>>Kick Raiders</option>
+              <% if (isPrem) { %>
+                <option value="ban" <%= ar.action === 'ban' ? 'selected' : '' %>>Ban Raiders (Premium)</option>
+                <option value="quarantine" <%= ar.action === 'quarantine' ? 'selected' : '' %>>Quarantine (Premium)</option>
+                <option value="panic" <%= ar.action === 'panic' ? 'selected' : '' %>>Auto Panic Mode (Premium)</option>
+              <% } %>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Min Account Age (days)</label>
+            <input type="number" id="ar-min-age" min="0" max="3650" value="<%= ar.minAccountAgeDays || 0 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          </div>
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Slowmode Duration (sec)</label>
+            <input type="number" id="ar-slowmode" min="0" max="21600" value="<%= ar.slowmodeSeconds || 10 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+          </div>
+          <% if (isPrem) { %>
+            <div class="flex items-end pb-1">
+              <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                <input type="checkbox" id="ar-auto-pause" class="accent-[var(--accent)]" <%= ar.autoPauseInvites ? 'checked' : '' %>>
+                <span>Auto-Pause Invites on Raid</span>
+              </label>
+            </div>
+          <% } %>
+        </div>
+      </section>
+
+      <section class="surface-card p-5 space-y-4">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">Alerting &amp; Basic Whitelist</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-[var(--text-muted)] mb-1">Security Alert Channel</label>
+            <select id="sec-alert-channel" class="w-full px-3 py-2 text-xs">
+              <option value="">None (DB Log Only)</option>
+              <% (channels || []).forEach(ch => { %>
+                <option value="<%= ch.id %>" <%= sec.alertChannelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+              <% }); %>
+            </select>
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+              <input type="checkbox" id="sec-owner-dm" class="accent-[var(--accent)]" <%= sec.ownerDmAlerts !== false ? 'checked' : '' %>>
+              <span>DM Server Owner on Critical Alerts</span>
+            </label>
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[var(--text-muted)] mb-1">Trusted User IDs (comma or newline separated)</label>
+          <textarea id="wl-users" rows="2" placeholder="123456789012345678" class="w-full p-2.5 text-xs font-mono"><%= (wl.users || []).join(', ') %></textarea>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[var(--text-muted)] mb-1">Trusted Role IDs (comma or newline separated)</label>
+          <textarea id="wl-roles" rows="2" placeholder="123456789012345678" class="w-full p-2.5 text-xs font-mono"><%= (wl.roles || []).join(', ') %></textarea>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==========================================================
+         SECTION 3: PREMIUM FULL SECURITY SUITE
+         ========================================================== -->
+    <% if (!isPrem) { %>
+      <section class="surface-card p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-[var(--accent)]"></i>
+              <h2 class="text-sm font-semibold text-[var(--text-primary)]">Full Security Suite — Anti-Nuke, Quarantine, Heat AutoMod &amp; Snapshots</h2>
+              <span class="badge-pro font-mono text-[10px]">Premium</span>
+            </div>
+            <p class="text-xs text-[var(--text-secondary)]">Upgrade to unlock real-time Audit Log Anti-Nuke, Quarantine with 1-click role restoration, Panic Mode, dynamic Heat-Based AutoMod, Button/Captcha Verification Gate, Server Snapshots &amp; Restore, and granular per-module whitelists + Extra Owners.</p>
+          </div>
+          <a href="/premium" class="btn-primary text-xs px-4 py-2 flex-shrink-0 inline-flex items-center gap-1.5">
+            <i data-lucide="crown" class="w-3.5 h-3.5"></i>
+            <span>Compare &amp; Upgrade</span>
+          </a>
+        </div>
+      </section>
+    <% } else { %>
+      <!-- Anti-Nuke Protection -->
+      <section class="surface-card p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-semibold text-[var(--text-primary)]">Anti-Nuke Protection (Real-Time Audit Log Monitor)</h2>
+              <span class="badge badge-success font-mono text-[10px]">Unlocked</span>
+            </div>
+            <p class="text-xs text-[var(--text-muted)] mt-0.5">Instant defense against mass deletions, dangerous permission grants, webhook spam, bot adds, and @everyone floods.</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <select id="an-action" class="px-2.5 py-1.5 text-xs">
+              <option value="quarantine" <%= an.action === 'quarantine' ? 'selected' : '' %>>Quarantine</option>
+              <option value="strip_roles" <%= an.action === 'strip_roles' ? 'selected' : '' %>>Strip Roles</option>
+              <option value="kick" <%= an.action === 'kick' ? 'selected' : '' %>>Kick</option>
+              <option value="ban" <%= an.action === 'ban' ? 'selected' : '' %>>Ban</option>
+              <option value="alert_only" <%= an.action === 'alert_only' ? 'selected' : '' %>>Alert Only</option>
+            </select>
+            <label class="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] cursor-pointer">
+              <input type="checkbox" id="an-auto-panic" class="accent-[var(--accent)]" <%= an.autoPanic ? 'checked' : '' %>>
+              <span>Auto-Panic</span>
+            </label>
+            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+              <input type="checkbox" id="an-enabled" class="sr-only peer" <%= an.enabled ? 'checked' : '' %>>
+              <div class="w-10 h-5 bg-[var(--border-subtle)] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+            </label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <% nukeLabels.forEach(nl => { const lim = (an.limits && an.limits[nl.key]) || { max: 2, windowSeconds: 15 }; %>
+            <div class="p-2.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-1.5">
+              <div class="text-[11px] font-medium text-[var(--text-primary)] truncate"><%= nl.name %></div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <input type="number" min="1" max="50" data-an-key="<%= nl.key %>" data-an-field="max" value="<%= lim.max %>" title="Max actions" class="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums">
+                <input type="number" min="5" max="300" data-an-key="<%= nl.key %>" data-an-field="windowSeconds" value="<%= lim.windowSeconds %>" title="Window (seconds)" class="w-full px-1.5 py-1 text-[11px] font-mono tabular-nums">
+              </div>
+            </div>
+          <% }); %>
+        </div>
+      </section>
+
+      <!-- Quarantine + Heat AutoMod -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section class="surface-card p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Quarantine System</h2>
+            <span class="badge font-mono tabular-nums"><%= qList.filter(r => r.status === 'quarantined').length %> Active</span>
+          </div>
+          <div class="flex gap-2">
+            <input type="text" id="quar-user-id" placeholder="User ID to quarantine" class="flex-1 px-3 py-1.5 text-xs font-mono">
+            <input type="text" id="quar-reason" placeholder="Reason" class="flex-1 px-3 py-1.5 text-xs">
+            <button type="button" id="quar-add-btn" class="btn-secondary text-xs px-3 py-1.5 flex-shrink-0">Quarantine</button>
+          </div>
+          <div class="divide-y divide-[var(--border-subtle)] max-h-52 overflow-y-auto border border-[var(--border-subtle)] rounded-md">
+            <% if (qList.length === 0) { %>
+              <div class="p-4 text-center text-xs text-[var(--text-muted)]">No quarantined members recorded.</div>
+            <% } else { qList.forEach(item => { %>
+              <div class="p-3 flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
+                  <div class="font-mono text-[var(--text-primary)]"><%= item.userId %> <span class="badge text-[9px] ml-1"><%= item.status %></span></div>
+                  <div class="text-[11px] text-[var(--text-muted)] truncate"><%= item.savedRoles.length %> saved roles &middot; <%= item.reason || 'Quarantined' %></div>
+                </div>
+                <% if (item.status === 'quarantined') { %>
+                  <button type="button" data-qid="<%= item.id %>" class="quar-restore-btn btn-primary text-[11px] px-2.5 py-1 flex-shrink-0">Restore Roles</button>
+                <% } %>
+              </div>
+            <% }); } %>
+          </div>
+        </section>
+
+        <section class="surface-card p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-semibold text-[var(--text-primary)]">Heat-Based AutoMod</h2>
+              <p class="text-xs text-[var(--text-muted)] mt-0.5">Dynamic per-user heat scoring with progressive timeout multipliers.</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+              <input type="checkbox" id="heat-enabled" class="sr-only peer" <%= heat.enabled ? 'checked' : '' %>>
+              <div class="w-10 h-5 bg-[var(--border-subtle)] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Heat Threshold</label>
+              <input type="number" id="heat-threshold" min="3" max="100" value="<%= heat.threshold || 10 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Cooldown (seconds)</label>
+              <input type="number" id="heat-cooldown" min="5" max="300" value="<%= heat.cooldownSeconds || 30 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Base Timeout (min)</label>
+              <input type="number" id="heat-base-min" min="1" max="1440" value="<%= heat.baseTimeoutMinutes || 10 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+            </div>
+            <div>
+              <label class="block text-[11px] text-[var(--text-muted)] mb-1">Progressive Multiplier</label>
+              <input type="number" id="heat-mult" min="1" max="5" step="0.5" value="<%= heat.progressiveMultiplier || 2 %>" class="w-full px-3 py-2 text-xs font-mono tabular-nums">
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Verification Gate + Server Snapshots -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section class="surface-card p-5 space-y-3">
+          <h2 class="text-sm font-semibold text-[var(--text-primary)]">Verification Gate (Button / Captcha)</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select id="ver-mode" class="px-2.5 py-2 text-xs">
+              <option value="button" <%= ver.mode === 'button' ? 'selected' : '' %>>Button</option>
+              <option value="captcha" <%= ver.mode === 'captcha' ? 'selected' : '' %>>Captcha Modal</option>
+            </select>
+            <select id="ver-channel" class="px-2.5 py-2 text-xs">
+              <% (channels || []).forEach(ch => { %>
+                <option value="<%= ch.id %>" <%= ver.channelId === ch.id ? 'selected' : '' %>># <%= ch.name %></option>
+              <% }); %>
+            </select>
+            <select id="ver-role" class="px-2.5 py-2 text-xs">
+              <% (roles || []).forEach(r => { %>
+                <option value="<%= r.id %>" <%= ver.verifiedRoleId === r.id ? 'selected' : '' %>>@ <%= r.name %></option>
+              <% }); %>
+            </select>
+          </div>
+          <input type="text" id="ver-title" value="<%= ver.title || 'Member Verification Gate' %>" placeholder="Panel title" class="w-full px-3 py-2 text-xs">
+          <textarea id="ver-desc" rows="2" class="w-full p-2.5 text-xs"><%= ver.description || 'Verify that you are human to unlock access to server channels.' %></textarea>
+          <button type="button" id="ver-publish-btn" class="btn-primary text-xs px-4 py-2 w-full justify-center">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            <span>Publish Verification Panel</span>
+          </button>
+        </section>
+
+        <section class="surface-card p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-[var(--text-primary)]">Server Snapshots &amp; Restore</h2>
+            <span class="badge font-mono tabular-nums"><%= snapList.length %> Saved</span>
+          </div>
+          <div class="flex gap-2">
+            <input type="text" id="snap-name" placeholder="Backup name (optional)" class="flex-1 px-3 py-1.5 text-xs">
+            <button type="button" id="snap-create-btn" class="btn-primary text-xs px-3 py-1.5 flex-shrink-0">Create Backup</button>
+          </div>
+          <div class="divide-y divide-[var(--border-subtle)] max-h-48 overflow-y-auto border border-[var(--border-subtle)] rounded-md">
+            <% if (snapList.length === 0) { %>
+              <div class="p-4 text-center text-xs text-[var(--text-muted)]">No structural backups yet.</div>
+            <% } else { snapList.forEach(s => { %>
+              <div class="p-3 flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
+                  <div class="font-medium text-[var(--text-primary)] truncate"><%= s.name %></div>
+                  <div class="text-[11px] text-[var(--text-muted)] font-mono"><%= s.roles.length %> roles &middot; <%= s.channels.length %> channels</div>
+                </div>
+                <div class="flex items-center gap-1.5 flex-shrink-0">
+                  <button type="button" data-sid="<%= s.id %>" class="snap-restore-btn btn-secondary text-[11px] px-2.5 py-1">Restore</button>
+                  <button type="button" data-sid="<%= s.id %>" class="snap-del-btn btn-secondary p-1 hover:text-[#EF4444]" title="Delete">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            <% }); } %>
+          </div>
+        </section>
+      </div>
+
+      <!-- Granular Per-Module Whitelist & Extra Owners -->
+      <section class="surface-card p-5 space-y-4">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">Extra Owners &amp; Granular Per-Module Whitelists</h2>
+        <div>
+          <label class="block text-[11px] text-[var(--text-muted)] mb-1">Extra Owner User IDs (bypass Anti-Nuke &amp; receive critical DMs)</label>
+          <input type="text" id="sec-extra-owners" value="<%= (sec.extraOwners || []).join(', ') %>" placeholder="123456789012345678, ..." class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <% ['automod', 'antiRaid', 'antiNuke'].forEach(mk => { const mw = wlMod[mk] || { users: [], roles: [] }; %>
+            <div class="p-3 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-2">
+              <div class="text-xs font-semibold text-[var(--text-primary)] font-mono"><%= mk %></div>
+              <input type="text" id="wl-mod-<%= mk %>-users" value="<%= (mw.users || []).join(', ') %>" placeholder="Exempt user IDs" class="w-full px-2 py-1.5 text-[11px] font-mono">
+              <input type="text" id="wl-mod-<%= mk %>-roles" value="<%= (mw.roles || []).join(', ') %>" placeholder="Exempt role IDs" class="w-full px-2 py-1.5 text-[11px] font-mono">
+            </div>
+          <% }); %>
+        </div>
+      </section>
+    <% } %>
+
+    <!-- Recent Security Events -->
+    <section class="surface-card overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-[var(--text-primary)]">Recent Security Events</h2>
+        <span class="badge font-mono tabular-nums"><%= evList.length %></span>
+      </div>
+      <% if (evList.length === 0) { %>
+        <div class="p-6 text-center text-xs text-[var(--text-muted)]">No security events logged yet.</div>
+      <% } else { %>
+        <div class="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto">
+          <% evList.forEach(ev => { %>
+            <div class="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+              <div class="min-w-0">
+                <span class="badge font-mono text-[10px] mr-2"><%= ev.eventType %></span>
+                <span class="text-[var(--text-primary)]"><%= ev.details?.title || ev.actionTaken %></span>
+                <% if (ev.actorId) { %><span class="text-[11px] font-mono text-[var(--text-muted)] ml-1">(<%= ev.actorId %>)</span><% } %>
+              </div>
+              <span class="text-[11px] font-mono text-[var(--text-muted)] flex-shrink-0"><%= new Date(ev.createdAt).toLocaleString() %></span>
+            </div>
+          <% }); %>
+        </div>
+      <% } %>
+    </section>
+  </div>
+</main>
+
+<!-- Edit Escalation Tier Modal -->
+<div id="esc-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 hidden">
+  <div class="surface-card w-full max-w-md p-6 space-y-4">
+    <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+      <h3 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+        <i data-lucide="pencil" class="w-4 h-4 text-[var(--accent)]"></i>
+        <span id="esc-modal-title">Edit Escalation Tier</span>
+      </h3>
+      <button type="button" id="esc-modal-close" class="text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="space-y-3">
+      <input type="hidden" id="esc-edit-idx">
+      <div>
+        <label class="block text-xs text-[var(--text-secondary)] mb-1">Warning Count Threshold</label>
+        <input type="number" id="esc-warns" min="1" max="100" value="3" class="w-full px-3 py-2 text-xs font-mono">
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs text-[var(--text-secondary)] mb-1">Action</label>
+          <select id="esc-action" class="w-full px-3 py-2 text-xs">
+            <option value="timeout">Timeout</option>
+            <option value="kick">Kick</option>
+            <option value="ban">Ban</option>
+            <option value="alert_only">Alert Only</option>
+            <% if (isPrem) { %>
+              <option value="quarantine">Quarantine (Premium)</option>
+              <option value="strip_roles">Strip Roles (Premium)</option>
+            <% } %>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-[var(--text-secondary)] mb-1">Duration</label>
+          <input type="text" id="esc-duration" placeholder="1h" class="w-full px-3 py-2 text-xs font-mono">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-[var(--text-secondary)] mb-1">Reason</label>
+        <input type="text" id="esc-reason" placeholder="Reached warning limit" class="w-full px-3 py-2 text-xs">
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+      <button type="button" id="esc-modal-cancel" class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+      <button type="button" id="esc-modal-save" class="btn-primary text-xs px-4 py-1.5">Apply Tier</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const SEC_GID = '<%= guild.id %>';
+  const SEC_IS_PREM = <%= isPrem ? 'true' : 'false' %>;
+  let escRows = <%- JSON.stringify(escList) %>;
+
+  function renderEscalation() {
+    const box = document.getElementById('esc-list-container');
+    if (!box) return;
+    box.innerHTML = '';
+    if (escRows.length === 0) {
+      box.innerHTML = '<div class="p-6 text-center text-xs text-[var(--text-muted)]">No escalation tiers configured. Click Add Tier to create one.</div>';
+      return;
+    }
+    escRows.sort((a, b) => Number(a.warns) - Number(b.warns));
+    escRows.forEach((r, idx) => {
+      const row = document.createElement('div');
+      row.className = 'px-5 py-3 flex items-center justify-between gap-3 text-xs';
+      const left = document.createElement('div');
+      left.className = 'flex items-center gap-2.5 flex-wrap';
+      left.innerHTML = `<span class="badge font-mono tabular-nums">${Number(r.warns)} warns</span><span class="font-medium text-[var(--text-primary)] uppercase font-mono text-[11px]">${String(r.action || '').replace(/[^a-z_]/gi, '')}</span>${r.duration ? `<span class="text-[var(--text-muted)] font-mono">(${String(r.duration).replace(/</g, '&lt;')})</span>` : ''}<span class="text-[var(--text-secondary)]">${String(r.reason || '').replace(/</g, '&lt;')}</span>`;
+      const right = document.createElement('div');
+      right.className = 'flex items-center gap-1.5 flex-shrink-0';
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn-secondary p-1.5';
+      editBtn.title = 'Edit tier';
+      editBtn.innerHTML = '<i data-lucide="pencil" class="w-3.5 h-3.5"></i>';
+      editBtn.addEventListener('click', () => openEscModal(idx));
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-secondary p-1.5 hover:text-[#EF4444]';
+      delBtn.title = 'Delete tier';
+      delBtn.innerHTML = '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>';
+      delBtn.addEventListener('click', () => { escRows.splice(idx, 1); renderEscalation(); });
+      right.appendChild(editBtn);
+      right.appendChild(delBtn);
+      row.appendChild(left);
+      row.appendChild(right);
+      box.appendChild(row);
+    });
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  const escModal = document.getElementById('esc-modal');
+  function openEscModal(idx = -1) {
+    document.getElementById('esc-edit-idx').value = String(idx);
+    document.getElementById('esc-modal-title').textContent = idx >= 0 ? 'Edit Escalation Tier' : 'Add Escalation Tier';
+    const item = idx >= 0 ? escRows[idx] : { warns: 3, action: 'timeout', duration: '1h', reason: '' };
+    document.getElementById('esc-warns').value = item.warns || 3;
+    document.getElementById('esc-action').value = item.action || 'timeout';
+    document.getElementById('esc-duration').value = item.duration || '';
+    document.getElementById('esc-reason').value = item.reason || '';
+    escModal.classList.remove('hidden');
+  }
+  document.getElementById('esc-add-btn')?.addEventListener('click', () => openEscModal(-1));
+  document.getElementById('esc-modal-close')?.addEventListener('click', () => escModal.classList.add('hidden'));
+  document.getElementById('esc-modal-cancel')?.addEventListener('click', () => escModal.classList.add('hidden'));
+  document.getElementById('esc-modal-save')?.addEventListener('click', () => {
+    const idx = parseInt(document.getElementById('esc-edit-idx').value, 10);
+    const entry = {
+      id: idx >= 0 ? escRows[idx].id : `esc_${Date.now()}`,
+      warns: Math.max(1, parseInt(document.getElementById('esc-warns').value, 10) || 1),
+      action: document.getElementById('esc-action').value,
+      duration: document.getElementById('esc-duration').value.trim(),
+      reason: document.getElementById('esc-reason').value.trim()
+    };
+    if (idx >= 0) escRows[idx] = entry;
+    else escRows.push(entry);
+    escModal.classList.add('hidden');
+    renderEscalation();
+  });
+  renderEscalation();
+
+  function buildSecurityPayload() {
+    const rulePunishments = {};
+    document.querySelectorAll('[data-rp-key]').forEach(el => {
+      const k = el.getAttribute('data-rp-key');
+      const f = el.getAttribute('data-rp-field');
+      rulePunishments[k] = rulePunishments[k] || {};
+      rulePunishments[k][f] = el.value.trim();
+    });
+
+    const payload = {
+      enabled: true,
+      alertChannelId: document.getElementById('sec-alert-channel')?.value || '',
+      ownerDmAlerts: Boolean(document.getElementById('sec-owner-dm')?.checked),
+      whitelist: {
+        users: document.getElementById('wl-users')?.value || '',
+        roles: document.getElementById('wl-roles')?.value || ''
+      },
+      antiRaid: {
+        enabled: Boolean(document.getElementById('ar-enabled')?.checked),
+        maxJoins: Number(document.getElementById('ar-max-joins')?.value || 8),
+        windowSeconds: Number(document.getElementById('ar-window')?.value || 10),
+        action: document.getElementById('ar-action')?.value || 'alert_only',
+        minAccountAgeDays: Number(document.getElementById('ar-min-age')?.value || 0),
+        slowmodeSeconds: Number(document.getElementById('ar-slowmode')?.value || 10),
+        autoPauseInvites: Boolean(document.getElementById('ar-auto-pause')?.checked)
+      },
+      rulePunishments,
+      escalation: escRows
+    };
+
+    if (SEC_IS_PREM) {
+      const limits = {};
+      document.querySelectorAll('[data-an-key]').forEach(el => {
+        const k = el.getAttribute('data-an-key');
+        const f = el.getAttribute('data-an-field');
+        limits[k] = limits[k] || {};
+        limits[k][f] = Number(el.value || 1);
+      });
+      payload.antiNuke = {
+        enabled: Boolean(document.getElementById('an-enabled')?.checked),
+        action: document.getElementById('an-action')?.value || 'quarantine',
+        autoPanic: Boolean(document.getElementById('an-auto-panic')?.checked),
+        limits
+      };
+      payload.heat = {
+        enabled: Boolean(document.getElementById('heat-enabled')?.checked),
+        threshold: Number(document.getElementById('heat-threshold')?.value || 10),
+        cooldownSeconds: Number(document.getElementById('heat-cooldown')?.value || 30),
+        baseTimeoutMinutes: Number(document.getElementById('heat-base-min')?.value || 10),
+        progressiveMultiplier: Number(document.getElementById('heat-mult')?.value || 2)
+      };
+      payload.extraOwners = document.getElementById('sec-extra-owners')?.value || '';
+      payload.whitelist.byModule = {
+        automod: { users: document.getElementById('wl-mod-automod-users')?.value || '', roles: document.getElementById('wl-mod-automod-roles')?.value || '' },
+        antiRaid: { users: document.getElementById('wl-mod-antiRaid-users')?.value || '', roles: document.getElementById('wl-mod-antiRaid-roles')?.value || '' },
+        antiNuke: { users: document.getElementById('wl-mod-antiNuke-users')?.value || '', roles: document.getElementById('wl-mod-antiNuke-roles')?.value || '' }
+      };
+    }
+    return payload;
+  }
+
+  document.getElementById('sec-save-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await fetch(`/api/guilds/${SEC_GID}/security`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildSecurityPayload())
+      });
+      const data = await res.json();
+      if (window.showToast) showToast(res.ok ? (data.message || 'Saved!') : (data.error || 'Save failed.'), res.ok ? 'success' : 'error');
+    } catch { if (window.showToast) showToast('Network error saving security settings.', 'error'); }
+  });
+
+  document.getElementById('sec-lockdown-btn')?.addEventListener('click', async (e) => {
+    const active = e.currentTarget.getAttribute('data-active') === 'true';
+    const res = await fetch(`/api/guilds/${SEC_GID}/security/lockdown`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: active ? 'end' : 'start' })
+    });
+    const data = await res.json();
+    if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Lockdown failed.'), res.ok ? 'success' : 'error');
+    if (res.ok) setTimeout(() => location.reload(), 500);
+  });
+
+  document.getElementById('sec-panic-btn')?.addEventListener('click', async (e) => {
+    const active = e.currentTarget.getAttribute('data-active') === 'true';
+    const res = await fetch(`/api/guilds/${SEC_GID}/security/panic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: active ? 'end' : 'start' })
+    });
+    const data = await res.json();
+    if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Panic action failed.'), res.ok ? 'success' : 'error');
+    if (res.ok) setTimeout(() => location.reload(), 500);
+  });
+
+  document.getElementById('quar-add-btn')?.addEventListener('click', async () => {
+    const userId = document.getElementById('quar-user-id')?.value.trim();
+    const reason = document.getElementById('quar-reason')?.value.trim();
+    const res = await fetch(`/api/guilds/${SEC_GID}/security/quarantine`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, reason })
+    });
+    const data = await res.json();
+    if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Failed.'), res.ok ? 'success' : 'error');
+    if (res.ok) setTimeout(() => location.reload(), 500);
+  });
+
+  document.querySelectorAll('.quar-restore-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-qid');
+      const res = await fetch(`/api/guilds/${SEC_GID}/security/quarantine/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+      const data = await res.json();
+      if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Failed.'), res.ok ? 'success' : 'error');
+      if (res.ok) setTimeout(() => location.reload(), 500);
+    });
+  });
+
+  document.getElementById('ver-publish-btn')?.addEventListener('click', async () => {
+    const res = await fetch(`/api/guilds/${SEC_GID}/security/verification/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: document.getElementById('ver-mode')?.value,
+        channelId: document.getElementById('ver-channel')?.value,
+        verifiedRoleId: document.getElementById('ver-role')?.value,
+        title: document.getElementById('ver-title')?.value,
+        description: document.getElementById('ver-desc')?.value
+      })
+    });
+    const data = await res.json();
+    if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Failed.'), res.ok ? 'success' : 'error');
+  });
+
+  document.getElementById('snap-create-btn')?.addEventListener('click', async () => {
+    const name = document.getElementById('snap-name')?.value.trim();
+    const res = await fetch(`/api/guilds/${SEC_GID}/security/snapshots`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    const data = await res.json();
+    if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Failed.'), res.ok ? 'success' : 'error');
+    if (res.ok) setTimeout(() => location.reload(), 500);
+  });
+
+  document.querySelectorAll('.snap-restore-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Restore missing roles and channels from this snapshot?')) return;
+      const id = btn.getAttribute('data-sid');
+      const res = await fetch(`/api/guilds/${SEC_GID}/security/snapshots/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+      const data = await res.json();
+      if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Failed.'), res.ok ? 'success' : 'error');
+    });
+  });
+
+  document.querySelectorAll('.snap-del-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this snapshot?')) return;
+      const id = btn.getAttribute('data-sid');
+      const res = await fetch(`/api/guilds/${SEC_GID}/security/snapshots/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (window.showToast) showToast(res.ok ? data.message : (data.error || 'Failed.'), res.ok ? 'success' : 'error');
+      if (res.ok) setTimeout(() => location.reload(), 350);
+    });
+  });
+</script>
+<%- include('partials/footer', { showSidebar: true }) %>

@@ -4,9 +4,15 @@
 
 <main class="lg:pl-60 flex-1">
   <div class="max-w-5xl mx-auto p-6 sm:p-8 space-y-6">
-    <div class="border-b border-[#27272A] pb-5">
-      <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Auto-Moderation &amp; Rule Engine</h1>
-      <p class="text-sm text-[#A1A1AA] mt-1">Real-time message filtering, anti-spam protection, sticky roles, and automatic warning escalation.</p>
+    <div class="border-b border-[#27272A] pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Auto-Moderation &amp; Rule Engine</h1>
+        <p class="text-sm text-[#A1A1AA] mt-1">Real-time message filtering, anti-spam protection, sticky roles, and automatic warning escalation.</p>
+      </div>
+      <a href="/dashboard/<%= guild.id %>/security" class="btn-secondary text-xs px-3 py-2 inline-flex items-center gap-1.5 flex-shrink-0">
+        <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+        <span>Punishments &amp; Security Suite</span>
+      </a>
     </div>
 
     <% const automod = settings.automod || {}; %>
