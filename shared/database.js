@@ -585,6 +585,9 @@ async function ensureSqlSchema(driver, conn) {
         activity_type TEXT DEFAULT 'custom',
         activity_text TEXT DEFAULT NULL,
         activity_url TEXT DEFAULT NULL,
+        presence_rotation_enabled INTEGER DEFAULT 0,
+        presence_rotation_interval INTEGER DEFAULT 30,
+        presence_activities TEXT DEFAULT '[]',
         data TEXT NOT NULL,
         updated_at INTEGER DEFAULT 0
       );
@@ -838,6 +841,25 @@ async function ensureSqlSchema(driver, conn) {
       if (!botCols.includes('activity_type')) conn.exec("ALTER TABLE bots ADD COLUMN activity_type TEXT DEFAULT 'custom'");
       if (!botCols.includes('activity_text')) conn.exec("ALTER TABLE bots ADD COLUMN activity_text TEXT DEFAULT NULL");
       if (!botCols.includes('activity_url')) conn.exec("ALTER TABLE bots ADD COLUMN activity_url TEXT DEFAULT NULL");
+      if (!botCols.includes('presence_rotation_enabled')) conn.exec("ALTER TABLE bots ADD COLUMN presence_rotation_enabled INTEGER DEFAULT 0");
+      if (!botCols.includes('presence_rotation_interval')) conn.exec("ALTER TABLE bots ADD COLUMN presence_rotation_interval INTEGER DEFAULT 30");
+      if (!botCols.includes('presence_activities')) conn.exec("ALTER TABLE bots ADD COLUMN presence_activities TEXT DEFAULT '[]'");
+      // One-time migration: seed presence_activities from legacy single activity columns when empty
+      const legacyBotRows = conn.prepare("SELECT id, presence_status, activity_type, activity_text, activity_url, presence_activities FROM bots").all();
+      for (const row of legacyBotRows) {
+        const rawActs = row.presence_activities;
+        let parsed = [];
+        try { parsed = Array.isArray(rawActs) ? rawActs : (rawActs ? JSON.parse(rawActs) : []); } catch { parsed = []; }
+        if ((!Array.isArray(parsed) || parsed.length === 0) && row.activity_text && String(row.activity_text).trim()) {
+          const migrated = [{
+            type: String(row.activity_type || 'custom').toLowerCase(),
+            text: String(row.activity_text).trim().slice(0, 128),
+            status: String(row.presence_status || 'online').toLowerCase(),
+            url: row.activity_url ? String(row.activity_url).trim().slice(0, 512) : ''
+          }];
+          conn.prepare("UPDATE bots SET presence_activities = ? WHERE id = ?").run(JSON.stringify(migrated), row.id);
+        }
+      }
     } catch {}
   } else if (driver === 'postgres') {
     await conn.query(`
@@ -869,6 +891,9 @@ async function ensureSqlSchema(driver, conn) {
         activity_type VARCHAR(24) DEFAULT 'custom',
         activity_text VARCHAR(255) DEFAULT NULL,
         activity_url VARCHAR(512) DEFAULT NULL,
+        presence_rotation_enabled BOOLEAN DEFAULT FALSE,
+        presence_rotation_interval INTEGER DEFAULT 30,
+        presence_activities JSONB DEFAULT '[]'::jsonb,
         data JSONB NOT NULL,
         updated_at BIGINT DEFAULT 0
       );
@@ -1105,6 +1130,20 @@ async function ensureSqlSchema(driver, conn) {
       ALTER TABLE bots ADD COLUMN IF NOT EXISTS activity_type VARCHAR(24) DEFAULT 'custom';
       ALTER TABLE bots ADD COLUMN IF NOT EXISTS activity_text VARCHAR(255) DEFAULT NULL;
       ALTER TABLE bots ADD COLUMN IF NOT EXISTS activity_url VARCHAR(512) DEFAULT NULL;
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS presence_rotation_enabled BOOLEAN DEFAULT FALSE;
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS presence_rotation_interval INTEGER DEFAULT 30;
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS presence_activities JSONB DEFAULT '[]'::jsonb;
+      UPDATE bots
+      SET presence_activities = jsonb_build_array(
+        jsonb_build_object(
+          'type', COALESCE(NULLIF(LOWER(activity_type), ''), 'custom'),
+          'text', activity_text,
+          'status', COALESCE(NULLIF(LOWER(presence_status), ''), 'online'),
+          'url', COALESCE(activity_url, '')
+        )
+      )
+      WHERE (presence_activities IS NULL OR jsonb_array_length(presence_activities) = 0)
+        AND activity_text IS NOT NULL AND BTRIM(activity_text) <> '';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
       ALTER TABLE guild_social_alerts ADD COLUMN IF NOT EXISTS embed_config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -1137,6 +1176,9 @@ async function ensureSqlSchema(driver, conn) {
         activity_type VARCHAR(24) DEFAULT 'custom',
         activity_text VARCHAR(255) DEFAULT NULL,
         activity_url VARCHAR(512) DEFAULT NULL,
+        presence_rotation_enabled TINYINT(1) DEFAULT 0,
+        presence_rotation_interval INT DEFAULT 30,
+        presence_activities LONGTEXT,
         data LONGTEXT NOT NULL,
         updated_at BIGINT DEFAULT 0
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
@@ -1358,7 +1400,10 @@ async function ensureSqlSchema(driver, conn) {
       ['bots', 'presence_status', "VARCHAR(24) DEFAULT 'online'"],
       ['bots', 'activity_type', "VARCHAR(24) DEFAULT 'custom'"],
       ['bots', 'activity_text', 'VARCHAR(255) DEFAULT NULL'],
-      ['bots', 'activity_url', 'VARCHAR(512) DEFAULT NULL']
+      ['bots', 'activity_url', 'VARCHAR(512) DEFAULT NULL'],
+      ['bots', 'presence_rotation_enabled', 'TINYINT(1) DEFAULT 0'],
+      ['bots', 'presence_rotation_interval', 'INT DEFAULT 30'],
+      ['bots', 'presence_activities', 'LONGTEXT']
     ];
     for (const [tbl, col, colDef] of mysqlAlters) {
       try {
@@ -1371,6 +1416,24 @@ async function ensureSqlSchema(driver, conn) {
         }
       } catch {}
     }
+    try {
+      const [legacyMysqlRows] = await conn.query(
+        'SELECT id, presence_status, activity_type, activity_text, activity_url, presence_activities FROM bots'
+      );
+      for (const row of (legacyMysqlRows || [])) {
+        let parsed = [];
+        try { parsed = Array.isArray(row.presence_activities) ? row.presence_activities : (row.presence_activities ? JSON.parse(row.presence_activities) : []); } catch { parsed = []; }
+        if ((!Array.isArray(parsed) || parsed.length === 0) && row.activity_text && String(row.activity_text).trim()) {
+          const migrated = [{
+            type: String(row.activity_type || 'custom').toLowerCase(),
+            text: String(row.activity_text).trim().slice(0, 128),
+            status: String(row.presence_status || 'online').toLowerCase(),
+            url: row.activity_url ? String(row.activity_url).trim().slice(0, 512) : ''
+          }];
+          await conn.query('UPDATE bots SET presence_activities = ? WHERE id = ?', [JSON.stringify(migrated), row.id]);
+        }
+      }
+    } catch {}
   }
 }
 
@@ -1492,14 +1555,35 @@ async function mirrorSettingSql(settingKey, data) {
 
 async function mirrorBotConfigSql(botId, data) {
   const now = Date.now();
-  const pStatus = ['online', 'idle', 'dnd', 'invisible'].includes(String(data.presence_status || data.presenceStatus || '').toLowerCase())
+  const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
+  const validTypes = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'];
+  const pStatus = validStatuses.includes(String(data.presence_status || data.presenceStatus || '').toLowerCase())
     ? String(data.presence_status || data.presenceStatus).toLowerCase()
     : 'online';
-  const aType = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(String(data.activity_type || data.activityType || '').toLowerCase())
-    ? String(data.activity_type || data.activityType).toLowerCase()
-    : 'custom';
-  const aText = data.activity_text !== undefined ? (data.activity_text || null) : (data.activityText !== undefined ? (data.activityText || null) : null);
-  const aUrl = data.activity_url !== undefined ? (data.activity_url || null) : (data.activityUrl !== undefined ? (data.activityUrl || null) : null);
+  const rotEnabled = data.presence_rotation_enabled === true || data.presence_rotation_enabled === 1 || data.presence_rotation_enabled === '1' || data.presence_rotation_enabled === 'true' || data.presence_rotation_enabled === 'on';
+  const rotInterval = Math.max(15, parseInt(data.presence_rotation_interval, 10) || 30);
+  let activities = [];
+  if (Array.isArray(data.presence_activities)) {
+    activities = data.presence_activities;
+  } else if (typeof data.presence_activities === 'string' && data.presence_activities.trim()) {
+    try {
+      const parsed = JSON.parse(data.presence_activities);
+      if (Array.isArray(parsed)) activities = parsed;
+    } catch { activities = []; }
+  }
+  const firstAct = activities[0] || null;
+  const aType = firstAct && validTypes.includes(String(firstAct.type || '').toLowerCase())
+    ? String(firstAct.type).toLowerCase()
+    : (validTypes.includes(String(data.activity_type || data.activityType || '').toLowerCase())
+      ? String(data.activity_type || data.activityType).toLowerCase()
+      : 'custom');
+  const aText = firstAct
+    ? (String(firstAct.text || '').trim().slice(0, 128) || null)
+    : (data.activity_text !== undefined ? (data.activity_text || null) : (data.activityText !== undefined ? (data.activityText || null) : null));
+  const aUrl = firstAct
+    ? (String(firstAct.url || '').trim().slice(0, 512) || null)
+    : (data.activity_url !== undefined ? (data.activity_url || null) : (data.activityUrl !== undefined ? (data.activityUrl || null) : null));
+  const activitiesJson = JSON.stringify(activities);
   try {
     if (dbDriver === 'postgres' && pgPool) {
       await pgPool.query(
@@ -1507,8 +1591,8 @@ async function mirrorBotConfigSql(botId, data) {
         [botId, data, now]
       );
       await pgPool.query(
-        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO UPDATE SET name = $2, client_id = $3, status = $4, presence_status = $5, activity_type = $6, activity_text = $7, activity_url = $8, data = $9, updated_at = $10',
-        [botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, data, now]
+        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities, data, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13) ON CONFLICT (id) DO UPDATE SET name = $2, client_id = $3, status = $4, presence_status = $5, activity_type = $6, activity_text = $7, activity_url = $8, presence_rotation_enabled = $9, presence_rotation_interval = $10, presence_activities = $11::jsonb, data = $12, updated_at = $13',
+        [botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, rotEnabled, rotInterval, activitiesJson, data, now]
       );
     } else if (dbDriver === 'mysql' && mysqlPool) {
       const json = JSON.stringify(data);
@@ -1517,8 +1601,8 @@ async function mirrorBotConfigSql(botId, data) {
         [botId, json, now]
       );
       await mysqlPool.query(
-        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), client_id = VALUES(client_id), status = VALUES(status), presence_status = VALUES(presence_status), activity_type = VALUES(activity_type), activity_text = VALUES(activity_text), activity_url = VALUES(activity_url), data = VALUES(data), updated_at = VALUES(updated_at)',
-        [botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, json, now]
+        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), client_id = VALUES(client_id), status = VALUES(status), presence_status = VALUES(presence_status), activity_type = VALUES(activity_type), activity_text = VALUES(activity_text), activity_url = VALUES(activity_url), presence_rotation_enabled = VALUES(presence_rotation_enabled), presence_rotation_interval = VALUES(presence_rotation_interval), presence_activities = VALUES(presence_activities), data = VALUES(data), updated_at = VALUES(updated_at)',
+        [botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, rotEnabled ? 1 : 0, rotInterval, activitiesJson, json, now]
       );
     } else if (dbDriver === 'sqlite' && sqliteDb) {
       const json = JSON.stringify(data);
@@ -1526,8 +1610,8 @@ async function mirrorBotConfigSql(botId, data) {
         'INSERT INTO bot_config (bot_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(bot_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'
       ).run(botId, json, now);
       sqliteDb.prepare(
-        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, client_id = excluded.client_id, status = excluded.status, presence_status = excluded.presence_status, activity_type = excluded.activity_type, activity_text = excluded.activity_text, activity_url = excluded.activity_url, data = excluded.data, updated_at = excluded.updated_at'
-      ).run(botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, json, now);
+        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, client_id = excluded.client_id, status = excluded.status, presence_status = excluded.presence_status, activity_type = excluded.activity_type, activity_text = excluded.activity_text, activity_url = excluded.activity_url, presence_rotation_enabled = excluded.presence_rotation_enabled, presence_rotation_interval = excluded.presence_rotation_interval, presence_activities = excluded.presence_activities, data = excluded.data, updated_at = excluded.updated_at'
+      ).run(botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, rotEnabled ? 1 : 0, rotInterval, activitiesJson, json, now);
     }
   } catch {}
 }
@@ -3377,30 +3461,115 @@ const db = {
 
   // 20. Managed Discord Bots (Multi-Bot Engine)
   managedBots: {
+    _normPresenceActivities(rawActs, fallbackStatus = 'online', legacy = null) {
+      const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
+      const validTypes = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'];
+      let arr = null;
+      if (Array.isArray(rawActs)) {
+        arr = rawActs;
+      } else if (typeof rawActs === 'string' && rawActs.trim()) {
+        try {
+          const parsed = JSON.parse(rawActs);
+          if (Array.isArray(parsed)) arr = parsed;
+        } catch { arr = null; }
+      }
+      const cleaned = [];
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          if (!item || typeof item !== 'object') continue;
+          const type = validTypes.includes(String(item.type || '').trim().toLowerCase())
+            ? String(item.type).trim().toLowerCase()
+            : 'custom';
+          const text = String(item.text || '').trim().slice(0, 128);
+          const rawItemStatus = String(item.status || '').trim().toLowerCase();
+          const status = validStatuses.includes(rawItemStatus) ? rawItemStatus : '';
+          const url = String(item.url || '').trim().slice(0, 512);
+          if (type === 'none' || text) {
+            cleaned.push({ type, text, status: status || fallbackStatus, url });
+          }
+        }
+      }
+      // Migrate legacy single activity ONLY when presence_activities was empty/uninitialized
+      if (cleaned.length === 0 && legacy) {
+        const legText = String(legacy.text || '').trim().slice(0, 128);
+        const legType = validTypes.includes(String(legacy.type || '').trim().toLowerCase())
+          ? String(legacy.type).trim().toLowerCase()
+          : 'custom';
+        const legUrl = String(legacy.url || '').trim().slice(0, 512);
+        if (legText) {
+          cleaned.push({ type: legType, text: legText, status: fallbackStatus, url: legUrl });
+        }
+      }
+      return cleaned;
+    },
+
     _normPresence(entry, sqlRow = null) {
       if (!entry) return null;
+      const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
+      const validTypes = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'];
       const rawStatus = sqlRow?.presence_status ?? entry.presence_status ?? entry.presenceStatus ?? 'online';
       const rawType = sqlRow?.activity_type ?? entry.activity_type ?? entry.activityType ?? 'custom';
       const rawText = sqlRow?.activity_text !== undefined ? sqlRow.activity_text : (entry.activity_text !== undefined ? entry.activity_text : (entry.activityText ?? null));
       const rawUrl = sqlRow?.activity_url !== undefined ? sqlRow.activity_url : (entry.activity_url !== undefined ? entry.activity_url : (entry.activityUrl ?? null));
-      const presence_status = ['online', 'idle', 'dnd', 'invisible'].includes(String(rawStatus).toLowerCase()) ? String(rawStatus).toLowerCase() : 'online';
-      const activity_type = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(String(rawType).toLowerCase()) ? String(rawType).toLowerCase() : 'custom';
-      const activity_text = rawText ? String(rawText) : '';
-      const activity_url = rawUrl ? String(rawUrl) : '';
-      return { ...entry, presence_status, activity_type, activity_text, activity_url };
+      const rawRotEnabled = sqlRow?.presence_rotation_enabled !== undefined ? sqlRow.presence_rotation_enabled : (entry.presence_rotation_enabled ?? false);
+      const rawRotInterval = sqlRow?.presence_rotation_interval !== undefined ? sqlRow.presence_rotation_interval : (entry.presence_rotation_interval ?? 30);
+
+      const presence_status = validStatuses.includes(String(rawStatus).toLowerCase()) ? String(rawStatus).toLowerCase() : 'online';
+      const legacyType = validTypes.includes(String(rawType).toLowerCase()) ? String(rawType).toLowerCase() : 'custom';
+      const legacyText = rawText ? String(rawText) : '';
+      const legacyUrl = rawUrl ? String(rawUrl) : '';
+      const presence_rotation_enabled = rawRotEnabled === true || rawRotEnabled === 1 || rawRotEnabled === '1' || rawRotEnabled === 'true' || rawRotEnabled === 'on';
+      const presence_rotation_interval = Math.max(15, parseInt(rawRotInterval, 10) || 30);
+
+      // Prefer SQL column if it is a non-empty array, else entry's array, else SQL row's value
+      const sqlActs = sqlRow?.presence_activities;
+      const entryActs = entry.presence_activities;
+      let chosenRawActs;
+      const hasEntryActs = Array.isArray(entryActs);
+      const sqlActsParsed = Array.isArray(sqlActs) ? sqlActs : (typeof sqlActs === 'string' && sqlActs.trim() ? safeParseJson(sqlActs) : null);
+      if (Array.isArray(sqlActsParsed) && sqlActsParsed.length > 0) {
+        chosenRawActs = sqlActsParsed;
+      } else if (hasEntryActs && entryActs.length > 0) {
+        chosenRawActs = entryActs;
+      } else if (hasEntryActs) {
+        chosenRawActs = entryActs;
+      } else {
+        chosenRawActs = sqlActsParsed ?? null;
+      }
+
+      const presence_activities = this._normPresenceActivities(
+        chosenRawActs,
+        presence_status,
+        { type: legacyType, text: legacyText, url: legacyUrl }
+      );
+      const firstAct = presence_activities[0] || null;
+      const activity_type = firstAct ? firstAct.type : legacyType;
+      const activity_text = firstAct ? firstAct.text : legacyText;
+      const activity_url = firstAct ? firstAct.url : legacyUrl;
+
+      return {
+        ...entry,
+        presence_status,
+        activity_type,
+        activity_text,
+        activity_url,
+        presence_rotation_enabled,
+        presence_rotation_interval,
+        presence_activities
+      };
     },
 
     async list() {
       const sqlRowsMap = new Map();
       try {
         if (dbDriver === 'sqlite' && sqliteDb) {
-          const rows = sqliteDb.prepare('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data FROM bots').all();
+          const rows = sqliteDb.prepare('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities, data FROM bots').all();
           for (const r of rows) sqlRowsMap.set(String(r.id), r);
         } else if (dbDriver === 'postgres' && pgPool) {
-          const r = await pgPool.query('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data FROM bots');
+          const r = await pgPool.query('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities, data FROM bots');
           for (const row of r.rows) sqlRowsMap.set(String(row.id), row);
         } else if (dbDriver === 'mysql' && mysqlPool) {
-          const [rows] = await mysqlPool.query('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data FROM bots');
+          const [rows] = await mysqlPool.query('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities, data FROM bots');
           for (const row of (rows || [])) sqlRowsMap.set(String(row.id), row);
         }
       } catch {}
@@ -3421,12 +3590,12 @@ const db = {
       let sqlRow = null;
       try {
         if (dbDriver === 'sqlite' && sqliteDb) {
-          sqlRow = sqliteDb.prepare('SELECT presence_status, activity_type, activity_text, activity_url FROM bots WHERE id = ?').get(String(botId));
+          sqlRow = sqliteDb.prepare('SELECT presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities FROM bots WHERE id = ?').get(String(botId));
         } else if (dbDriver === 'postgres' && pgPool) {
-          const r = await pgPool.query('SELECT presence_status, activity_type, activity_text, activity_url FROM bots WHERE id = $1', [String(botId)]);
+          const r = await pgPool.query('SELECT presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities FROM bots WHERE id = $1', [String(botId)]);
           sqlRow = r.rows[0] || null;
         } else if (dbDriver === 'mysql' && mysqlPool) {
-          const [rows] = await mysqlPool.query('SELECT presence_status, activity_type, activity_text, activity_url FROM bots WHERE id = ?', [String(botId)]);
+          const [rows] = await mysqlPool.query('SELECT presence_status, activity_type, activity_text, activity_url, presence_rotation_enabled, presence_rotation_interval, presence_activities FROM bots WHERE id = ?', [String(botId)]);
           sqlRow = rows?.[0] || null;
         }
       } catch {}
@@ -3436,7 +3605,15 @@ const db = {
 
     async save(botId, data) {
       const existing = (await this.get(botId)) || {};
-      const merged = this._normPresence({ ...existing, ...data, id: botId, updatedAt: Date.now() });
+      const next = { ...existing, ...data, id: botId, updatedAt: Date.now() };
+      // If caller explicitly passed presence_activities as an empty array, clear legacy fields so nothing resurrects
+      if (Array.isArray(data.presence_activities) && data.presence_activities.length === 0) {
+        next.presence_activities = [];
+        next.activity_type = 'none';
+        next.activity_text = '';
+        next.activity_url = '';
+      }
+      const merged = this._normPresence(next);
       await colSet('managedBots', botId, merged, 'managedBots');
       await mirrorBotConfigSql(botId, merged);
       return merged;
@@ -3445,15 +3622,52 @@ const db = {
     async updatePresence(botId, presence = {}) {
       const existing = await this.get(botId);
       if (!existing) return null;
-      const presence_status = ['online', 'idle', 'dnd', 'invisible'].includes(String(presence.presence_status || '').toLowerCase())
+      const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
+      const validTypes = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'];
+      const presence_status = validStatuses.includes(String(presence.presence_status || '').toLowerCase())
         ? String(presence.presence_status).toLowerCase()
         : (existing.presence_status || 'online');
-      const activity_type = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(String(presence.activity_type || '').toLowerCase())
-        ? String(presence.activity_type).toLowerCase()
-        : (existing.activity_type || 'custom');
-      const activity_text = presence.activity_text !== undefined ? String(presence.activity_text || '').trim().slice(0, 128) : (existing.activity_text || '');
-      const activity_url = presence.activity_url !== undefined ? String(presence.activity_url || '').trim().slice(0, 512) : (existing.activity_url || '');
-      return this.save(botId, { presence_status, activity_type, activity_text, activity_url });
+      const presence_rotation_enabled = presence.presence_rotation_enabled !== undefined
+        ? (presence.presence_rotation_enabled === true || presence.presence_rotation_enabled === 1 || presence.presence_rotation_enabled === '1' || presence.presence_rotation_enabled === 'true' || presence.presence_rotation_enabled === 'on')
+        : Boolean(existing.presence_rotation_enabled);
+      const presence_rotation_interval = presence.presence_rotation_interval !== undefined
+        ? Math.max(15, parseInt(presence.presence_rotation_interval, 10) || 30)
+        : Math.max(15, parseInt(existing.presence_rotation_interval, 10) || 30);
+
+      let presence_activities;
+      let activity_type;
+      let activity_text;
+      let activity_url;
+      if (Array.isArray(presence.presence_activities)) {
+        presence_activities = this._normPresenceActivities(presence.presence_activities, presence_status, null);
+        const first = presence_activities[0] || null;
+        activity_type = first ? first.type : 'none';
+        activity_text = first ? first.text : '';
+        activity_url = first ? first.url : '';
+      } else {
+        activity_type = validTypes.includes(String(presence.activity_type || '').toLowerCase())
+          ? String(presence.activity_type).toLowerCase()
+          : (existing.activity_type || 'custom');
+        activity_text = presence.activity_text !== undefined ? String(presence.activity_text || '').trim().slice(0, 128) : (existing.activity_text || '');
+        activity_url = presence.activity_url !== undefined ? String(presence.activity_url || '').trim().slice(0, 512) : (existing.activity_url || '');
+        presence_activities = activity_text
+          ? [{ type: activity_type, text: activity_text, status: presence_status, url: activity_url }]
+          : (existing.presence_activities || []);
+      }
+
+      const patch = {
+        presence_status,
+        presence_rotation_enabled,
+        presence_rotation_interval,
+        presence_activities,
+        activity_type,
+        activity_text,
+        activity_url
+      };
+      if (presence.name !== undefined && String(presence.name).trim()) {
+        patch.name = String(presence.name).trim().slice(0, 64);
+      }
+      return this.save(botId, patch);
     },
 
     async updateStatus(botId, status) {

@@ -18,7 +18,14 @@ const { encrypt, decrypt } = require('../shared/config');
 const logger = require('../shared/utils/logger');
 const { loadCommands } = require('./handlers/commandHandler');
 const { loadEvents } = require('./handlers/eventHandler');
-const { applyBotPresence } = require('./utils/presenceManager');
+const {
+  applyBotPresence,
+  normalizePresenceActivities,
+  hasDynamicPlaceholders,
+  MIN_ROTATION_INTERVAL_SEC,
+  DEFAULT_ROTATION_INTERVAL_SEC,
+  PLACEHOLDER_REFRESH_MS
+} = require('./utils/presenceManager');
 const { startSocialAlertsScheduler } = require('../modules/socialAlerts');
 
 class BotManager {
@@ -29,6 +36,8 @@ class BotManager {
     this.botMeta = new Map();
     /** @type {Map<string, Array>} */
     this.botLogs = new Map();
+    /** @type {Map<string, { timer: NodeJS.Timeout | null, index: number, rotating: boolean, intervalMs: number | null, count: number }>} */
+    this.presenceTimers = new Map();
     /** @type {Collection} */
     this.commands = new Collection();
     this.isInitialized = false;
@@ -178,28 +187,32 @@ class BotManager {
       this.appendBotLog(botId, 'error', 'GATEWAY', err?.message || String(err));
     });
     client.on('shardDisconnect', (evt, shardId) => {
+      this.stopBotPresenceLoop(botId);
       this.appendBotLog(botId, 'warn', 'SHARD', `Shard ${shardId} disconnected (code ${evt?.code ?? 'unknown'})`);
     });
-    // Isolated per-bot presence on ClientReady and shardResume (never touches other bots)
-    const applyOwnPresence = async () => {
+    // Isolated per-bot rotating presence on ClientReady and shardResume (never touches other bots)
+    const startOwnPresence = async () => {
       try {
         const botConfig = (await db.managedBots.get(botId)) || {
           presence_status: 'online',
+          presence_rotation_enabled: false,
+          presence_rotation_interval: DEFAULT_ROTATION_INTERVAL_SEC,
+          presence_activities: [],
           activity_type: 'custom',
           activity_text: '',
           activity_url: ''
         };
-        applyBotPresence(botId, client, botConfig);
+        this.startBotPresenceLoop(botId, client, botConfig);
       } catch (pErr) {
-        logger.warn(`Presence apply warning for bot [${botId}]: ${pErr.message}`, 'BOT_MANAGER');
+        logger.warn(`Presence loop warning for bot [${botId}]: ${pErr.message}`, 'BOT_MANAGER');
       }
     };
     client.once(Events.ClientReady || 'ready', () => {
-      applyOwnPresence();
+      startOwnPresence();
     });
     client.on('shardResume', (shardId) => {
       this.appendBotLog(botId, 'info', 'SHARD', `Shard ${shardId} resumed Gateway session`);
-      applyOwnPresence();
+      startOwnPresence();
     });
 
     try {
@@ -228,9 +241,9 @@ class BotManager {
         logger.warn(`Background slash command sync warning for [${displayName}]: ${syncErr.message}`, 'BOT_MANAGER');
       });
 
-      // Apply ONLY this bot's own saved presence (if already ready before ClientReady listener fired)
+      // Start ONLY this bot's own rotating presence loop (if already ready before ClientReady listener fired)
       if (client.isReady && client.isReady()) {
-        await applyOwnPresence();
+        await startOwnPresence();
       }
 
       // Update metadata in database
@@ -250,6 +263,7 @@ class BotManager {
 
       return botSummary;
     } catch (err) {
+      this.stopBotPresenceLoop(botId);
       this.clients.delete(botId);
       const errMsg = err.message || '';
       this.appendBotLog(botId, 'error', 'BOOT', `Failed to launch "${displayName}": ${errMsg}`);
@@ -327,18 +341,115 @@ class BotManager {
   }
 
   /**
+   * Stop and clear the independent presence rotation timer for a single botId.
+   */
+  stopBotPresenceLoop(botId) {
+    const state = this.presenceTimers.get(botId);
+    if (state) {
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+      this.presenceTimers.delete(botId);
+    }
+  }
+
+  /**
+   * Start (or restart) the independent presence / rotating activity loop for ONE botId.
+   * Always clears any existing timer for botId first so timers never stack or leak.
+   */
+  startBotPresenceLoop(botId, client = null, botConfig = {}) {
+    this.stopBotPresenceLoop(botId);
+
+    const targetClient = client || this.clients.get(botId);
+    if (!targetClient) {
+      return { applied: false, rotating: false, count: 0, intervalMs: null, payload: null };
+    }
+
+    const fallbackStatus = ['online', 'idle', 'dnd', 'invisible'].includes(String(botConfig.presence_status ?? botConfig.presenceStatus ?? 'online').toLowerCase())
+      ? String(botConfig.presence_status ?? botConfig.presenceStatus ?? 'online').toLowerCase()
+      : 'online';
+    const rotationEnabled = botConfig.presence_rotation_enabled === true
+      || botConfig.presence_rotation_enabled === 1
+      || botConfig.presence_rotation_enabled === '1'
+      || botConfig.presence_rotation_enabled === 'true'
+      || botConfig.presence_rotation_enabled === 'on';
+    const intervalSec = Math.max(MIN_ROTATION_INTERVAL_SEC, parseInt(botConfig.presence_rotation_interval, 10) || DEFAULT_ROTATION_INTERVAL_SEC);
+    const activities = normalizePresenceActivities(botConfig.presence_activities, fallbackStatus, botConfig);
+
+    const scopedConfig = {
+      ...botConfig,
+      presence_status: fallbackStatus,
+      presence_rotation_enabled: rotationEnabled,
+      presence_rotation_interval: intervalSec,
+      presence_activities: activities
+    };
+
+    const state = {
+      timer: null,
+      index: 0,
+      rotating: false,
+      intervalMs: null,
+      count: activities.length
+    };
+
+    // Apply entry 0 immediately
+    const initialPayload = applyBotPresence(botId, targetClient, scopedConfig, 0);
+
+    if (rotationEnabled && activities.length > 1) {
+      const intervalMs = Math.max(MIN_ROTATION_INTERVAL_SEC, intervalSec) * 1000;
+      state.rotating = true;
+      state.intervalMs = intervalMs;
+      state.timer = setInterval(() => {
+        const activeClient = this.clients.get(botId);
+        if (activeClient && activeClient !== targetClient) {
+          this.stopBotPresenceLoop(botId);
+          return;
+        }
+        if (!targetClient.user) return;
+        state.index = (state.index + 1) % activities.length;
+        applyBotPresence(botId, targetClient, scopedConfig, state.index);
+      }, intervalMs);
+      if (typeof state.timer.unref === 'function') state.timer.unref();
+    } else if (activities.length === 1 && hasDynamicPlaceholders(activities[0]?.text)) {
+      // Optional 5-minute refresh for single dynamic placeholder status
+      state.intervalMs = PLACEHOLDER_REFRESH_MS;
+      state.timer = setInterval(() => {
+        const activeClient = this.clients.get(botId);
+        if (activeClient && activeClient !== targetClient) {
+          this.stopBotPresenceLoop(botId);
+          return;
+        }
+        if (!targetClient.user) return;
+        applyBotPresence(botId, targetClient, scopedConfig, 0);
+      }, PLACEHOLDER_REFRESH_MS);
+      if (typeof state.timer.unref === 'function') state.timer.unref();
+    }
+
+    this.presenceTimers.set(botId, state);
+    return {
+      applied: Boolean(initialPayload),
+      rotating: state.rotating,
+      count: activities.length,
+      intervalMs: state.intervalMs,
+      payload: initialPayload
+    };
+  }
+
+  /**
    * Apply saved presence strictly to a single running bot instance without touching others.
    */
   applyBotPresence(botId, client = null, botConfig = {}) {
     const targetClient = client || this.clients.get(botId);
     if (!targetClient) return null;
-    return applyBotPresence(botId, targetClient, botConfig);
+    return applyBotPresence(botId, targetClient, botConfig, 0);
   }
 
   /**
    * Stop a running bot
    */
   async stopBot(botId) {
+    this.stopBotPresenceLoop(botId);
     const client = this.clients.get(botId);
     if (client) {
       client.destroy();
@@ -422,6 +533,7 @@ class BotManager {
     return saved.map(b => {
       const meta = this.botMeta.get(b.id);
       const liveClient = this.clients.get(b.id);
+      const pTimer = this.presenceTimers.get(b.id);
       const firstGuild = liveClient?.guilds?.cache?.first ? liveClient.guilds.cache.first() : null;
       return {
         ...b,
@@ -432,7 +544,9 @@ class BotManager {
         ping: liveClient?.ws?.ping >= 0 ? Math.round(liveClient.ws.ping) : null,
         guildsCount: liveClient ? liveClient.guilds.cache.size : (b.guildsCount || 0),
         usersCount: liveClient ? liveClient.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0) : (b.usersCount || 0),
-        primaryGuildId: firstGuild ? firstGuild.id : null
+        primaryGuildId: firstGuild ? firstGuild.id : null,
+        presenceRotating: Boolean(pTimer?.rotating),
+        presenceEntriesCount: Array.isArray(b.presence_activities) ? b.presence_activities.length : 0
       };
     });
   }

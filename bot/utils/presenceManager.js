@@ -1,5 +1,5 @@
 /**
- * Per-Bot Discord Presence & Activity Manager (discord.js v14)
+ * Per-Bot Discord Presence & Rotating Activity Manager (discord.js v14)
  * Strictly isolated per botId/client — zero global presence overwrites,
  * zero hardcoded "OmniBots" / "Powered by" / aimsetu default text.
  */
@@ -27,6 +27,12 @@ try {
   };
 }
 const logger = require('../../shared/utils/logger');
+
+const VALID_STATUSES = ['online', 'idle', 'dnd', 'invisible'];
+const VALID_ACTIVITY_TYPES = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'];
+const MIN_ROTATION_INTERVAL_SEC = 15;
+const DEFAULT_ROTATION_INTERVAL_SEC = 30;
+const PLACEHOLDER_REFRESH_MS = 5 * 60 * 1000;
 
 const STATUS_MAP = {
   online: PresenceUpdateStatus.Online || 'online',
@@ -60,6 +66,62 @@ function getActivityTypeEnum(typeStr) {
 }
 
 /**
+ * Normalize a bot's rotating presence_activities array, optionally migrating legacy single fields.
+ */
+function normalizePresenceActivities(rawActivities, fallbackStatus = 'online', legacyConfig = null) {
+  const safeFallback = VALID_STATUSES.includes(String(fallbackStatus || '').trim().toLowerCase())
+    ? String(fallbackStatus).trim().toLowerCase()
+    : 'online';
+
+  let sourceArr = null;
+  if (Array.isArray(rawActivities)) {
+    sourceArr = rawActivities;
+  } else if (typeof rawActivities === 'string' && rawActivities.trim()) {
+    try {
+      const parsed = JSON.parse(rawActivities);
+      if (Array.isArray(parsed)) sourceArr = parsed;
+    } catch {
+      sourceArr = null;
+    }
+  }
+
+  const normalized = [];
+  if (Array.isArray(sourceArr)) {
+    for (const item of sourceArr) {
+      if (!item || typeof item !== 'object') continue;
+      const rawType = String(item.type || '').trim().toLowerCase();
+      const type = VALID_ACTIVITY_TYPES.includes(rawType) ? rawType : 'custom';
+      const text = String(item.text || '').trim().slice(0, 128);
+      const rawItemStatus = String(item.status || '').trim().toLowerCase();
+      const status = VALID_STATUSES.includes(rawItemStatus) ? rawItemStatus : safeFallback;
+      const url = String(item.url || '').trim().slice(0, 512);
+      if (type === 'none' || text) {
+        normalized.push({ type, text, status, url });
+      }
+    }
+  }
+
+  if (normalized.length === 0 && legacyConfig) {
+    const legText = String(legacyConfig.activity_text ?? legacyConfig.activityText ?? '').trim().slice(0, 128);
+    const rawLegType = String(legacyConfig.activity_type ?? legacyConfig.activityType ?? 'custom').trim().toLowerCase();
+    const legType = VALID_ACTIVITY_TYPES.includes(rawLegType) ? rawLegType : 'custom';
+    const legUrl = String(legacyConfig.activity_url ?? legacyConfig.activityUrl ?? '').trim().slice(0, 512);
+    if (legText) {
+      normalized.push({ type: legType, text: legText, status: safeFallback, url: legUrl });
+    }
+  }
+
+  return normalized;
+}
+
+/**
+ * Check whether an activity text contains dynamic guild placeholders.
+ */
+function hasDynamicPlaceholders(text) {
+  return /\{(servers|members|users|commands)\}/i.test(String(text || ''));
+}
+
+/**
  * Replace placeholders strictly from THIS specific bot client's guilds cache.
  */
 function interpolateVariables(text, client) {
@@ -82,20 +144,20 @@ function interpolateVariables(text, client) {
 }
 
 /**
- * Build an isolated Discord v14 presence payload strictly for one bot config & client.
+ * Build an isolated Discord v14 presence payload from a single rotation entry.
  */
-function buildBotPresencePayload(botConfig = {}, client = null) {
-  const rawStatus = String(botConfig.presence_status ?? botConfig.presenceStatus ?? botConfig.status ?? 'online').trim().toLowerCase();
-  const status = STATUS_MAP[rawStatus] || STATUS_MAP.online;
+function buildEntryPresencePayload(entry = {}, fallbackStatus = 'online', client = null) {
+  const safeFallback = VALID_STATUSES.includes(String(fallbackStatus || '').trim().toLowerCase())
+    ? String(fallbackStatus).trim().toLowerCase()
+    : 'online';
+  const entryStatus = String(entry?.status || '').trim().toLowerCase();
+  const status = STATUS_MAP[VALID_STATUSES.includes(entryStatus) ? entryStatus : safeFallback] || STATUS_MAP.online;
 
-  const rawType = String(botConfig.activity_type ?? botConfig.activityType ?? 'custom').trim().toLowerCase();
+  const rawType = String(entry?.type ?? 'custom').trim().toLowerCase();
   const typeEnum = getActivityTypeEnum(rawType);
+  const parsedText = interpolateVariables(String(entry?.text ?? '').trim(), client).trim();
+  const streamUrl = String(entry?.url ?? '').trim();
 
-  const rawText = botConfig.activity_text !== undefined ? botConfig.activity_text : (botConfig.activityText ?? '');
-  const parsedText = interpolateVariables(String(rawText || '').trim(), client).trim();
-  const streamUrl = String(botConfig.activity_url ?? botConfig.activityUrl ?? '').trim();
-
-  // When activity_type is 'none' or activity_text is blank, keep activities empty
   if (typeEnum === null || !parsedText) {
     return { status, activities: [] };
   }
@@ -135,14 +197,30 @@ function buildBotPresencePayload(botConfig = {}, client = null) {
 }
 
 /**
+ * Build an isolated Discord v14 presence payload strictly for one bot config & client.
+ */
+function buildBotPresencePayload(botConfig = {}, client = null, entryIndex = 0) {
+  const rawStatus = String(botConfig.presence_status ?? botConfig.presenceStatus ?? botConfig.status ?? 'online').trim().toLowerCase();
+  const fallbackStatus = VALID_STATUSES.includes(rawStatus) ? rawStatus : 'online';
+  const activities = normalizePresenceActivities(botConfig.presence_activities, fallbackStatus, botConfig);
+
+  if (activities.length === 0) {
+    return { status: STATUS_MAP[fallbackStatus] || STATUS_MAP.online, activities: [] };
+  }
+
+  const safeIdx = Math.abs(parseInt(entryIndex, 10) || 0) % activities.length;
+  return buildEntryPresencePayload(activities[safeIdx], fallbackStatus, client);
+}
+
+/**
  * Apply presence strictly to one specific bot client instance.
  */
-function applyBotPresence(botId, client, botConfig = {}) {
+function applyBotPresence(botId, client, botConfig = {}, entryIndex = 0) {
   if (!client || !client.user || typeof client.user.setPresence !== 'function') {
     return null;
   }
   try {
-    const payload = buildBotPresencePayload(botConfig, client);
+    const payload = buildBotPresencePayload(botConfig, client, entryIndex);
     client.user.setPresence(payload);
     return payload;
   } catch (err) {
@@ -152,8 +230,17 @@ function applyBotPresence(botId, client, botConfig = {}) {
 }
 
 module.exports = {
+  VALID_STATUSES,
+  VALID_ACTIVITY_TYPES,
+  MIN_ROTATION_INTERVAL_SEC,
+  DEFAULT_ROTATION_INTERVAL_SEC,
+  PLACEHOLDER_REFRESH_MS,
+  STATUS_MAP,
   applyBotPresence,
   buildBotPresencePayload,
+  buildEntryPresencePayload,
+  normalizePresenceActivities,
+  hasDynamicPlaceholders,
   getActivityTypeEnum,
   interpolateVariables
 };

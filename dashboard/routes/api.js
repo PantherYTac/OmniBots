@@ -1092,15 +1092,24 @@ router.post('/bot/presence', requireAdminAuth, async (req, res) => {
     if (!existing) {
       return res.status(404).json({ success: false, error: `Bot [${botId}] not found.` });
     }
-    const updated = await db.managedBots.updatePresence(botId, {
-      presence_status: req.body?.presence_status ?? req.body?.status,
-      activity_type: req.body?.activity_type ?? (Array.isArray(req.body?.activities) ? req.body.activities[0]?.type : undefined),
-      activity_text: req.body?.activity_text ?? (Array.isArray(req.body?.activities) ? req.body.activities[0]?.text : undefined),
-      activity_url: req.body?.activity_url ?? (Array.isArray(req.body?.activities) ? req.body.activities[0]?.url : undefined)
-    });
-    botManager.applyBotPresence(botId, null, updated);
+    const payload = {
+      presence_status: req.body?.presence_status ?? req.body?.status
+    };
+    if (req.body?.presence_rotation_enabled !== undefined) payload.presence_rotation_enabled = req.body.presence_rotation_enabled;
+    if (req.body?.presence_rotation_interval !== undefined) payload.presence_rotation_interval = req.body.presence_rotation_interval;
+    if (Array.isArray(req.body?.presence_activities)) {
+      payload.presence_activities = req.body.presence_activities;
+    } else if (Array.isArray(req.body?.activities)) {
+      payload.presence_activities = req.body.activities;
+    } else {
+      if (req.body?.activity_type !== undefined) payload.activity_type = req.body.activity_type;
+      if (req.body?.activity_text !== undefined) payload.activity_text = req.body.activity_text;
+      if (req.body?.activity_url !== undefined) payload.activity_url = req.body.activity_url;
+    }
+    const updated = await db.managedBots.updatePresence(botId, payload);
+    const loopResult = botManager.startBotPresenceLoop(botId, null, updated);
     logger.success(`Per-bot presence updated for [${botId}]`, 'PRESENCE_API');
-    return res.json({ success: true, message: 'Bot presence applied and saved for this bot only.', bot: updated });
+    return res.json({ success: true, message: 'Bot presence applied and saved for this bot only.', bot: updated, rotation: loopResult });
   } catch (err) {
     logger.error('Failed to update bot presence', err, 'PRESENCE_API');
     return res.status(500).json({ success: false, error: 'Internal server error updating bot presence.' });
@@ -1667,7 +1676,7 @@ router.post('/bots', requireAdminAuth, async (req, res) => {
   }
 });
 
-// Update individual bot settings and/or independent presence
+// Update individual bot settings and/or independent rotating presence
 router.put('/bots/:botId', requireAdminAuth, async (req, res) => {
   try {
     const { botId } = req.params;
@@ -1683,23 +1692,40 @@ router.put('/bots/:botId', requireAdminAuth, async (req, res) => {
       const s = String(req.body.presence_status ?? req.body.status).toLowerCase();
       if (['online', 'idle', 'dnd', 'invisible'].includes(s)) patch.presence_status = s;
     }
-    if (req.body?.activity_type !== undefined) {
-      const t = String(req.body.activity_type).toLowerCase();
-      if (['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(t)) patch.activity_type = t;
+    if (req.body?.presence_rotation_enabled !== undefined) {
+      const r = req.body.presence_rotation_enabled;
+      patch.presence_rotation_enabled = r === true || r === 1 || r === '1' || r === 'true' || r === 'on';
     }
-    if (req.body?.activity_text !== undefined) {
-      patch.activity_text = String(req.body.activity_text || '').trim().slice(0, 128);
+    if (req.body?.presence_rotation_interval !== undefined) {
+      patch.presence_rotation_interval = Math.max(15, parseInt(req.body.presence_rotation_interval, 10) || 30);
     }
-    if (req.body?.activity_url !== undefined) {
-      patch.activity_url = String(req.body.activity_url || '').trim().slice(0, 512);
+    if (Array.isArray(req.body?.presence_activities)) {
+      const fallbackStatus = patch.presence_status || existing.presence_status || 'online';
+      patch.presence_activities = db.managedBots._normPresenceActivities(req.body.presence_activities, fallbackStatus, null);
+      const first = patch.presence_activities[0] || null;
+      patch.activity_type = first ? first.type : 'none';
+      patch.activity_text = first ? first.text : '';
+      patch.activity_url = first ? first.url : '';
+    } else {
+      if (req.body?.activity_type !== undefined) {
+        const t = String(req.body.activity_type).toLowerCase();
+        if (['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(t)) patch.activity_type = t;
+      }
+      if (req.body?.activity_text !== undefined) {
+        patch.activity_text = String(req.body.activity_text || '').trim().slice(0, 128);
+      }
+      if (req.body?.activity_url !== undefined) {
+        patch.activity_url = String(req.body.activity_url || '').trim().slice(0, 512);
+      }
     }
     const updated = await db.managedBots.save(botId, patch);
-    const applied = botManager.applyBotPresence(botId, null, updated);
+    const loopResult = botManager.startBotPresenceLoop(botId, null, updated);
     return res.json({
       success: true,
       message: `Updated settings and presence for ${updated.name || botId}.`,
       bot: updated,
-      presenceApplied: Boolean(applied)
+      presenceApplied: Boolean(loopResult?.applied),
+      rotation: loopResult
     });
   } catch (err) {
     logger.error(`Failed updating bot ${req.params.botId}`, err, 'BOT_API');
@@ -1707,7 +1733,7 @@ router.put('/bots/:botId', requireAdminAuth, async (req, res) => {
   }
 });
 
-// Update ONLY one bot's independent Status & Activity
+// Update ONLY one bot's independent Status & Rotating Activity list
 router.put('/bots/:botId/presence', requireAdminAuth, async (req, res) => {
   try {
     const { botId } = req.params;
@@ -1720,26 +1746,57 @@ router.put('/bots/:botId/presence', requireAdminAuth, async (req, res) => {
     const presence_status = validStatuses.includes(String(req.body?.presence_status || req.body?.status || '').toLowerCase())
       ? String(req.body.presence_status || req.body.status).toLowerCase()
       : (existing.presence_status || 'online');
-    const activity_type = validTypes.includes(String(req.body?.activity_type || '').toLowerCase())
-      ? String(req.body.activity_type).toLowerCase()
-      : (existing.activity_type || 'custom');
-    const activity_text = req.body?.activity_text !== undefined ? String(req.body.activity_text || '').trim().slice(0, 128) : (existing.activity_text || '');
-    const activity_url = req.body?.activity_url !== undefined ? String(req.body.activity_url || '').trim().slice(0, 512) : (existing.activity_url || '');
+    const presence_rotation_enabled = req.body?.presence_rotation_enabled !== undefined
+      ? (req.body.presence_rotation_enabled === true || req.body.presence_rotation_enabled === 1 || req.body.presence_rotation_enabled === '1' || req.body.presence_rotation_enabled === 'true' || req.body.presence_rotation_enabled === 'on')
+      : Boolean(existing.presence_rotation_enabled);
+    const presence_rotation_interval = req.body?.presence_rotation_interval !== undefined
+      ? Math.max(15, parseInt(req.body.presence_rotation_interval, 10) || 30)
+      : Math.max(15, parseInt(existing.presence_rotation_interval, 10) || 30);
 
-    const patch = { presence_status, activity_type, activity_text, activity_url };
+    let patch;
+    if (Array.isArray(req.body?.presence_activities)) {
+      const cleanedActivities = db.managedBots._normPresenceActivities(req.body.presence_activities, presence_status, null);
+      const first = cleanedActivities[0] || null;
+      patch = {
+        presence_status,
+        presence_rotation_enabled,
+        presence_rotation_interval,
+        presence_activities: cleanedActivities,
+        activity_type: first ? first.type : 'none',
+        activity_text: first ? first.text : '',
+        activity_url: first ? first.url : ''
+      };
+    } else {
+      const activity_type = validTypes.includes(String(req.body?.activity_type || '').toLowerCase())
+        ? String(req.body.activity_type).toLowerCase()
+        : (existing.activity_type || 'custom');
+      const activity_text = req.body?.activity_text !== undefined ? String(req.body.activity_text || '').trim().slice(0, 128) : (existing.activity_text || '');
+      const activity_url = req.body?.activity_url !== undefined ? String(req.body.activity_url || '').trim().slice(0, 512) : (existing.activity_url || '');
+      patch = {
+        presence_status,
+        presence_rotation_enabled,
+        presence_rotation_interval,
+        activity_type,
+        activity_text,
+        activity_url,
+        presence_activities: activity_text ? [{ type: activity_type, text: activity_text, status: presence_status, url: activity_url }] : []
+      };
+    }
     if (req.body?.name !== undefined && String(req.body.name).trim()) {
       patch.name = String(req.body.name).trim().slice(0, 64);
     }
 
     const updated = await db.managedBots.save(botId, patch);
-    const applied = botManager.applyBotPresence(botId, null, updated);
+    const loopResult = botManager.startBotPresenceLoop(botId, null, updated);
+    const rotNote = loopResult?.rotating ? ` (rotating ${loopResult.count} activities every ${presence_rotation_interval}s)` : '';
     return res.json({
       success: true,
-      message: applied
-        ? `Presence updated live for ${updated.name || botId}.`
-        : `Presence saved for ${updated.name || botId} (applies when online).`,
+      message: loopResult?.applied
+        ? `Presence updated live for ${updated.name || botId}${rotNote}.`
+        : `Presence saved for ${updated.name || botId}${rotNote} (applies when online).`,
       bot: updated,
-      presencePayload: applied || null
+      rotation: loopResult,
+      presencePayload: loopResult?.payload || null
     });
   } catch (err) {
     logger.error(`Failed updating presence for bot ${req.params.botId}`, err, 'PRESENCE_API');
