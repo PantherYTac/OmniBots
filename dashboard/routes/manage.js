@@ -69,28 +69,15 @@ router.get('/:guildId/commands', requireAdminAuth, canManageGuild, async (req, r
   });
 });
 
-// 0. Global Bot Presence & Custom Status Manager
+// 0. Per-Bot Presence & Custom Status Manager
 router.get('/presence', requireAdminAuth, async (req, res) => {
+  const bots = await botManager.listBots();
   const botSettings = await db.botSettings.get();
-  const botClient = getInProcessClient();
-  const botUser = botClient?.user ? {
-    username: botClient.user.username,
-    tag: botClient.user.tag,
-    avatar: botClient.user.displayAvatarURL({ size: 128 }),
-    guildsCount: botClient.guilds.cache.size,
-    usersCount: botClient.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0)
-  } : {
-    username: 'Discord Bot',
-    tag: 'Bot#0000',
-    avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
-    guildsCount: 0,
-    usersCount: 0
-  };
 
   res.render('presence', {
     user: req.session.user,
+    bots,
     botSettings,
-    botUser,
     tab: 'presence'
   });
 });

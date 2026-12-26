@@ -581,6 +581,10 @@ async function ensureSqlSchema(driver, conn) {
         name TEXT,
         client_id TEXT,
         status TEXT,
+        presence_status TEXT DEFAULT 'online',
+        activity_type TEXT DEFAULT 'custom',
+        activity_text TEXT DEFAULT NULL,
+        activity_url TEXT DEFAULT NULL,
         data TEXT NOT NULL,
         updated_at INTEGER DEFAULT 0
       );
@@ -829,6 +833,11 @@ async function ensureSqlSchema(driver, conn) {
       if (!saCols.includes('embed_config_json')) {
         conn.exec("ALTER TABLE guild_social_alerts ADD COLUMN embed_config_json TEXT NOT NULL DEFAULT '{}'");
       }
+      const botCols = conn.prepare('PRAGMA table_info(bots)').all().map(c => c.name);
+      if (!botCols.includes('presence_status')) conn.exec("ALTER TABLE bots ADD COLUMN presence_status TEXT DEFAULT 'online'");
+      if (!botCols.includes('activity_type')) conn.exec("ALTER TABLE bots ADD COLUMN activity_type TEXT DEFAULT 'custom'");
+      if (!botCols.includes('activity_text')) conn.exec("ALTER TABLE bots ADD COLUMN activity_text TEXT DEFAULT NULL");
+      if (!botCols.includes('activity_url')) conn.exec("ALTER TABLE bots ADD COLUMN activity_url TEXT DEFAULT NULL");
     } catch {}
   } else if (driver === 'postgres') {
     await conn.query(`
@@ -856,6 +865,10 @@ async function ensureSqlSchema(driver, conn) {
         name VARCHAR(128),
         client_id VARCHAR(64),
         status VARCHAR(32),
+        presence_status VARCHAR(24) DEFAULT 'online',
+        activity_type VARCHAR(24) DEFAULT 'custom',
+        activity_text VARCHAR(255) DEFAULT NULL,
+        activity_url VARCHAR(512) DEFAULT NULL,
         data JSONB NOT NULL,
         updated_at BIGINT DEFAULT 0
       );
@@ -1088,6 +1101,10 @@ async function ensureSqlSchema(driver, conn) {
       CREATE INDEX IF NOT EXISTS idx_rules_items_guild ON guild_rules_items (guild_id, position);
 
       ALTER TABLE staff_config ADD COLUMN IF NOT EXISTS staff_role_id VARCHAR(64) DEFAULT '';
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS presence_status VARCHAR(24) DEFAULT 'online';
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS activity_type VARCHAR(24) DEFAULT 'custom';
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS activity_text VARCHAR(255) DEFAULT NULL;
+      ALTER TABLE bots ADD COLUMN IF NOT EXISTS activity_url VARCHAR(512) DEFAULT NULL;
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS submission_mode VARCHAR(32) NOT NULL DEFAULT 'discord_modal';
       ALTER TABLE application_forms ADD COLUMN IF NOT EXISTS web_theme_config JSONB NOT NULL DEFAULT '{}'::jsonb;
       ALTER TABLE guild_social_alerts ADD COLUMN IF NOT EXISTS embed_config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
@@ -1116,6 +1133,10 @@ async function ensureSqlSchema(driver, conn) {
         name VARCHAR(128),
         client_id VARCHAR(64),
         status VARCHAR(32),
+        presence_status VARCHAR(24) DEFAULT 'online',
+        activity_type VARCHAR(24) DEFAULT 'custom',
+        activity_text VARCHAR(255) DEFAULT NULL,
+        activity_url VARCHAR(512) DEFAULT NULL,
         data LONGTEXT NOT NULL,
         updated_at BIGINT DEFAULT 0
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
@@ -1333,7 +1354,11 @@ async function ensureSqlSchema(driver, conn) {
       ['staff_config', 'staff_role_id', "VARCHAR(64) DEFAULT ''"],
       ['application_forms', 'submission_mode', "VARCHAR(32) NOT NULL DEFAULT 'discord_modal'"],
       ['application_forms', 'web_theme_config', 'LONGTEXT'],
-      ['guild_social_alerts', 'embed_config_json', 'LONGTEXT']
+      ['guild_social_alerts', 'embed_config_json', 'LONGTEXT'],
+      ['bots', 'presence_status', "VARCHAR(24) DEFAULT 'online'"],
+      ['bots', 'activity_type', "VARCHAR(24) DEFAULT 'custom'"],
+      ['bots', 'activity_text', 'VARCHAR(255) DEFAULT NULL'],
+      ['bots', 'activity_url', 'VARCHAR(512) DEFAULT NULL']
     ];
     for (const [tbl, col, colDef] of mysqlAlters) {
       try {
@@ -1467,6 +1492,14 @@ async function mirrorSettingSql(settingKey, data) {
 
 async function mirrorBotConfigSql(botId, data) {
   const now = Date.now();
+  const pStatus = ['online', 'idle', 'dnd', 'invisible'].includes(String(data.presence_status || data.presenceStatus || '').toLowerCase())
+    ? String(data.presence_status || data.presenceStatus).toLowerCase()
+    : 'online';
+  const aType = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(String(data.activity_type || data.activityType || '').toLowerCase())
+    ? String(data.activity_type || data.activityType).toLowerCase()
+    : 'custom';
+  const aText = data.activity_text !== undefined ? (data.activity_text || null) : (data.activityText !== undefined ? (data.activityText || null) : null);
+  const aUrl = data.activity_url !== undefined ? (data.activity_url || null) : (data.activityUrl !== undefined ? (data.activityUrl || null) : null);
   try {
     if (dbDriver === 'postgres' && pgPool) {
       await pgPool.query(
@@ -1474,8 +1507,8 @@ async function mirrorBotConfigSql(botId, data) {
         [botId, data, now]
       );
       await pgPool.query(
-        'INSERT INTO bots (id, name, client_id, status, data, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO UPDATE SET name = $2, client_id = $3, status = $4, data = $5, updated_at = $6',
-        [botId, data.name || null, data.clientId || null, data.status || 'idle', data, now]
+        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO UPDATE SET name = $2, client_id = $3, status = $4, presence_status = $5, activity_type = $6, activity_text = $7, activity_url = $8, data = $9, updated_at = $10',
+        [botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, data, now]
       );
     } else if (dbDriver === 'mysql' && mysqlPool) {
       const json = JSON.stringify(data);
@@ -1484,8 +1517,8 @@ async function mirrorBotConfigSql(botId, data) {
         [botId, json, now]
       );
       await mysqlPool.query(
-        'INSERT INTO bots (id, name, client_id, status, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), client_id = VALUES(client_id), status = VALUES(status), data = VALUES(data), updated_at = VALUES(updated_at)',
-        [botId, data.name || null, data.clientId || null, data.status || 'idle', json, now]
+        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), client_id = VALUES(client_id), status = VALUES(status), presence_status = VALUES(presence_status), activity_type = VALUES(activity_type), activity_text = VALUES(activity_text), activity_url = VALUES(activity_url), data = VALUES(data), updated_at = VALUES(updated_at)',
+        [botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, json, now]
       );
     } else if (dbDriver === 'sqlite' && sqliteDb) {
       const json = JSON.stringify(data);
@@ -1493,8 +1526,8 @@ async function mirrorBotConfigSql(botId, data) {
         'INSERT INTO bot_config (bot_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(bot_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'
       ).run(botId, json, now);
       sqliteDb.prepare(
-        'INSERT INTO bots (id, name, client_id, status, data, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, client_id = excluded.client_id, status = excluded.status, data = excluded.data, updated_at = excluded.updated_at'
-      ).run(botId, data.name || null, data.clientId || null, data.status || 'idle', json, now);
+        'INSERT INTO bots (id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, client_id = excluded.client_id, status = excluded.status, presence_status = excluded.presence_status, activity_type = excluded.activity_type, activity_text = excluded.activity_text, activity_url = excluded.activity_url, data = excluded.data, updated_at = excluded.updated_at'
+      ).run(botId, data.name || null, data.clientId || null, data.status || 'idle', pStatus, aType, aText, aUrl, json, now);
     }
   } catch {}
 }
@@ -3344,37 +3377,83 @@ const db = {
 
   // 20. Managed Discord Bots (Multi-Bot Engine)
   managedBots: {
+    _normPresence(entry, sqlRow = null) {
+      if (!entry) return null;
+      const rawStatus = sqlRow?.presence_status ?? entry.presence_status ?? entry.presenceStatus ?? 'online';
+      const rawType = sqlRow?.activity_type ?? entry.activity_type ?? entry.activityType ?? 'custom';
+      const rawText = sqlRow?.activity_text !== undefined ? sqlRow.activity_text : (entry.activity_text !== undefined ? entry.activity_text : (entry.activityText ?? null));
+      const rawUrl = sqlRow?.activity_url !== undefined ? sqlRow.activity_url : (entry.activity_url !== undefined ? entry.activity_url : (entry.activityUrl ?? null));
+      const presence_status = ['online', 'idle', 'dnd', 'invisible'].includes(String(rawStatus).toLowerCase()) ? String(rawStatus).toLowerCase() : 'online';
+      const activity_type = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(String(rawType).toLowerCase()) ? String(rawType).toLowerCase() : 'custom';
+      const activity_text = rawText ? String(rawText) : '';
+      const activity_url = rawUrl ? String(rawUrl) : '';
+      return { ...entry, presence_status, activity_type, activity_text, activity_url };
+    },
+
     async list() {
-      const list = await colList('managedBots', null, 'managedBots');
-      if (list && list.length > 0) return list;
+      const sqlRowsMap = new Map();
       try {
         if (dbDriver === 'sqlite' && sqliteDb) {
-          const rows = sqliteDb.prepare('SELECT id, name, client_id, status, data FROM bots').all();
-          const parsed = rows.map(r => safeParseJson(r.data)).filter(Boolean);
-          if (parsed.length > 0) return parsed;
+          const rows = sqliteDb.prepare('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data FROM bots').all();
+          for (const r of rows) sqlRowsMap.set(String(r.id), r);
         } else if (dbDriver === 'postgres' && pgPool) {
-          const r = await pgPool.query('SELECT data FROM bots');
-          const parsed = r.rows.map(x => safeParseJson(x.data)).filter(Boolean);
-          if (parsed.length > 0) return parsed;
+          const r = await pgPool.query('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data FROM bots');
+          for (const row of r.rows) sqlRowsMap.set(String(row.id), row);
         } else if (dbDriver === 'mysql' && mysqlPool) {
-          const [rows] = await mysqlPool.query('SELECT data FROM bots');
-          const parsed = (rows || []).map(x => safeParseJson(x.data)).filter(Boolean);
-          if (parsed.length > 0) return parsed;
+          const [rows] = await mysqlPool.query('SELECT id, name, client_id, status, presence_status, activity_type, activity_text, activity_url, data FROM bots');
+          for (const row of (rows || [])) sqlRowsMap.set(String(row.id), row);
         }
       } catch {}
-      return [];
+
+      const list = await colList('managedBots', null, 'managedBots');
+      if (list && list.length > 0) {
+        return list.map(b => this._normPresence(b, sqlRowsMap.get(String(b.id))));
+      }
+      const fromSql = [];
+      for (const r of sqlRowsMap.values()) {
+        const parsed = safeParseJson(r.data);
+        if (parsed) fromSql.push(this._normPresence(parsed, r));
+      }
+      return fromSql;
     },
 
     async get(botId) {
-      return colGet('managedBots', botId, 'managedBots');
+      let sqlRow = null;
+      try {
+        if (dbDriver === 'sqlite' && sqliteDb) {
+          sqlRow = sqliteDb.prepare('SELECT presence_status, activity_type, activity_text, activity_url FROM bots WHERE id = ?').get(String(botId));
+        } else if (dbDriver === 'postgres' && pgPool) {
+          const r = await pgPool.query('SELECT presence_status, activity_type, activity_text, activity_url FROM bots WHERE id = $1', [String(botId)]);
+          sqlRow = r.rows[0] || null;
+        } else if (dbDriver === 'mysql' && mysqlPool) {
+          const [rows] = await mysqlPool.query('SELECT presence_status, activity_type, activity_text, activity_url FROM bots WHERE id = ?', [String(botId)]);
+          sqlRow = rows?.[0] || null;
+        }
+      } catch {}
+      const entry = await colGet('managedBots', botId, 'managedBots');
+      return this._normPresence(entry, sqlRow);
     },
 
     async save(botId, data) {
       const existing = (await this.get(botId)) || {};
-      const entry = { ...existing, ...data, id: botId, updatedAt: Date.now() };
-      await colSet('managedBots', botId, entry, 'managedBots');
-      await mirrorBotConfigSql(botId, entry);
-      return entry;
+      const merged = this._normPresence({ ...existing, ...data, id: botId, updatedAt: Date.now() });
+      await colSet('managedBots', botId, merged, 'managedBots');
+      await mirrorBotConfigSql(botId, merged);
+      return merged;
+    },
+
+    async updatePresence(botId, presence = {}) {
+      const existing = await this.get(botId);
+      if (!existing) return null;
+      const presence_status = ['online', 'idle', 'dnd', 'invisible'].includes(String(presence.presence_status || '').toLowerCase())
+        ? String(presence.presence_status).toLowerCase()
+        : (existing.presence_status || 'online');
+      const activity_type = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(String(presence.activity_type || '').toLowerCase())
+        ? String(presence.activity_type).toLowerCase()
+        : (existing.activity_type || 'custom');
+      const activity_text = presence.activity_text !== undefined ? String(presence.activity_text || '').trim().slice(0, 128) : (existing.activity_text || '');
+      const activity_url = presence.activity_url !== undefined ? String(presence.activity_url || '').trim().slice(0, 512) : (existing.activity_url || '');
+      return this.save(botId, { presence_status, activity_type, activity_text, activity_url });
     },
 
     async updateStatus(botId, status) {

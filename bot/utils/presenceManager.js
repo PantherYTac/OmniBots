@@ -1,11 +1,15 @@
 /**
- * Global Bot Presence & Custom Status Manager
- * Handles dynamic variable substitution, rotation timers, and 15s database live sync
+ * Per-Bot Discord Presence & Activity Manager (discord.js v14)
+ * Strictly isolated per botId/client — zero global presence overwrites,
+ * zero hardcoded "OmniBots" / "Powered by" / aimsetu default text.
  */
 
 let ActivityType;
+let PresenceUpdateStatus;
 try {
-  ActivityType = require('discord.js').ActivityType;
+  const djs = require('discord.js');
+  ActivityType = djs.ActivityType;
+  PresenceUpdateStatus = djs.PresenceUpdateStatus;
 } catch {
   ActivityType = {
     Playing: 0,
@@ -15,168 +19,141 @@ try {
     Custom: 4,
     Competing: 5
   };
+  PresenceUpdateStatus = {
+    Online: 'online',
+    Idle: 'idle',
+    DoNotDisturb: 'dnd',
+    Invisible: 'invisible'
+  };
 }
-const { db } = require('../../shared');
 const logger = require('../../shared/utils/logger');
 
-let cachedSettings = null;
-let lastUpdatedAt = 0;
-let rotationInterval = null;
-let currentActivityIndex = 0;
+const STATUS_MAP = {
+  online: PresenceUpdateStatus.Online || 'online',
+  idle: PresenceUpdateStatus.Idle || 'idle',
+  dnd: PresenceUpdateStatus.DoNotDisturb || 'dnd',
+  invisible: PresenceUpdateStatus.Invisible || 'invisible'
+};
 
 /**
- * Map string activity types to Discord.js ActivityType enum
+ * Map activity_type string strictly to Discord.js ActivityType enum (or null for 'none').
  */
 function getActivityTypeEnum(typeStr) {
-  switch ((typeStr || '').toUpperCase()) {
-    case 'CUSTOM':
-      return ActivityType.Custom;
-    case 'PLAYING':
+  switch (String(typeStr || '').trim().toLowerCase()) {
+    case 'playing':
       return ActivityType.Playing;
-    case 'STREAMING':
-      return ActivityType.Streaming;
-    case 'LISTENING':
-      return ActivityType.Listening;
-    case 'WATCHING':
+    case 'watching':
       return ActivityType.Watching;
-    case 'COMPETING':
+    case 'listening':
+      return ActivityType.Listening;
+    case 'competing':
       return ActivityType.Competing;
+    case 'streaming':
+      return ActivityType.Streaming;
+    case 'custom':
+      return ActivityType.Custom;
+    case 'none':
+      return null;
     default:
       return ActivityType.Custom;
   }
 }
 
 /**
- * Replace placeholders in status text: {servers}, {users}, {commands}
+ * Replace placeholders strictly from THIS specific bot client's guilds cache.
  */
 function interpolateVariables(text, client) {
   if (!text) return '';
-  const serverCount = client.guilds.cache.size;
-  const userCount = client.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0) || client.users.cache.size || 0;
-  const commandCount = client.commands ? client.commands.size : 0;
+  const guilds = client?.guilds?.cache;
+  const serverCount = guilds ? (guilds.size || 0) : 0;
+  let memberCount = 0;
+  if (guilds && typeof guilds.reduce === 'function') {
+    memberCount = guilds.reduce((acc, g) => acc + (Number(g?.memberCount) || 0), 0);
+  } else if (guilds && typeof guilds.values === 'function') {
+    for (const g of guilds.values()) memberCount += Number(g?.memberCount) || 0;
+  }
+  const commandCount = client?.commands ? (client.commands.size || 0) : 0;
 
-  return text
+  return String(text)
     .replace(/\{servers\}/gi, serverCount.toLocaleString())
-    .replace(/\{users\}/gi, userCount.toLocaleString())
+    .replace(/\{members\}/gi, memberCount.toLocaleString())
+    .replace(/\{users\}/gi, memberCount.toLocaleString())
     .replace(/\{commands\}/gi, commandCount.toLocaleString());
 }
 
 /**
- * Build Discord presence payload for a single activity
+ * Build an isolated Discord v14 presence payload strictly for one bot config & client.
  */
-function buildPresencePayload(activity, status, client) {
-  const typeEnum = getActivityTypeEnum(activity.type);
-  const parsedText = interpolateVariables(activity.text || '', client);
+function buildBotPresencePayload(botConfig = {}, client = null) {
+  const rawStatus = String(botConfig.presence_status ?? botConfig.presenceStatus ?? botConfig.status ?? 'online').trim().toLowerCase();
+  const status = STATUS_MAP[rawStatus] || STATUS_MAP.online;
+
+  const rawType = String(botConfig.activity_type ?? botConfig.activityType ?? 'custom').trim().toLowerCase();
+  const typeEnum = getActivityTypeEnum(rawType);
+
+  const rawText = botConfig.activity_text !== undefined ? botConfig.activity_text : (botConfig.activityText ?? '');
+  const parsedText = interpolateVariables(String(rawText || '').trim(), client).trim();
+  const streamUrl = String(botConfig.activity_url ?? botConfig.activityUrl ?? '').trim();
+
+  // When activity_type is 'none' or activity_text is blank, keep activities empty
+  if (typeEnum === null || !parsedText) {
+    return { status, activities: [] };
+  }
 
   let activityObj;
   if (typeEnum === ActivityType.Custom) {
     activityObj = {
-      type: ActivityType.Custom,
-      name: 'Custom Status',
-      state: parsedText || 'Online'
+      name: parsedText.slice(0, 128),
+      state: parsedText.slice(0, 128),
+      type: ActivityType.Custom
     };
   } else if (typeEnum === ActivityType.Streaming) {
-    activityObj = {
-      name: parsedText || 'Live Stream',
-      type: ActivityType.Streaming,
-      url: activity.url && activity.url.startsWith('http') ? activity.url : 'https://www.twitch.tv/discord'
-    };
+    const validStreamUrl = /^https?:\/\/(www\.)?(twitch\.tv|youtube\.com|youtu\.be)\//i.test(streamUrl) || /^https?:\/\/\S+$/i.test(streamUrl);
+    if (validStreamUrl) {
+      activityObj = {
+        name: parsedText.slice(0, 128),
+        type: ActivityType.Streaming,
+        url: streamUrl
+      };
+    } else {
+      activityObj = {
+        name: parsedText.slice(0, 128),
+        type: ActivityType.Streaming
+      };
+    }
   } else {
     activityObj = {
-      name: parsedText || 'Discord',
+      name: parsedText.slice(0, 128),
       type: typeEnum
     };
   }
 
-  const validStatus = ['online', 'idle', 'dnd', 'invisible'].includes(status) ? status : 'online';
-
   return {
-    status: validStatus,
+    status,
     activities: [activityObj]
   };
 }
 
 /**
- * Apply presence to Discord client
+ * Apply presence strictly to one specific bot client instance.
  */
-function applyPresence(client, activity, status) {
-  if (!client || !client.user) return;
+function applyBotPresence(botId, client, botConfig = {}) {
+  if (!client || !client.user || typeof client.user.setPresence !== 'function') {
+    return null;
+  }
   try {
-    const payload = buildPresencePayload(activity, status, client);
+    const payload = buildBotPresencePayload(botConfig, client);
     client.user.setPresence(payload);
+    return payload;
   } catch (err) {
-    logger.error('Failed to set bot presence', err, 'PRESENCE');
+    logger.warn(`Failed setting presence for bot [${botId}]: ${err.message}`, 'PRESENCE');
+    return null;
   }
-}
-
-/**
- * Configure and start/restart rotation or single presence
- */
-function applySettings(client, settings) {
-  if (!client || !client.user) return;
-  cachedSettings = settings;
-  lastUpdatedAt = settings.updatedAt || Date.now();
-
-  if (rotationInterval) {
-    clearInterval(rotationInterval);
-    rotationInterval = null;
-  }
-
-  const activities = Array.isArray(settings.activities) && settings.activities.length > 0
-    ? settings.activities
-    : [{ type: 'CUSTOM', text: 'Protecting {servers} servers with {users} users', url: '' }];
-
-  const status = settings.status || 'online';
-
-  if (settings.rotationEnabled && activities.length > 1) {
-    const intervalSeconds = Math.max(15, parseInt(settings.rotationIntervalSeconds, 10) || 30);
-    currentActivityIndex = 0;
-
-    // Apply first activity immediately
-    applyPresence(client, activities[currentActivityIndex], status);
-
-    rotationInterval = setInterval(() => {
-      currentActivityIndex = (currentActivityIndex + 1) % activities.length;
-      applyPresence(client, activities[currentActivityIndex], status);
-    }, intervalSeconds * 1000);
-
-    logger.info(`Bot status rotation active (${activities.length} activities, ${intervalSeconds}s interval)`, 'PRESENCE');
-  } else {
-    // Single static activity
-    currentActivityIndex = 0;
-    applyPresence(client, activities[0], status);
-  }
-}
-
-/**
- * Initialize Presence Manager: loads settings and starts 15s database polling worker
- */
-async function initPresenceManager(client) {
-  try {
-    const initialSettings = await db.botSettings.get();
-    applySettings(client, initialSettings);
-  } catch (err) {
-    logger.error('Failed to initialize bot presence from database', err, 'PRESENCE');
-  }
-
-  // 15-second Database Polling Sync
-  setInterval(async () => {
-    try {
-      const current = await db.botSettings.get();
-      if (!current) return;
-      if (!cachedSettings || current.updatedAt !== lastUpdatedAt) {
-        logger.info('Detected updated BotSettings in database. Applying new presence...', 'PRESENCE');
-        applySettings(client, current);
-      }
-    } catch (err) {
-      // Ignore background poll errors
-    }
-  }, 15000);
 }
 
 module.exports = {
-  initPresenceManager,
-  applySettings,
+  applyBotPresence,
+  buildBotPresencePayload,
   getActivityTypeEnum,
   interpolateVariables
 };

@@ -6,6 +6,7 @@
 
 const {
   Client,
+  Events,
   GatewayIntentBits,
   Partials,
   Collection,
@@ -17,7 +18,7 @@ const { encrypt, decrypt } = require('../shared/config');
 const logger = require('../shared/utils/logger');
 const { loadCommands } = require('./handlers/commandHandler');
 const { loadEvents } = require('./handlers/eventHandler');
-const { applySettings } = require('./utils/presenceManager');
+const { applyBotPresence } = require('./utils/presenceManager');
 const { startSocialAlertsScheduler } = require('../modules/socialAlerts');
 
 class BotManager {
@@ -179,8 +180,26 @@ class BotManager {
     client.on('shardDisconnect', (evt, shardId) => {
       this.appendBotLog(botId, 'warn', 'SHARD', `Shard ${shardId} disconnected (code ${evt?.code ?? 'unknown'})`);
     });
+    // Isolated per-bot presence on ClientReady and shardResume (never touches other bots)
+    const applyOwnPresence = async () => {
+      try {
+        const botConfig = (await db.managedBots.get(botId)) || {
+          presence_status: 'online',
+          activity_type: 'custom',
+          activity_text: '',
+          activity_url: ''
+        };
+        applyBotPresence(botId, client, botConfig);
+      } catch (pErr) {
+        logger.warn(`Presence apply warning for bot [${botId}]: ${pErr.message}`, 'BOT_MANAGER');
+      }
+    };
+    client.once(Events.ClientReady || 'ready', () => {
+      applyOwnPresence();
+    });
     client.on('shardResume', (shardId) => {
       this.appendBotLog(botId, 'info', 'SHARD', `Shard ${shardId} resumed Gateway session`);
+      applyOwnPresence();
     });
 
     try {
@@ -209,11 +228,10 @@ class BotManager {
         logger.warn(`Background slash command sync warning for [${displayName}]: ${syncErr.message}`, 'BOT_MANAGER');
       });
 
-      // Apply initial presence settings
-      try {
-        const botSettings = await db.botSettings.get();
-        applySettings(client, botSettings);
-      } catch {}
+      // Apply ONLY this bot's own saved presence (if already ready before ClientReady listener fired)
+      if (client.isReady && client.isReady()) {
+        await applyOwnPresence();
+      }
 
       // Update metadata in database
       const botSummary = {
@@ -306,6 +324,15 @@ class BotManager {
       logger.error('Failed to sync slash commands via REST', err, 'SLASH_SYNC');
       return { success: false, error: err.message };
     }
+  }
+
+  /**
+   * Apply saved presence strictly to a single running bot instance without touching others.
+   */
+  applyBotPresence(botId, client = null, botConfig = {}) {
+    const targetClient = client || this.clients.get(botId);
+    if (!targetClient) return null;
+    return applyBotPresence(botId, targetClient, botConfig);
   }
 
   /**

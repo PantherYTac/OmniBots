@@ -6,7 +6,6 @@
 const { ActivityType } = require('discord.js');
 const logger = require('../../shared/utils/logger');
 const { db } = require('../../shared');
-const { initPresenceManager } = require('../utils/presenceManager');
 const { initInvitesCache } = require('../utils/inviteTracker');
 const { processExpiredLeaves } = require('../utils/staffManager');
 const { startGiveawayScheduler } = require('../../modules/giveaways');
@@ -33,8 +32,7 @@ module.exports = {
       }
     } catch {}
 
-    // 1. Initialize Bot Presence Manager & Live Sync
-    await initPresenceManager(client);
+    // 1. Per-bot presence is managed independently per client inside BotManager.js (ClientReady & shardResume)
 
     // 2. Initialize Invite Tracking Cache
     await initInvitesCache(client);

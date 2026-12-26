@@ -25,7 +25,7 @@ const {
   getGuildEmojis
 } = require('../middleware/botClient');
 const { formatEmojiForStorage } = require('../../bot/utils/emojiHelper');
-const { applySettings } = require('../../bot/utils/presenceManager');
+const { applyBotPresence } = require('../../bot/utils/presenceManager');
 const { botManager } = require('../../bot/BotManager');
 const { reviewLeaveRequest } = require('../../bot/utils/staffManager');
 const { releaseQuarantine } = require('../../bot/utils/probationGate');
@@ -1081,45 +1081,26 @@ router.delete('/guilds/:guildId/shop-items/:id', requireAdminAuth, canManageGuil
   return res.json({ success: true, message: 'Shop item deleted.' });
 });
 
-// 11. Global Bot Presence & Status API
+// 11. Per-Bot Presence & Status API (Legacy endpoint scoped strictly to a target botId)
 router.post('/bot/presence', requireAdminAuth, async (req, res) => {
   try {
-    const { status, rotationEnabled, rotationIntervalSeconds } = req.body;
-    let activities = req.body.activities;
-
-    if (typeof activities === 'string') {
-      try {
-        activities = JSON.parse(activities);
-      } catch {
-        activities = [];
-      }
+    const botId = String(req.body?.botId || '').trim();
+    if (!botId) {
+      return res.status(400).json({ success: false, error: 'A target botId is required so other bots are not overwritten.' });
     }
-
-    if (!Array.isArray(activities) || activities.length === 0) {
-      activities = [{ type: 'CUSTOM', text: 'Protecting {servers} servers with {users} users', url: '' }];
+    const existing = await db.managedBots.get(botId);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: `Bot [${botId}] not found.` });
     }
-
-    const payload = {
-      status: ['online', 'idle', 'dnd', 'invisible'].includes(status) ? status : 'online',
-      rotationEnabled: rotationEnabled === true || rotationEnabled === 'true' || rotationEnabled === 'on',
-      rotationIntervalSeconds: Math.max(15, Math.min(300, parseInt(rotationIntervalSeconds, 10) || 30)),
-      activities: activities.map(a => ({
-        type: (a.type || 'CUSTOM').toUpperCase(),
-        text: (a.text || '').trim(),
-        url: (a.url || '').trim()
-      }))
-    };
-
-    const saved = await db.botSettings.set(payload);
-
-    // Apply immediately to live in-process Discord client if present
-    const botClient = getInProcessClient();
-    if (botClient && botClient.user) {
-      applySettings(botClient, saved);
-    }
-
-    logger.success('Global bot presence settings updated via Web Dashboard', 'PRESENCE_API');
-    return res.json({ success: true, message: 'Bot presence applied and saved successfully!', settings: saved });
+    const updated = await db.managedBots.updatePresence(botId, {
+      presence_status: req.body?.presence_status ?? req.body?.status,
+      activity_type: req.body?.activity_type ?? (Array.isArray(req.body?.activities) ? req.body.activities[0]?.type : undefined),
+      activity_text: req.body?.activity_text ?? (Array.isArray(req.body?.activities) ? req.body.activities[0]?.text : undefined),
+      activity_url: req.body?.activity_url ?? (Array.isArray(req.body?.activities) ? req.body.activities[0]?.url : undefined)
+    });
+    botManager.applyBotPresence(botId, null, updated);
+    logger.success(`Per-bot presence updated for [${botId}]`, 'PRESENCE_API');
+    return res.json({ success: true, message: 'Bot presence applied and saved for this bot only.', bot: updated });
   } catch (err) {
     logger.error('Failed to update bot presence', err, 'PRESENCE_API');
     return res.status(500).json({ success: false, error: 'Internal server error updating bot presence.' });
@@ -1683,6 +1664,86 @@ router.post('/bots', requireAdminAuth, async (req, res) => {
   } catch (err) {
     logger.error('Failed to add bot instance', err, 'BOT_API');
     return res.status(400).json({ success: false, error: err.message || 'Invalid bot token or failed to authenticate with Discord.' });
+  }
+});
+
+// Update individual bot settings and/or independent presence
+router.put('/bots/:botId', requireAdminAuth, async (req, res) => {
+  try {
+    const { botId } = req.params;
+    const existing = await db.managedBots.get(botId);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: `Bot [${botId}] not found.` });
+    }
+    const patch = {};
+    if (req.body?.name !== undefined && String(req.body.name).trim()) {
+      patch.name = String(req.body.name).trim().slice(0, 64);
+    }
+    if (req.body?.presence_status !== undefined || req.body?.status !== undefined) {
+      const s = String(req.body.presence_status ?? req.body.status).toLowerCase();
+      if (['online', 'idle', 'dnd', 'invisible'].includes(s)) patch.presence_status = s;
+    }
+    if (req.body?.activity_type !== undefined) {
+      const t = String(req.body.activity_type).toLowerCase();
+      if (['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'].includes(t)) patch.activity_type = t;
+    }
+    if (req.body?.activity_text !== undefined) {
+      patch.activity_text = String(req.body.activity_text || '').trim().slice(0, 128);
+    }
+    if (req.body?.activity_url !== undefined) {
+      patch.activity_url = String(req.body.activity_url || '').trim().slice(0, 512);
+    }
+    const updated = await db.managedBots.save(botId, patch);
+    const applied = botManager.applyBotPresence(botId, null, updated);
+    return res.json({
+      success: true,
+      message: `Updated settings and presence for ${updated.name || botId}.`,
+      bot: updated,
+      presenceApplied: Boolean(applied)
+    });
+  } catch (err) {
+    logger.error(`Failed updating bot ${req.params.botId}`, err, 'BOT_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating bot.' });
+  }
+});
+
+// Update ONLY one bot's independent Status & Activity
+router.put('/bots/:botId/presence', requireAdminAuth, async (req, res) => {
+  try {
+    const { botId } = req.params;
+    const existing = await db.managedBots.get(botId);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: `Bot [${botId}] not found.` });
+    }
+    const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
+    const validTypes = ['playing', 'watching', 'listening', 'competing', 'streaming', 'custom', 'none'];
+    const presence_status = validStatuses.includes(String(req.body?.presence_status || req.body?.status || '').toLowerCase())
+      ? String(req.body.presence_status || req.body.status).toLowerCase()
+      : (existing.presence_status || 'online');
+    const activity_type = validTypes.includes(String(req.body?.activity_type || '').toLowerCase())
+      ? String(req.body.activity_type).toLowerCase()
+      : (existing.activity_type || 'custom');
+    const activity_text = req.body?.activity_text !== undefined ? String(req.body.activity_text || '').trim().slice(0, 128) : (existing.activity_text || '');
+    const activity_url = req.body?.activity_url !== undefined ? String(req.body.activity_url || '').trim().slice(0, 512) : (existing.activity_url || '');
+
+    const patch = { presence_status, activity_type, activity_text, activity_url };
+    if (req.body?.name !== undefined && String(req.body.name).trim()) {
+      patch.name = String(req.body.name).trim().slice(0, 64);
+    }
+
+    const updated = await db.managedBots.save(botId, patch);
+    const applied = botManager.applyBotPresence(botId, null, updated);
+    return res.json({
+      success: true,
+      message: applied
+        ? `Presence updated live for ${updated.name || botId}.`
+        : `Presence saved for ${updated.name || botId} (applies when online).`,
+      bot: updated,
+      presencePayload: applied || null
+    });
+  } catch (err) {
+    logger.error(`Failed updating presence for bot ${req.params.botId}`, err, 'PRESENCE_API');
+    return res.status(500).json({ success: false, error: err.message || 'Failed updating bot presence.' });
   }
 });
 
